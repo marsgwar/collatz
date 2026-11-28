@@ -57,11 +57,11 @@ The parity sequence gives a homeomorphism `ℤ_[2] ≃ₜ (ℕ → Bool)` under 
 - `continuous_paritySeq` - the parity-sequence map is continuous (each coordinate is locally constant).
 - `exists_homeomorph_paritySeq` - the parity-sequence map is a homeomorphism.
 
-**Part 6 - Tao 2019: distribution of the Syracuse valuation (work in progress)** ([`Collatz/TaoSyracuse.lean`](Collatz/TaoSyracuse.lean)).
-First slice of Tao's "Almost all orbits of the Collatz map attain almost bounded values" (arXiv:1909.03562): the `n`-Syracuse valuation of a typical odd `N` behaves like independent geometric random variables.
+**Part 6 - Tao 2019: distribution of the Syracuse valuation** ([`Collatz/TaoSyracuse.lean`](Collatz/TaoSyracuse.lean)).
+First slice of Tao's "Almost all orbits of the Collatz map attain almost bounded values" (arXiv:1909.03562): the `n`-Syracuse valuation of a typical odd `N` behaves like independent geometric random variables. All proved, no `sorry`; `prop_1_9` on [propext, Classical.choice, Quot.sound]. Explicit decay rates: tail `C = 1, c = 1/5`, geometric tail `C = 3, c = 1/5`, Prop 1.9 `C = 5, c = 1/5`.
 
 - `syr_iterate_formula` - `Syr^n(N) = 3^n * 2^(-|a|) * N + F_n(a)` (Tao (1.7)).
-- `syrValList_eq_iff` - the valuation is the unique tuple with `Aff_a(N)` odd (Lemma 2.1).
+- `syrValList_eq_iff_pos` - the valuation is the unique *positive* tuple with `Aff_a(N)` odd (Lemma 2.1, corrected: the naive form without the positivity hypothesis is false — `N = 1`, `n = 2`, `a = [1, 0]` gives `Aff_a(1) = 7` odd while the valuation is `[2, 2]`).
 - `count_syrValList` - each positive tuple `a` with `|a| < n'` occurs for exactly `2^(n'-1-|a|)` odd residues mod `2^n'`.
 - `syrValList_tail` - only an exponentially small fraction of residues have `|a^(n)(N)| ≥ n'` (Lemma 4.1).
 - `prop_1_9` - the valuation is exponentially close in total variation to `Geom(2)^n` (Proposition 1.9).
