@@ -47,5 +47,7 @@ lake env lean Collatz.lean
 lake env lean Collatz/Terras.lean
 ```
 
-The files check with no errors and no warnings. The `#print axioms` commands at
+The files check with no errors and no warnings. A full `lake build` (which is
+what CI runs) additionally shows three benign module-system warnings on
+`Collatz/Terras.lean`; the build still succeeds. The `#print axioms` commands at
 the end of each file report the theorems' axiom dependencies.
