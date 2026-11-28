@@ -1197,7 +1197,10 @@ theorem plancherel_osc {m n : ℕ} (hmn : m ≤ n) (g : ZMod (3 ^ n) → ℂ) :
 
 
 /-- Corollary 6.3: the low-part residues are distinct on the good set. -/
-theorem syracVal_prefix_injective {C : ℝ} (hC : 0 < C) :
+-- The paper's Corollary 6.3 assumes C_A sufficiently large; the all-C form is
+-- stronger than the paper and the size estimate fails for small C (all-ones run),
+-- so the hypothesis matches the paper.
+theorem syracVal_prefix_injective {C : ℝ} (hC : 10 ≤ C) :
     ∃ N₀ : ℕ, ∀ n : ℕ, N₀ ≤ n → ∀ k l : ℕ, k + 1 ≤ n →
       (l : ℝ) ≤ (n : ℝ) * (Real.log 3 / Real.log 2)
         - (99 / 100) * C ^ 2 * Real.log n →
@@ -1207,16 +1210,890 @@ theorem syracVal_prefix_injective {C : ℝ} (hC : 0 < C) :
         (a.take (k + 1)).sum = l → (b.take (k + 1)).sum = l →
         syracVal (a.take (k + 1)) n = syracVal (b.take (k + 1)) n →
         a.take (k + 1) = b.take (k + 1) := by
-  sorry
+  refine ⟨2, ?_⟩
+  intro n hn k l hk hl a b ha hb hposa hposb hgpa hgpb hsa hsb hval
+  -- Key lemma: the offset of a good prefix is < 3^n as a natural.
+  -- The bound needs C ≥ 10: for small C the all-ones run defeats it.
+  have hkey : ∀ p : List ℕ, p.length = k + 1 → (∀ x ∈ p, 1 ≤ x) → p.sum = l →
+      (∀ i j : ℕ, 1 ≤ i → i < j → j ≤ k + 1 →
+        |(intervalSum p (i + 1) j : ℝ) - 2 * ((j:ℝ) - (i:ℝ))|
+          ≤ C * (Real.sqrt (((j:ℝ) - (i:ℝ)) * Real.log n) + Real.log n)) →
+      offsetNum p.reverse < 3 ^ n := by
+    intro p hp hpos hsum hgood
+    -- numeric facts (pieces 1-2)
+    have hlog2 : (69/100 : ℝ) < Real.log 2 ∧ Real.log 2 < (70/100 : ℝ) := by
+      have h := Real.abs_log_sub_add_sum_range_le (x := (1/2 : ℝ)) (by norm_num) 10
+      have hsum10 : (∑ i ∈ Finset.range 10, (1/2 : ℝ) ^ (i + 1) / (↑i + 1)) = 44711/64512 := by
+        norm_num [Finset.sum_range_succ]
+      have hlog : Real.log (1 - (1/2 : ℝ)) = -Real.log 2 := by
+        rw [show (1 - (1/2:ℝ)) = (2:ℝ)⁻¹ by norm_num, Real.log_inv]
+      rw [hsum10, hlog] at h
+      norm_num at h
+      have h' := abs_le.mp h
+      constructor <;> linarith [h'.1, h'.2]
+    have h43 : (1/4 : ℝ) ≤ Real.log (4/3) := by
+      have h := Real.log_le_sub_one_of_pos (show (0:ℝ) < 3/4 by norm_num)
+      rw [Real.log_div (by norm_num) (by norm_num)] at h
+      rw [Real.log_div (by norm_num) (by norm_num)]
+      linarith
+    have hn1 : (1:ℝ) ≤ (n:ℝ) := by exact_mod_cast (show (1:ℕ) ≤ n by omega)
+    have hn2 : (2:ℝ) ≤ (n:ℝ) := by exact_mod_cast hn
+    have hn0 : (0:ℝ) < (n:ℝ) := by exact_mod_cast (show 0 < n by omega)
+    have hL : (0:ℝ) ≤ Real.log n := Real.log_nonneg hn1
+    have hC0 : (0:ℝ) ≤ C := by linarith
+    have hl2pos : (0:ℝ) < Real.log 2 := lt_trans (by norm_num) hlog2.1
+    have hl2ne : Real.log 2 ≠ 0 := ne_of_gt hl2pos
+    have h43pos : (0:ℝ) < Real.log (4/3) := lt_of_lt_of_le (by norm_num) h43
+    -- reindex (4a)
+    have hrev : offsetNum p.reverse = ∑ t ∈ Finset.range (k+1), 3^t * 2^(l - (p.take (t+1)).sum) := by
+      unfold offsetNum
+      rw [List.length_reverse, hp, List.sum_reverse, hsum]
+      rw [← Finset.sum_range_reflect (fun t => 3^t * 2^(l - (p.take (t+1)).sum)) (k+1)]
+      apply Finset.sum_congr rfl
+      intro i hi
+      have hi' : i < k + 1 := Finset.mem_range.mp hi
+      have hidx : k + 1 - 1 - i = k - i := by omega
+      have hdrop : (p.reverse.drop i).sum = (p.take (k - i + 1)).sum := by
+        rw [List.drop_reverse, List.sum_reverse, hp, show k + 1 - i = k - i + 1 by omega]
+      rw [hdrop, hidx]
+    -- partial sums (4b)
+    have hs : ∀ t : ℕ, t ≤ k →
+        (2*(t:ℝ) + 1 - C * (Real.sqrt ((t:ℝ) * Real.log n) + Real.log n))
+          ≤ ((p.take (t+1)).sum : ℝ) := by
+      intro t ht
+      obtain ⟨x, r, rfl⟩ : ∃ x r, p = x :: r := by
+        cases p with
+        | nil => simp at hp
+        | cons x r => exact ⟨x, r, rfl⟩
+      have hx : (1:ℝ) ≤ (x:ℝ) := by exact_mod_cast hpos x (by simp)
+      by_cases ht0 : t = 0
+      · subst ht0
+        have htake : ((x :: r).take 1).sum = x := rfl
+        rw [htake]
+        have hCL : (0:ℝ) ≤ C * Real.log n := mul_nonneg hC0 hL
+        simp only [Nat.cast_zero, zero_mul, Real.sqrt_zero, zero_add]
+        linarith [hCL, hx]
+      · have ht1 : 1 ≤ t := Nat.one_le_iff_ne_zero.mpr ht0
+        have htake : ((x :: r).take (t+1)).sum = x + (r.take t).sum := rfl
+        rw [htake, Nat.cast_add]
+        have hI : intervalSum (x :: r) 2 (t+1) = (r.take t).sum := by
+          have h1 : (x :: r).drop (2 - 1) = r := rfl
+          unfold intervalSum
+          rw [show t + 1 - 2 + 1 = t by omega, h1]
+        have hg := hgood 1 (t+1) le_rfl (by omega : 1 < t+1) (by omega : t+1 ≤ k+1)
+        rw [hI] at hg
+        simp only [Nat.cast_add, Nat.cast_one] at hg
+        have hcast : ((t:ℝ) + 1 - 1) = (t:ℝ) := by ring
+        rw [hcast] at hg
+        have habs := abs_le.mp hg
+        have hsum2 : (2*(t:ℝ) - C * (Real.sqrt ((t:ℝ) * Real.log n) + Real.log n))
+            ≤ ((r.take t).sum : ℝ) := by linarith [habs.1]
+        linarith [hsum2]
+    have hsleN : ∀ t : ℕ, t ≤ k → (p.take (t+1)).sum ≤ l := by
+      intro t ht
+      have h := List.take_append_drop (t+1) p
+      have hsum2 : (p.take (t+1)).sum + (p.drop (t+1)).sum = p.sum := by
+        rw [← List.sum_append, h]
+      rw [hsum] at hsum2
+      omega
+    -- log form of the perfect-square bound (piece 3, inner step)
+    have hper : ∀ t : ℕ,
+        (t:ℝ) * Real.log (3/4) + C * Real.sqrt ((t:ℝ) * Real.log n) * Real.log 2
+          ≤ (C^2/2) * Real.log n := by
+      intro t
+      set a43 := Real.log (4/3) with ha43
+      set l2 := Real.log 2 with hl2
+      have hconst : l2^2 / (4 * a43) ≤ 1/2 := by
+        have h1 : l2^2 ≤ (70/100)^2 := pow_le_pow_left₀ hl2pos.le hlog2.2.le 2
+        have h2 : (0:ℝ) < 4 * a43 := by positivity
+        rw [div_le_iff₀ h2]
+        nlinarith [h1, h43]
+      have hsq : 0 ≤ (2 * a43 * Real.sqrt (t:ℝ) - C * l2 * Real.sqrt (Real.log n)) ^ 2 :=
+        sq_nonneg _
+      have e1 : (2 * a43 * Real.sqrt (t:ℝ)) ^ 2 = 4 * a43^2 * (t:ℝ) := by
+        rw [mul_pow, mul_pow, Real.sq_sqrt (by positivity : (0:ℝ) ≤ (t:ℝ))]
+        ring
+      have e2 : (C * l2 * Real.sqrt (Real.log n)) ^ 2 = C^2 * l2^2 * Real.log n := by
+        rw [mul_pow, mul_pow, Real.sq_sqrt hL]
+      have e3 : (2 * a43 * Real.sqrt (t:ℝ)) * (C * l2 * Real.sqrt (Real.log n))
+          = 2 * a43 * C * l2 * Real.sqrt ((t:ℝ) * Real.log n) := by
+        have h : Real.sqrt (t:ℝ) * Real.sqrt (Real.log n)
+            = Real.sqrt ((t:ℝ) * Real.log n) :=
+          (Real.sqrt_mul (by positivity : (0:ℝ) ≤ (t:ℝ)) (Real.log n)).symm
+        calc (2 * a43 * Real.sqrt (t:ℝ)) * (C * l2 * Real.sqrt (Real.log n))
+            = 2 * a43 * C * l2 * (Real.sqrt (t:ℝ) * Real.sqrt (Real.log n)) := by ring
+          _ = 2 * a43 * C * l2 * Real.sqrt ((t:ℝ) * Real.log n) := by rw [h]
+      rw [sub_sq, e1, e2] at hsq
+      have hkey : C * l2 * Real.sqrt ((t:ℝ) * Real.log n)
+          ≤ a43 * (t:ℝ) + (C^2/2) * Real.log n := by
+        have h4 : C^2 * l2^2 * Real.log n / (4 * a43) ≤ (C^2/2) * Real.log n := by
+          have hCL : (0:ℝ) ≤ C^2 * Real.log n := by positivity
+          calc C^2 * l2^2 * Real.log n / (4 * a43)
+              = (l2^2 / (4 * a43)) * (C^2 * Real.log n) := by ring
+            _ ≤ (1/2) * (C^2 * Real.log n) :=
+                mul_le_mul_of_nonneg_right hconst hCL
+            _ = (C^2/2) * Real.log n := by ring
+        have h5 : C * l2 * Real.sqrt ((t:ℝ) * Real.log n)
+            ≤ a43 * (t:ℝ) + C^2 * l2^2 * Real.log n / (4 * a43) := by
+          have h43ne : a43 ≠ 0 := ne_of_gt h43pos
+          have hpos2 : (0:ℝ) < 4 * a43 := by positivity
+          refine le_of_mul_le_mul_right ?_ hpos2
+          have hsq2 : 4 * a43 * (C * l2 * Real.sqrt ((t:ℝ) * Real.log n))
+              ≤ 4 * a43 * (a43 * (t:ℝ)) + C^2 * l2^2 * Real.log n := by
+            nlinarith [hsq, e3]
+          calc (C * l2 * Real.sqrt ((t:ℝ) * Real.log n)) * (4 * a43)
+              = 4 * a43 * (C * l2 * Real.sqrt ((t:ℝ) * Real.log n)) := by ring
+            _ ≤ 4 * a43 * (a43 * (t:ℝ)) + C^2 * l2^2 * Real.log n := hsq2
+            _ = (a43 * (t:ℝ) + C^2 * l2^2 * Real.log n / (4 * a43)) * (4 * a43) := by
+                field_simp
+        exact le_trans h5 (by linarith [h4])
+      have h34 : Real.log (3/4) = -a43 := by
+        rw [ha43, Real.log_div (by norm_num) (by norm_num),
+          Real.log_div (by norm_num) (by norm_num)]
+        ring
+      rw [h34]
+      have hmul : C * Real.sqrt ((t:ℝ) * Real.log n) * l2
+          = C * l2 * Real.sqrt ((t:ℝ) * Real.log n) := by ring
+      rw [hmul]
+      linarith [hkey]
+    -- 2^l bound from the l-range hypothesis
+    have h2l : (2:ℝ)^l ≤ (3:ℝ)^n * (n:ℝ)^(-(99/100)*C^2*Real.log 2) := by
+      have hmul : (l:ℝ) * Real.log 2
+          ≤ (n:ℝ) * Real.log 3 - (99/100)*C^2*Real.log n*Real.log 2 := by
+        have h1 := mul_le_mul_of_nonneg_right hl hl2pos.le
+        have h2 : ((n:ℝ)*(Real.log 3/Real.log 2) - (99/100)*C^2*Real.log n) * Real.log 2
+            = (n:ℝ)*Real.log 3 - (99/100)*C^2*Real.log n*Real.log 2 := by
+          field_simp
+        rwa [h2] at h1
+      have hexp : (2:ℝ)^l = Real.exp ((l:ℝ) * Real.log 2) := by
+        rw [Real.exp_nat_mul, Real.exp_log (by norm_num : (0:ℝ) < 2)]
+      have h3n : (3:ℝ)^n = Real.exp ((n:ℝ) * Real.log 3) := by
+        rw [Real.exp_nat_mul, Real.exp_log (by norm_num : (0:ℝ) < 3)]
+      have hnpow : (n:ℝ)^(-(99/100)*C^2*Real.log 2)
+          = Real.exp (-(99/100)*C^2*Real.log n*Real.log 2) := by
+        rw [Real.rpow_def_of_pos hn0]
+        congr 1
+        ring
+      rw [hexp, h3n, hnpow, ← Real.exp_add]
+      apply Real.exp_le_exp.mpr
+      linarith [hmul]
+    -- per-term bound
+    have hterm : ∀ t : ℕ, t ≤ k →
+        ((3^t * 2^(l - (p.take (t+1)).sum) : ℕ) : ℝ)
+          ≤ (1/2) * (2:ℝ)^l * (n:ℝ)^(C*Real.log 2 + C^2/2) := by
+      intro t ht
+      have hst : ((p.take (t+1)).sum : ℝ) ≤ (l:ℝ) := by exact_mod_cast hsleN t ht
+      have hcast : (((l - (p.take (t+1)).sum : ℕ)) : ℝ) = (l:ℝ) - ((p.take (t+1)).sum : ℝ) :=
+        Nat.cast_sub (hsleN t ht)
+      have hLHS : ((3^t * 2^(l - (p.take (t+1)).sum) : ℕ) : ℝ)
+          = (3:ℝ)^t * (2:ℝ)^((l:ℝ) - ((p.take (t+1)).sum : ℝ)) := by
+        have e1 : ((3^t * 2^(l - (p.take (t+1)).sum) : ℕ) : ℝ)
+            = (3:ℝ)^t * (2:ℝ)^(((l - (p.take (t+1)).sum : ℕ)) : ℝ) := by
+          push_cast
+          rw [Real.rpow_natCast]
+        rw [e1, hcast]
+      have hpos1 : (0:ℝ) < (3:ℝ)^t * (2:ℝ)^((l:ℝ) - ((p.take (t+1)).sum : ℝ)) := by positivity
+      have hpos2 : (0:ℝ) < (1/2) * (2:ℝ)^l * (n:ℝ)^(C*Real.log 2 + C^2/2) := by positivity
+      rw [hLHS, ← Real.log_le_log_iff hpos1 hpos2]
+      have hlogL : Real.log ((3:ℝ)^t * (2:ℝ)^((l:ℝ) - ((p.take (t+1)).sum : ℝ)))
+          = (t:ℝ) * Real.log 3 + ((l:ℝ) - ((p.take (t+1)).sum : ℝ)) * Real.log 2 := by
+        rw [Real.log_mul (by positivity) (by positivity), Real.log_pow,
+          Real.log_rpow (by norm_num : (0:ℝ) < 2)]
+      have hlogR : Real.log ((1/2) * (2:ℝ)^l * (n:ℝ)^(C*Real.log 2 + C^2/2))
+          = -Real.log 2 + (l:ℝ) * Real.log 2 + (C*Real.log 2 + C^2/2) * Real.log n := by
+        have h12 : Real.log ((1/2 : ℝ)) = -Real.log 2 := by
+          rw [show ((1/2 : ℝ)) = (2:ℝ)⁻¹ by norm_num, Real.log_inv]
+        rw [Real.log_mul (by positivity) (by positivity),
+          Real.log_mul (by positivity) (by positivity), h12,
+          Real.log_pow, Real.log_rpow hn0]
+      rw [hlogL, hlogR]
+      have h34 : Real.log 3 - 2 * Real.log 2 = Real.log (3/4) := by
+        rw [Real.log_div (by norm_num) (by norm_num), show (4:ℝ) = 2^2 by norm_num,
+          Real.log_pow]
+        ring
+      have hsbound : ((l:ℝ) - ((p.take (t+1)).sum : ℝ)) * Real.log 2
+          ≤ ((l:ℝ) - (2*(t:ℝ) + 1) + C * (Real.sqrt ((t:ℝ) * Real.log n) + Real.log n))
+            * Real.log 2 := by
+        apply mul_le_mul_of_nonneg_right _ hl2pos.le
+        have := hs t ht
+        linarith
+      have hper' := hper t
+      nlinarith [hsbound, hper', h34, hl2pos]
+    -- assembly
+    have hsumR : ((offsetNum p.reverse : ℕ) : ℝ)
+        ≤ (1/2) * (3:ℝ)^n * (n:ℝ)^(1 + (70/100)*C + C^2/2 - (68/100)*C^2) := by
+      rw [hrev, Nat.cast_sum]
+      calc (∑ t ∈ Finset.range (k+1), ((3^t * 2^(l - (p.take (t+1)).sum) : ℕ) : ℝ))
+          ≤ ∑ t ∈ Finset.range (k+1), (1/2) * (2:ℝ)^l * (n:ℝ)^(C*Real.log 2 + C^2/2) := by
+            apply Finset.sum_le_sum
+            intro t ht'
+            have ht'' : t ≤ k := by
+              have := Finset.mem_range.mp ht'
+              omega
+            exact hterm t ht''
+        _ = ((k+1 : ℕ) : ℝ) * ((1/2) * (2:ℝ)^l * (n:ℝ)^(C*Real.log 2 + C^2/2)) := by
+            rw [Finset.sum_const, Finset.card_range, nsmul_eq_mul]
+        _ ≤ (n:ℝ) * ((1/2) * (2:ℝ)^l * (n:ℝ)^(C*Real.log 2 + C^2/2)) := by
+            apply mul_le_mul_of_nonneg_right _ (by positivity)
+            exact_mod_cast hk
+        _ ≤ (1/2) * ((3:ℝ)^n * (n:ℝ)^(-(99/100)*C^2*Real.log 2))
+              * (n:ℝ)^(C*Real.log 2 + C^2/2) * (n:ℝ) := by
+            have h2l' : (2:ℝ)^l ≤ (3:ℝ)^n * (n:ℝ)^(-(99/100)*C^2*Real.log 2) := h2l
+            have hnn : (0:ℝ) ≤ (n:ℝ)^(C*Real.log 2 + C^2/2) * (n:ℝ) := by positivity
+            calc (n:ℝ) * ((1/2) * (2:ℝ)^l * (n:ℝ)^(C*Real.log 2 + C^2/2))
+                = (1/2) * ((2:ℝ)^l * ((n:ℝ)^(C*Real.log 2 + C^2/2) * (n:ℝ))) := by ring
+              _ ≤ (1/2) * (((3:ℝ)^n * (n:ℝ)^(-(99/100)*C^2*Real.log 2))
+                    * ((n:ℝ)^(C*Real.log 2 + C^2/2) * (n:ℝ))) := by
+                  apply mul_le_mul_of_nonneg_left _ (by norm_num)
+                  exact mul_le_mul_of_nonneg_right h2l' hnn
+              _ = (1/2) * ((3:ℝ)^n * (n:ℝ)^(-(99/100)*C^2*Real.log 2))
+                    * (n:ℝ)^(C*Real.log 2 + C^2/2) * (n:ℝ) := by ring
+        _ ≤ (1/2) * (3:ℝ)^n * (n:ℝ)^(1 + (70/100)*C + C^2/2 - (68/100)*C^2) := by
+            have hnp1 : (n:ℝ)^(C*Real.log 2 + C^2/2) ≤ (n:ℝ)^((70/100)*C + C^2/2) :=
+              Real.rpow_le_rpow_of_exponent_le hn1 (by
+                have hle : C * Real.log 2 ≤ (70/100) * C := by
+                  rw [mul_comm C (Real.log 2)]
+                  exact mul_le_mul_of_nonneg_right hlog2.2.le hC0
+                linarith)
+            have hnp2 : (n:ℝ)^(-(99/100)*C^2*Real.log 2) ≤ (n:ℝ)^(-(68/100)*C^2) :=
+              Real.rpow_le_rpow_of_exponent_le hn1 (by
+                have h6831 : (68/100:ℝ) ≤ (99/100) * Real.log 2 := by
+                  have hle : (99/100:ℝ) * (69/100) ≤ (99/100) * Real.log 2 :=
+                    mul_le_mul_of_nonneg_left hlog2.1.le (by norm_num)
+                  have hnum : (68/100:ℝ) ≤ (99/100) * (69/100) := by norm_num
+                  exact le_trans hnum hle
+                have hC2 : (0:ℝ) ≤ C^2 := by positivity
+                have hle2 : (68/100)*C^2 ≤ (99/100)*C^2*Real.log 2 := by
+                  calc (68/100)*C^2 = (68/100) * C^2 := by ring
+                    _ ≤ ((99/100)*Real.log 2) * C^2 :=
+                        mul_le_mul_of_nonneg_right h6831 hC2
+                    _ = (99/100)*C^2*Real.log 2 := by ring
+                linarith)
+            have hAB : (n:ℝ)^(-(99/100)*C^2*Real.log 2) * (n:ℝ)^(C*Real.log 2 + C^2/2)
+                ≤ (n:ℝ)^(-(68/100)*C^2) * (n:ℝ)^((70/100)*C + C^2/2) :=
+              mul_le_mul hnp2 hnp1 (by positivity) (by positivity)
+            have hABn := mul_le_mul_of_nonneg_right hAB (show (0:ℝ) ≤ (n:ℝ) by positivity)
+            have hfin2 := mul_le_mul_of_nonneg_left hABn
+              (show (0:ℝ) ≤ (1/2) * (3:ℝ)^n by positivity)
+            have hexp_eq : (-(68/100)*C^2) + ((70/100)*C + C^2/2) + 1
+                = 1 + (70/100)*C + C^2/2 - (68/100)*C^2 := by ring
+            calc (1/2) * ((3:ℝ)^n * (n:ℝ)^(-(99/100)*C^2*Real.log 2))
+                  * (n:ℝ)^(C*Real.log 2 + C^2/2) * (n:ℝ)
+                = (1/2) * (3:ℝ)^n * ((n:ℝ)^(-(99/100)*C^2*Real.log 2)
+                    * (n:ℝ)^(C*Real.log 2 + C^2/2) * (n:ℝ)) := by ring
+              _ ≤ (1/2) * (3:ℝ)^n * ((n:ℝ)^(-(68/100)*C^2)
+                    * (n:ℝ)^((70/100)*C + C^2/2) * (n:ℝ)) := hfin2
+              _ = (1/2) * (3:ℝ)^n * (n:ℝ)^(1 + (70/100)*C + C^2/2 - (68/100)*C^2) := by
+                  nth_rewrite 3 [← Real.rpow_one (n:ℝ)]
+                  rw [← Real.rpow_add hn0, ← Real.rpow_add hn0, hexp_eq]
+    have hfin : ((offsetNum p.reverse : ℕ) : ℝ) < ((3 ^ n : ℕ) : ℝ) := by
+      have hexp : (1:ℝ) + (70/100)*C + C^2/2 - (68/100)*C^2 ≤ -10 := by
+        have hfac : (0:ℝ) ≤ (C - 10) * ((18/100)*C + 11/10) :=
+          mul_nonneg (by linarith) (by positivity)
+        nlinarith [hfac]
+      have hnpow : (n:ℝ)^(1 + (70/100)*C + C^2/2 - (68/100)*C^2) ≤ (n:ℝ)^(-10:ℝ) :=
+        Real.rpow_le_rpow_of_exponent_le hn1 hexp
+      have hnpow1 : (n:ℝ)^(-10:ℝ) ≤ 1 := by
+        have hle := Real.rpow_le_rpow_of_exponent_le hn1 (show (-10:ℝ) ≤ 0 by norm_num)
+        simpa using hle
+      have h3n : (0:ℝ) < (3:ℝ)^n := by positivity
+      calc ((offsetNum p.reverse : ℕ) : ℝ)
+          ≤ (1/2) * (3:ℝ)^n * (n:ℝ)^(1 + (70/100)*C + C^2/2 - (68/100)*C^2) := hsumR
+        _ ≤ (1/2) * (3:ℝ)^n * 1 := by
+            exact mul_le_mul_of_nonneg_left (le_trans hnpow hnpow1) (by positivity)
+        _ < (3:ℝ)^n := by
+            rw [mul_one]
+            linarith [h3n]
+        _ = ((3 ^ n : ℕ) : ℝ) := by push_cast; ring
+    exact_mod_cast hfin
+  -- prefix locality of interval sums
+  have hloc : ∀ (u : List ℕ) (i j : ℕ), i < j → j ≤ k + 1 →
+      intervalSum u (i + 1) j = intervalSum (u.take (k + 1)) (i + 1) j := by
+    intro u i j hij hj
+    have e1 : i + 1 - 1 = i := by omega
+    have e2 : j - (i + 1) + 1 = j - i := by omega
+    unfold intervalSum
+    rw [e1, e2, List.drop_take]
+    rw [List.take_take, show min (j - i) (k + 1 - i) = j - i by omega]
+  -- transfer goodPrefix to the prefixes
+  have hgoodp : goodPrefix C n k (a.take (k + 1)) := by
+    intro i j hi hij hj
+    have h := hgpa i j hi hij hj
+    rwa [hloc a i j hij hj] at h
+  have hgoodq : goodPrefix C n k (b.take (k + 1)) := by
+    intro i j hi hij hj
+    have h := hgpb i j hi hij hj
+    rwa [hloc b i j hij hj] at h
+  -- prefix facts
+  have hp : (a.take (k + 1)).length = k + 1 := by
+    rw [List.length_take_of_le]
+    omega
+  have hq : (b.take (k + 1)).length = k + 1 := by
+    rw [List.length_take_of_le]
+    omega
+  have hposp : ∀ x ∈ a.take (k + 1), 1 ≤ x :=
+    fun x hx => hposa x (List.mem_of_mem_take hx)
+  have hposq : ∀ x ∈ b.take (k + 1), 1 ≤ x :=
+    fun x hx => hposb x (List.mem_of_mem_take hx)
+  -- key lemma on both prefixes
+  have hbound_p : offsetNum (a.take (k + 1)).reverse < 3 ^ n :=
+    hkey _ hp hposp hsa hgoodp
+  have hbound_q : offsetNum (b.take (k + 1)).reverse < 3 ^ n :=
+    hkey _ hq hposq hsb hgoodq
+  -- multiply syracVal equality by 2^l
+  have e1 : (2 : ZMod (3 ^ n))^l * syracVal (a.take (k + 1)) n
+      = (offsetNum (a.take (k + 1)).reverse : ZMod (3 ^ n)) := by
+    show (2 : ZMod (3 ^ n))^l *
+        ((offsetNum (a.take (k + 1)).reverse : ZMod (3 ^ n)) * (invTwo n)^(a.take (k + 1)).sum)
+      = (offsetNum (a.take (k + 1)).reverse : ZMod (3 ^ n))
+    rw [hsa]
+    calc (2 : ZMod (3 ^ n))^l *
+          ((offsetNum (a.take (k + 1)).reverse : ZMod (3 ^ n)) * (invTwo n)^l)
+        = (offsetNum (a.take (k + 1)).reverse : ZMod (3 ^ n)) *
+            ((2 : ZMod (3 ^ n)) * invTwo n)^l := by
+          rw [mul_pow]; ring
+      _ = (offsetNum (a.take (k + 1)).reverse : ZMod (3 ^ n)) *
+            (1 : ZMod (3 ^ n))^l := by rw [two_mul_invTwo]
+      _ = (offsetNum (a.take (k + 1)).reverse : ZMod (3 ^ n)) := by simp
+  have e2 : (2 : ZMod (3 ^ n))^l * syracVal (b.take (k + 1)) n
+      = (offsetNum (b.take (k + 1)).reverse : ZMod (3 ^ n)) := by
+    show (2 : ZMod (3 ^ n))^l *
+        ((offsetNum (b.take (k + 1)).reverse : ZMod (3 ^ n)) * (invTwo n)^(b.take (k + 1)).sum)
+      = (offsetNum (b.take (k + 1)).reverse : ZMod (3 ^ n))
+    rw [hsb]
+    calc (2 : ZMod (3 ^ n))^l *
+          ((offsetNum (b.take (k + 1)).reverse : ZMod (3 ^ n)) * (invTwo n)^l)
+        = (offsetNum (b.take (k + 1)).reverse : ZMod (3 ^ n)) *
+            ((2 : ZMod (3 ^ n)) * invTwo n)^l := by
+          rw [mul_pow]; ring
+      _ = (offsetNum (b.take (k + 1)).reverse : ZMod (3 ^ n)) *
+            (1 : ZMod (3 ^ n))^l := by rw [two_mul_invTwo]
+      _ = (offsetNum (b.take (k + 1)).reverse : ZMod (3 ^ n)) := by simp
+  have hcast : (offsetNum (a.take (k + 1)).reverse : ZMod (3 ^ n))
+      = (offsetNum (b.take (k + 1)).reverse : ZMod (3 ^ n)) := by
+    rw [← e1, ← e2, hval]
+  have hoff : offsetNum (a.take (k + 1)).reverse
+      = offsetNum (b.take (k + 1)).reverse := by
+    have h1 : (offsetNum (a.take (k + 1)).reverse : ZMod (3 ^ n)).val
+        = (offsetNum (b.take (k + 1)).reverse : ZMod (3 ^ n)).val := by rw [hcast]
+    rw [ZMod.val_natCast, ZMod.val_natCast] at h1
+    rw [Nat.mod_eq_of_lt hbound_p, Nat.mod_eq_of_lt hbound_q] at h1
+    exact h1
+  -- syrOffset equality via affVal_eq
+  have hsyr : syrOffset (a.take (k + 1)).reverse
+      = syrOffset (b.take (k + 1)).reverse := by
+    have h2p : (2:ℚ)^l * syrOffset (a.take (k + 1)).reverse
+        = (offsetNum (a.take (k + 1)).reverse : ℚ) := by
+      have hh := affVal_eq (a.take (k + 1)).reverse 0
+      rw [List.sum_reverse, hsa] at hh
+      rw [show affVal (a.take (k + 1)).reverse 0
+          = syrOffset (a.take (k + 1)).reverse from by unfold affVal; simp] at hh
+      simpa using hh
+    have h2q : (2:ℚ)^l * syrOffset (b.take (k + 1)).reverse
+        = (offsetNum (b.take (k + 1)).reverse : ℚ) := by
+      have hh := affVal_eq (b.take (k + 1)).reverse 0
+      rw [List.sum_reverse, hsb] at hh
+      rw [show affVal (b.take (k + 1)).reverse 0
+          = syrOffset (b.take (k + 1)).reverse from by unfold affVal; simp] at hh
+      simpa using hh
+    have hne : (2:ℚ)^l ≠ 0 := by positivity
+    exact mul_left_cancel₀ hne (by rw [h2p, h2q, hoff])
+  -- apply Lemma 6.2 to the reversed prefixes
+  have hrev_eq : (a.take (k + 1)).reverse = (b.take (k + 1)).reverse :=
+    syrOffset_injective (n := k + 1) (a.take (k + 1)).reverse (b.take (k + 1)).reverse
+      (by rw [List.length_reverse, hp])
+      (by rw [List.length_reverse, hq])
+      (by intro x hx; rw [List.mem_reverse] at hx; exact hposp x hx)
+      (by intro x hx; rw [List.mem_reverse] at hx; exact hposq x hx)
+      hsyr
+  exact List.reverse_injective hrev_eq
 
 /-- Collision (Rényi-2) bound for the low part: the squared probabilities
 sum to at most `2^-l`, since at most one good prefix hits each residue. -/
-theorem collision_bound {C : ℝ} (hC : 0 < C) :
+-- As with `syracVal_prefix_injective` above, the paper's Corollary 6.3 assumes
+-- C_A sufficiently large; the hypothesis matches the paper (see the comment there).
+theorem collision_bound {C : ℝ} (hC : 10 ≤ C) :
     ∃ N₀ : ℕ, ∀ n : ℕ, N₀ ≤ n → ∀ k l : ℕ, k + 1 ≤ n →
       (l : ℝ) ≤ (n : ℝ) * (Real.log 3 / Real.log 2)
         - (99 / 100) * C ^ 2 * Real.log n →
       ∑ Y : ZMod (3 ^ n), (lowProb n k l C Y) ^ 2 ≤ (1 / 2 : ℝ) ^ l := by
-  sorry
+  obtain ⟨N₀, hN₀⟩ := syracVal_prefix_injective hC
+  refine ⟨N₀, ?_⟩
+  intro n hn k l hk hl
+  have hQ : ∀ k : ℕ, Summable (fun b : List ℕ => if b.length = k then (1 / 2 : ℝ) ^ b.sum else 0) ∧
+        (∑' b : List ℕ, (if b.length = k then (1 / 2 : ℝ) ^ b.sum else 0)) = 2 ^ k := by
+    intro k
+    induction k with
+    | zero =>
+      refine ⟨?_, ?_⟩
+      · apply summable_of_ne_finset_zero (s := {[]})
+        intro b hb
+        simp only [Finset.mem_singleton] at hb
+        by_cases hbl : b.length = 0
+        · exact absurd (List.length_eq_zero_iff.mp hbl) hb
+        · simp [hbl]
+      · rw [tsum_eq_single []]
+        · simp
+        · intro b hb
+          by_cases hbl : b.length = 0
+          · exact absurd (List.length_eq_zero_iff.mp hbl) hb
+          · simp [hbl]
+    | succ k ih =>
+      have hsumG : Summable (fun p : ℕ × List ℕ => (1 / 2 : ℝ) ^ p.1 *
+          (if p.2.length = k then (1 / 2 : ℝ) ^ p.2.sum else 0)) := by
+        apply summable_mul_of_summable_norm
+          (f := fun x : ℕ => (1 / 2 : ℝ) ^ x)
+          (g := fun b : List ℕ => if b.length = k then (1 / 2 : ℝ) ^ b.sum else 0)
+        · have heq : (fun x : ℕ => ‖(1 / 2 : ℝ) ^ x‖) = (fun x : ℕ => (1 / 2 : ℝ) ^ x) := by
+            funext x
+            rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+          rw [heq]
+          exact summable_geometric_two
+        · have heq : (fun b : List ℕ => ‖if b.length = k then (1 / 2 : ℝ) ^ b.sum else 0‖)
+              = (fun b : List ℕ => if b.length = k then (1 / 2 : ℝ) ^ b.sum else 0) := by
+            funext b
+            by_cases hb : b.length = k
+            · rw [ite_eq_left hb, Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+            · rw [ite_eq_right hb, norm_zero]
+          rw [heq]
+          exact ih.1
+      have hi : Function.Injective
+          (fun p : Function.support (fun p : ℕ × List ℕ => (1 / 2 : ℝ) ^ p.1 *
+            (if p.2.length = k then (1 / 2 : ℝ) ^ p.2.sum else 0)) => p.1.1 :: p.1.2) := by
+        intro ⟨p, hp⟩ ⟨q, hq⟩ h
+        dsimp only at h
+        injection h with h1 h2
+        exact Subtype.ext (Prod.ext h1 h2)
+      have hf : Function.support (fun a : List ℕ => if a.length = k + 1 then (1 / 2 : ℝ) ^ a.sum else 0) ⊆
+          Set.range (fun p : Function.support (fun p : ℕ × List ℕ => (1 / 2 : ℝ) ^ p.1 *
+            (if p.2.length = k then (1 / 2 : ℝ) ^ p.2.sum else 0)) => p.1.1 :: p.1.2) := by
+        intro a ha
+        have hne : (if a.length = k + 1 then (1 / 2 : ℝ) ^ a.sum else 0) ≠ 0 := ha
+        by_cases hlen : a.length = k + 1
+        · obtain ⟨x, b, rfl⟩ : ∃ x b, a = x :: b := by
+            cases a with
+            | nil => simp at hlen
+            | cons x b => exact ⟨x, b, rfl⟩
+          have hb : b.length = k := by
+            have h2 : (x :: b).length = k + 1 := hlen
+            simpa using h2
+          have hGne : (1 / 2 : ℝ) ^ x *
+              (if b.length = k then (1 / 2 : ℝ) ^ b.sum else 0) ≠ 0 := by
+            rw [ite_eq_left hb]
+            exact mul_ne_zero (pow_ne_zero _ (by norm_num)) (pow_ne_zero _ (by norm_num))
+          exact ⟨⟨(x, b), hGne⟩, rfl⟩
+        · exact absurd (ite_eq_right hlen) hne
+      have hfg : ∀ x : Function.support (fun p : ℕ × List ℕ => (1 / 2 : ℝ) ^ p.1 *
+            (if p.2.length = k then (1 / 2 : ℝ) ^ p.2.sum else 0)),
+          (if ((fun p : Function.support (fun p : ℕ × List ℕ => (1 / 2 : ℝ) ^ p.1 *
+            (if p.2.length = k then (1 / 2 : ℝ) ^ p.2.sum else 0)) => p.1.1 :: p.1.2) x).length = k + 1
+            then (1 / 2 : ℝ) ^ ((fun p : Function.support (fun p : ℕ × List ℕ => (1 / 2 : ℝ) ^ p.1 *
+            (if p.2.length = k then (1 / 2 : ℝ) ^ p.2.sum else 0)) => p.1.1 :: p.1.2) x).sum else 0)
+          = (1 / 2 : ℝ) ^ x.1.1 *
+            (if x.1.2.length = k then (1 / 2 : ℝ) ^ x.1.2.sum else 0) := by
+        intro ⟨p, hp⟩
+        have hpne : (1 / 2 : ℝ) ^ p.1 *
+            (if p.2.length = k then (1 / 2 : ℝ) ^ p.2.sum else 0) ≠ 0 := hp
+        have hplen : p.2.length = k := by
+          by_contra hcon
+          apply hpne
+          rw [ite_eq_right hcon, mul_zero]
+        show (if (p.1 :: p.2).length = k + 1 then (1 / 2 : ℝ) ^ (p.1 :: p.2).sum else 0) =
+          (1 / 2 : ℝ) ^ p.1 * (if p.2.length = k then (1 / 2 : ℝ) ^ p.2.sum else 0)
+        rw [ite_eq_left (by simp [hplen]), ite_eq_left hplen, List.sum_cons, pow_add]
+      have hval : (∑' a : List ℕ, (if a.length = k + 1 then (1 / 2 : ℝ) ^ a.sum else 0))
+          = ∑' p : ℕ × List ℕ, ((1 / 2 : ℝ) ^ p.1 *
+            (if p.2.length = k then (1 / 2 : ℝ) ^ p.2.sum else 0)) :=
+        tsum_eq_tsum_of_ne_zero_bij
+          (fun p : Function.support (fun p : ℕ × List ℕ => (1 / 2 : ℝ) ^ p.1 *
+            (if p.2.length = k then (1 / 2 : ℝ) ^ p.2.sum else 0)) => p.1.1 :: p.1.2) hi hf hfg
+      have hsumF : Summable (fun a : List ℕ => if a.length = k + 1 then (1 / 2 : ℝ) ^ a.sum else 0) := by
+        obtain ⟨s, hs⟩ := hsumG
+        exact ⟨s, (hasSum_iff_hasSum_of_ne_zero_bij
+          (fun p : Function.support (fun p : ℕ × List ℕ => (1 / 2 : ℝ) ^ p.1 *
+            (if p.2.length = k then (1 / 2 : ℝ) ^ p.2.sum else 0)) => p.1.1 :: p.1.2) hi hf hfg).mpr hs⟩
+      have hprod : (∑' p : ℕ × List ℕ, ((1 / 2 : ℝ) ^ p.1 *
+            (if p.2.length = k then (1 / 2 : ℝ) ^ p.2.sum else 0))) = 2 * 2 ^ k := by
+        have htsum : (∑' p : ℕ × List ℕ, ((1 / 2 : ℝ) ^ p.1 *
+              (if p.2.length = k then (1 / 2 : ℝ) ^ p.2.sum else 0)))
+            = (∑' x : ℕ, (1 / 2 : ℝ) ^ x) *
+              (∑' b : List ℕ, (if b.length = k then (1 / 2 : ℝ) ^ b.sum else 0)) :=
+          (Summable.tsum_mul_tsum summable_geometric_two ih.1 hsumG).symm
+        rw [htsum, tsum_geometric_two, ih.2]
+      refine ⟨hsumF, ?_⟩
+      rw [hval, hprod, pow_succ]
+      ring
+
+  have hsum_map : ∀ b : List ℕ, (b.map (·+1)).sum = b.sum + b.length := by
+    intro b
+    induction b with
+    | nil => simp
+    | cons x b ih =>
+      show (x + 1) + (b.map (·+1)).sum = (x + b.sum) + (b.length + 1)
+      rw [ih]
+      omega
+  have hmap_inv : ∀ b : List ℕ, (b.map (·+1)).map (·-1) = b := by
+    intro b
+    induction b with
+    | nil => rfl
+    | cons x b ih => simp only [List.map_cons, Nat.add_sub_cancel, ih]
+  have hmap_pos : ∀ a : List ℕ, (∀ x ∈ a, 1 ≤ x) → (a.map (·-1)).map (·+1) = a := by
+    intro a
+    induction a with
+    | nil => intro _; rfl
+    | cons x a ih =>
+      intro ha
+      have hx : 1 ≤ x := ha x (by simp)
+      have ha' : ∀ y ∈ a, 1 ≤ y := fun y hy => ha y (by simp [hy])
+      simp only [List.map_cons, Nat.sub_add_cancel hx, ih ha']
+  have hP : ∀ m : ℕ, Summable (fun a : List ℕ => if a.length = m ∧ ∀ x ∈ a, 1 ≤ x then (1 / 2 : ℝ) ^ a.sum else 0) ∧
+      (∑' a : List ℕ, (if a.length = m ∧ ∀ x ∈ a, 1 ≤ x then (1 / 2 : ℝ) ^ a.sum else 0)) = 1 := by
+      intro m
+      have hsumG : Summable (fun b : List ℕ => (1 / 2 : ℝ) ^ m * (if b.length = m then (1 / 2 : ℝ) ^ b.sum else 0)) := by
+        apply Summable.mul_left
+        exact (hQ m).1
+      have hvalG : (∑' b : List ℕ, ((1 / 2 : ℝ) ^ m * (if b.length = m then (1 / 2 : ℝ) ^ b.sum else 0))) = 1 := by
+        rw [tsum_mul_left, (hQ m).2, ← mul_pow]
+        norm_num
+      have hi : Function.Injective (fun b : Function.support (fun b : List ℕ => (1 / 2 : ℝ) ^ m * (if b.length = m then (1 / 2 : ℝ) ^ b.sum else 0)) => b.1.map (·+1)) := by
+        intro ⟨b, hb⟩ ⟨c, hc⟩ h
+        dsimp only at h
+        have hbc : b = c := by
+          have h1 := congrArg (List.map (·-1)) h
+          rwa [hmap_inv, hmap_inv] at h1
+        exact Subtype.ext hbc
+      have hf : Function.support (fun a : List ℕ => if a.length = m ∧ ∀ x ∈ a, 1 ≤ x then (1 / 2 : ℝ) ^ a.sum else 0) ⊆
+          Set.range (fun b : Function.support (fun b : List ℕ => (1 / 2 : ℝ) ^ m * (if b.length = m then (1 / 2 : ℝ) ^ b.sum else 0)) => b.1.map (·+1)) := by
+        intro a ha
+        have hne : (if a.length = m ∧ ∀ x ∈ a, 1 ≤ x then (1 / 2 : ℝ) ^ a.sum else 0) ≠ 0 := ha
+        by_cases hPc : a.length = m ∧ ∀ x ∈ a, 1 ≤ x
+        · refine ⟨⟨a.map (·-1), ?_⟩, ?_⟩
+          · show (1 / 2 : ℝ) ^ m * (if (a.map (·-1)).length = m then (1 / 2 : ℝ) ^ (a.map (·-1)).sum else 0) ≠ 0
+            have hlen : (a.map (·-1)).length = m := by
+              rw [List.length_map]; exact hPc.1
+            rw [ite_eq_left hlen]
+            exact mul_ne_zero (pow_ne_zero _ (by norm_num)) (pow_ne_zero _ (by norm_num))
+          · exact hmap_pos a hPc.2
+        · exact absurd (ite_eq_right hPc) hne
+      have hfg : ∀ x : Function.support (fun b : List ℕ => (1 / 2 : ℝ) ^ m * (if b.length = m then (1 / 2 : ℝ) ^ b.sum else 0)),
+          (if ((fun b : Function.support (fun b : List ℕ => (1 / 2 : ℝ) ^ m * (if b.length = m then (1 / 2 : ℝ) ^ b.sum else 0)) => b.1.map (·+1)) x).length = m ∧
+              ∀ y ∈ ((fun b : Function.support (fun b : List ℕ => (1 / 2 : ℝ) ^ m * (if b.length = m then (1 / 2 : ℝ) ^ b.sum else 0)) => b.1.map (·+1)) x), 1 ≤ y
+            then (1 / 2 : ℝ) ^ ((fun b : Function.support (fun b : List ℕ => (1 / 2 : ℝ) ^ m * (if b.length = m then (1 / 2 : ℝ) ^ b.sum else 0)) => b.1.map (·+1)) x).sum else 0)
+          = (1 / 2 : ℝ) ^ m * (if x.1.length = m then (1 / 2 : ℝ) ^ x.1.sum else 0) := by
+        intro ⟨b, hb⟩
+        show (if (b.map (·+1)).length = m ∧ ∀ y ∈ b.map (·+1), 1 ≤ y then (1 / 2 : ℝ) ^ (b.map (·+1)).sum else 0) =
+          (1 / 2 : ℝ) ^ m * (if b.length = m then (1 / 2 : ℝ) ^ b.sum else 0)
+        by_cases hlen : b.length = m
+        · have hcond : (b.map (·+1)).length = m ∧ ∀ y ∈ b.map (·+1), 1 ≤ y := by
+            constructor
+            · rw [List.length_map]; exact hlen
+            · intro y hy
+              rw [List.mem_map] at hy
+              obtain ⟨z, _, hz⟩ := hy
+              rw [← hz]; exact Nat.le_add_left 1 z
+          rw [ite_eq_left hcond, ite_eq_left hlen, hsum_map, hlen, pow_add, mul_comm]
+        · have hcond : ¬ ((b.map (·+1)).length = m ∧ ∀ y ∈ b.map (·+1), 1 ≤ y) := by
+            intro h
+            apply hlen
+            rw [List.length_map] at h
+            exact h.1
+          rw [ite_eq_right hcond, ite_eq_right hlen, mul_zero]
+      have hval : (∑' a : List ℕ, (if a.length = m ∧ ∀ x ∈ a, 1 ≤ x then (1 / 2 : ℝ) ^ a.sum else 0))
+          = ∑' b : List ℕ, ((1 / 2 : ℝ) ^ m * (if b.length = m then (1 / 2 : ℝ) ^ b.sum else 0)) :=
+        tsum_eq_tsum_of_ne_zero_bij
+          (fun b : Function.support (fun b : List ℕ => (1 / 2 : ℝ) ^ m * (if b.length = m then (1 / 2 : ℝ) ^ b.sum else 0)) => b.1.map (·+1)) hi hf hfg
+      have hsumF : Summable (fun a : List ℕ => if a.length = m ∧ ∀ x ∈ a, 1 ≤ x then (1 / 2 : ℝ) ^ a.sum else 0) := by
+        obtain ⟨s, hs⟩ := hsumG
+        exact ⟨s, (hasSum_iff_hasSum_of_ne_zero_bij
+          (fun b : Function.support (fun b : List ℕ => (1 / 2 : ℝ) ^ m * (if b.length = m then (1 / 2 : ℝ) ^ b.sum else 0)) => b.1.map (·+1)) hi hf hfg).mpr hs⟩
+      exact ⟨hsumF, by rw [hval, hvalG]⟩
+  
+  -- prefix locality of interval sums (as in syracVal_prefix_injective)
+  have hloc : ∀ (u : List ℕ) (i j : ℕ), i < j → j ≤ k + 1 →
+      intervalSum u (i + 1) j = intervalSum (u.take (k + 1)) (i + 1) j := by
+    intro u i j hij hj
+    have e1 : i + 1 - 1 = i := by omega
+    have e2 : j - (i + 1) + 1 = j - i := by omega
+    unfold intervalSum
+    rw [e1, e2, List.drop_take]
+    rw [List.take_take, show min (j - i) (k + 1 - i) = j - i by omega]
+  -- (b) each lowProb is at most (1/2)^l, via the prefix/suffix product decomposition
+  have hG2sum : Summable (fun s : List ℕ => if s.length = n - (k + 1) ∧ (∀ x ∈ s, 1 ≤ x) then (1 / 2 : ℝ) ^ s.sum else 0) ∧
+      (∑' s : List ℕ, (if s.length = n - (k + 1) ∧ (∀ x ∈ s, 1 ≤ x) then (1 / 2 : ℝ) ^ s.sum else 0)) = 1 :=
+    hP (n - (k + 1))
+  have hG1sum : ∀ Y : ZMod (3 ^ n), Summable (fun p : List ℕ => if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y then (1 / 2 : ℝ) ^ l else 0) := by
+    intro Y
+    apply Summable.of_nonneg_of_le
+      (f := fun p : List ℕ => if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) then (1 / 2 : ℝ) ^ p.sum else 0)
+    · intro p; split_ifs <;> positivity
+    · intro p
+      by_cases hcond : p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y
+      · rw [ite_eq_left hcond, ite_eq_left ⟨hcond.1, hcond.2.1⟩, hcond.2.2.2.1]
+      · rw [ite_eq_right hcond]
+        split_ifs <;> positivity
+    · exact (hP (k + 1)).1
+  have hdecomp : ∀ Y : ZMod (3 ^ n), lowProb n k l C Y =
+      (∑' p : List ℕ, (if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y then (1 / 2 : ℝ) ^ l else 0)) *
+      (∑' s : List ℕ, (if s.length = n - (k + 1) ∧ (∀ x ∈ s, 1 ≤ x) then (1 / 2 : ℝ) ^ s.sum else 0)) := by
+    intro Y
+    have hprodsum : Summable (fun ps : List ℕ × List ℕ => (if ps.1.length = k + 1 ∧ (∀ x ∈ ps.1, 1 ≤ x) ∧ goodPrefix C n k ps.1 ∧ ps.1.sum = l ∧ syracVal ps.1 n = Y then (1 / 2 : ℝ) ^ l else 0) * (if ps.2.length = n - (k + 1) ∧ (∀ x ∈ ps.2, 1 ≤ x) then (1 / 2 : ℝ) ^ ps.2.sum else 0)) := by
+      apply summable_mul_of_summable_norm
+        (f := fun p : List ℕ => if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y then (1 / 2 : ℝ) ^ l else 0)
+        (g := fun s : List ℕ => if s.length = n - (k + 1) ∧ (∀ x ∈ s, 1 ≤ x) then (1 / 2 : ℝ) ^ s.sum else 0)
+      · have heq : (fun p : List ℕ => ‖if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y then (1 / 2 : ℝ) ^ l else 0‖)
+            = (fun p : List ℕ => if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y then (1 / 2 : ℝ) ^ l else 0) := by
+          funext p
+          by_cases hcond : p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y
+          · rw [ite_eq_left hcond, Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+          · rw [ite_eq_right hcond, norm_zero]
+        rw [heq]; exact hG1sum Y
+      · have heq : (fun s : List ℕ => ‖if s.length = n - (k + 1) ∧ (∀ x ∈ s, 1 ≤ x) then (1 / 2 : ℝ) ^ s.sum else 0‖)
+            = (fun s : List ℕ => if s.length = n - (k + 1) ∧ (∀ x ∈ s, 1 ≤ x) then (1 / 2 : ℝ) ^ s.sum else 0) := by
+          funext s
+          by_cases hcond : s.length = n - (k + 1) ∧ (∀ x ∈ s, 1 ≤ x)
+          · rw [ite_eq_left hcond, Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+          · rw [ite_eq_right hcond, norm_zero]
+        rw [heq]; exact hG2sum.1
+    have hstep1 : lowProb n k l C Y =
+        ∑' ps : List ℕ × List ℕ,
+          (if ps.1.length = k + 1 ∧ (∀ x ∈ ps.1, 1 ≤ x) ∧ goodPrefix C n k ps.1 ∧ ps.1.sum = l ∧ syracVal ps.1 n = Y then (1 / 2 : ℝ) ^ l else 0) *
+          (if ps.2.length = n - (k + 1) ∧ (∀ x ∈ ps.2, 1 ≤ x) then (1 / 2 : ℝ) ^ ps.2.sum else 0) := by
+      have hi : Function.Injective
+          (fun ps : Function.support (fun ps : List ℕ × List ℕ => (if ps.1.length = k + 1 ∧ (∀ x ∈ ps.1, 1 ≤ x) ∧ goodPrefix C n k ps.1 ∧ ps.1.sum = l ∧ syracVal ps.1 n = Y then (1 / 2 : ℝ) ^ l else 0) * (if ps.2.length = n - (k + 1) ∧ (∀ x ∈ ps.2, 1 ≤ x) then (1 / 2 : ℝ) ^ ps.2.sum else 0)) => ps.1.1 ++ ps.1.2) := by
+        intro ⟨⟨p₁, s₁⟩, h1⟩ ⟨⟨p₂, s₂⟩, h2⟩ h
+        dsimp only at h
+        have h1a : p₁.length = k + 1 ∧ (∀ x ∈ p₁, 1 ≤ x) ∧ goodPrefix C n k p₁ ∧ p₁.sum = l ∧ syracVal p₁ n = Y := by
+          by_contra hc
+          apply h1
+          show (if p₁.length = k + 1 ∧ (∀ x ∈ p₁, 1 ≤ x) ∧ goodPrefix C n k p₁ ∧ p₁.sum = l ∧ syracVal p₁ n = Y then (1 / 2 : ℝ) ^ l else 0) * (if s₁.length = n - (k + 1) ∧ (∀ x ∈ s₁, 1 ≤ x) then (1 / 2 : ℝ) ^ s₁.sum else 0) = 0
+          rw [ite_eq_right hc, zero_mul]
+        have h1b : s₁.length = n - (k + 1) ∧ (∀ x ∈ s₁, 1 ≤ x) := by
+          by_contra hc
+          apply h1
+          show (if p₁.length = k + 1 ∧ (∀ x ∈ p₁, 1 ≤ x) ∧ goodPrefix C n k p₁ ∧ p₁.sum = l ∧ syracVal p₁ n = Y then (1 / 2 : ℝ) ^ l else 0) * (if s₁.length = n - (k + 1) ∧ (∀ x ∈ s₁, 1 ≤ x) then (1 / 2 : ℝ) ^ s₁.sum else 0) = 0
+          rw [ite_eq_right hc, mul_zero]
+        have h2a : p₂.length = k + 1 ∧ (∀ x ∈ p₂, 1 ≤ x) ∧ goodPrefix C n k p₂ ∧ p₂.sum = l ∧ syracVal p₂ n = Y := by
+          by_contra hc
+          apply h2
+          show (if p₂.length = k + 1 ∧ (∀ x ∈ p₂, 1 ≤ x) ∧ goodPrefix C n k p₂ ∧ p₂.sum = l ∧ syracVal p₂ n = Y then (1 / 2 : ℝ) ^ l else 0) * (if s₂.length = n - (k + 1) ∧ (∀ x ∈ s₂, 1 ≤ x) then (1 / 2 : ℝ) ^ s₂.sum else 0) = 0
+          rw [ite_eq_right hc, zero_mul]
+        have h2b : s₂.length = n - (k + 1) ∧ (∀ x ∈ s₂, 1 ≤ x) := by
+          by_contra hc
+          apply h2
+          show (if p₂.length = k + 1 ∧ (∀ x ∈ p₂, 1 ≤ x) ∧ goodPrefix C n k p₂ ∧ p₂.sum = l ∧ syracVal p₂ n = Y then (1 / 2 : ℝ) ^ l else 0) * (if s₂.length = n - (k + 1) ∧ (∀ x ∈ s₂, 1 ≤ x) then (1 / 2 : ℝ) ^ s₂.sum else 0) = 0
+          rw [ite_eq_right hc, mul_zero]
+        have hp : p₁ = p₂ := by
+          have e1 := congrArg (List.take (k + 1)) h
+          rw [List.take_append_of_le_length (by omega), List.take_append_of_le_length (by omega),
+            List.take_of_length_le (by omega), List.take_of_length_le (by omega)] at e1
+          exact e1
+        have hs : s₁ = s₂ := by
+          have e2 := congrArg (List.drop (k + 1)) h
+          rw [List.drop_append_of_le_length (by omega), List.drop_append_of_le_length (by omega),
+            List.drop_of_length_le (by omega), List.drop_of_length_le (by omega)] at e2
+          simpa using e2
+        exact Subtype.ext (Prod.ext hp hs)
+      have hf : Function.support (fun a : List ℕ => if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ lowCond C n k l a ∧ syracVal (a.take (k + 1)) n = Y then (1 / 2 : ℝ) ^ a.sum else 0) ⊆
+          Set.range (fun ps : Function.support (fun ps : List ℕ × List ℕ => (if ps.1.length = k + 1 ∧ (∀ x ∈ ps.1, 1 ≤ x) ∧ goodPrefix C n k ps.1 ∧ ps.1.sum = l ∧ syracVal ps.1 n = Y then (1 / 2 : ℝ) ^ l else 0) * (if ps.2.length = n - (k + 1) ∧ (∀ x ∈ ps.2, 1 ≤ x) then (1 / 2 : ℝ) ^ ps.2.sum else 0)) => ps.1.1 ++ ps.1.2) := by
+        intro a ha
+        have hne : (if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ lowCond C n k l a ∧ syracVal (a.take (k + 1)) n = Y then (1 / 2 : ℝ) ^ a.sum else 0) ≠ 0 := ha
+        by_cases hPc : a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ lowCond C n k l a ∧ syracVal (a.take (k + 1)) n = Y
+        · refine ⟨⟨(a.take (k + 1), a.drop (k + 1)), ?_⟩, ?_⟩
+          · show (if (a.take (k + 1)).length = k + 1 ∧ (∀ x ∈ a.take (k + 1), 1 ≤ x) ∧ goodPrefix C n k (a.take (k + 1)) ∧ (a.take (k + 1)).sum = l ∧ syracVal (a.take (k + 1)) n = Y then (1 / 2 : ℝ) ^ l else 0) *
+              (if (a.drop (k + 1)).length = n - (k + 1) ∧ (∀ x ∈ a.drop (k + 1), 1 ≤ x) then (1 / 2 : ℝ) ^ (a.drop (k + 1)).sum else 0) ≠ 0
+            have hp_len : (a.take (k + 1)).length = k + 1 := by
+              rw [List.length_take_of_le]; omega
+            have hs_len : (a.drop (k + 1)).length = n - (k + 1) := by
+              rw [List.length_drop, hPc.1]
+            have hp_pos : ∀ x ∈ a.take (k + 1), 1 ≤ x := fun x hx => hPc.2.1 x (List.mem_of_mem_take hx)
+            have hs_pos : ∀ x ∈ a.drop (k + 1), 1 ≤ x := fun x hx => hPc.2.1 x (List.mem_of_mem_drop hx)
+            have hp_good : goodPrefix C n k (a.take (k + 1)) := by
+              intro i j hi hij hj
+              have h := hPc.2.2.1.1 i j hi hij hj
+              rwa [hloc a i j hij hj] at h
+            rw [ite_eq_left ⟨hp_len, hp_pos, hp_good, hPc.2.2.1.2, hPc.2.2.2⟩, ite_eq_left ⟨hs_len, hs_pos⟩]
+            exact mul_ne_zero (pow_ne_zero _ (by norm_num)) (pow_ne_zero _ (by norm_num))
+          · exact List.take_append_drop (k + 1) a
+        · exact absurd (ite_eq_right hPc) hne
+      have hfg : ∀ x : Function.support (fun ps : List ℕ × List ℕ => (if ps.1.length = k + 1 ∧ (∀ x ∈ ps.1, 1 ≤ x) ∧ goodPrefix C n k ps.1 ∧ ps.1.sum = l ∧ syracVal ps.1 n = Y then (1 / 2 : ℝ) ^ l else 0) * (if ps.2.length = n - (k + 1) ∧ (∀ x ∈ ps.2, 1 ≤ x) then (1 / 2 : ℝ) ^ ps.2.sum else 0)),
+          (if ((fun ps : Function.support (fun ps : List ℕ × List ℕ => (if ps.1.length = k + 1 ∧ (∀ x ∈ ps.1, 1 ≤ x) ∧ goodPrefix C n k ps.1 ∧ ps.1.sum = l ∧ syracVal ps.1 n = Y then (1 / 2 : ℝ) ^ l else 0) * (if ps.2.length = n - (k + 1) ∧ (∀ x ∈ ps.2, 1 ≤ x) then (1 / 2 : ℝ) ^ ps.2.sum else 0)) => ps.1.1 ++ ps.1.2) x).length = n ∧ (∀ y ∈ (fun ps : Function.support (fun ps : List ℕ × List ℕ => (if ps.1.length = k + 1 ∧ (∀ x ∈ ps.1, 1 ≤ x) ∧ goodPrefix C n k ps.1 ∧ ps.1.sum = l ∧ syracVal ps.1 n = Y then (1 / 2 : ℝ) ^ l else 0) * (if ps.2.length = n - (k + 1) ∧ (∀ x ∈ ps.2, 1 ≤ x) then (1 / 2 : ℝ) ^ ps.2.sum else 0)) => ps.1.1 ++ ps.1.2) x, 1 ≤ y) ∧ lowCond C n k l ((fun ps : Function.support (fun ps : List ℕ × List ℕ => (if ps.1.length = k + 1 ∧ (∀ x ∈ ps.1, 1 ≤ x) ∧ goodPrefix C n k ps.1 ∧ ps.1.sum = l ∧ syracVal ps.1 n = Y then (1 / 2 : ℝ) ^ l else 0) * (if ps.2.length = n - (k + 1) ∧ (∀ x ∈ ps.2, 1 ≤ x) then (1 / 2 : ℝ) ^ ps.2.sum else 0)) => ps.1.1 ++ ps.1.2) x) ∧ syracVal (((fun ps : Function.support (fun ps : List ℕ × List ℕ => (if ps.1.length = k + 1 ∧ (∀ x ∈ ps.1, 1 ≤ x) ∧ goodPrefix C n k ps.1 ∧ ps.1.sum = l ∧ syracVal ps.1 n = Y then (1 / 2 : ℝ) ^ l else 0) * (if ps.2.length = n - (k + 1) ∧ (∀ x ∈ ps.2, 1 ≤ x) then (1 / 2 : ℝ) ^ ps.2.sum else 0)) => ps.1.1 ++ ps.1.2) x).take (k + 1)) n = Y then (1 / 2 : ℝ) ^ ((fun ps : Function.support (fun ps : List ℕ × List ℕ => (if ps.1.length = k + 1 ∧ (∀ x ∈ ps.1, 1 ≤ x) ∧ goodPrefix C n k ps.1 ∧ ps.1.sum = l ∧ syracVal ps.1 n = Y then (1 / 2 : ℝ) ^ l else 0) * (if ps.2.length = n - (k + 1) ∧ (∀ x ∈ ps.2, 1 ≤ x) then (1 / 2 : ℝ) ^ ps.2.sum else 0)) => ps.1.1 ++ ps.1.2) x).sum else 0)
+          = (if x.1.1.length = k + 1 ∧ (∀ y ∈ x.1.1, 1 ≤ y) ∧ goodPrefix C n k x.1.1 ∧ x.1.1.sum = l ∧ syracVal x.1.1 n = Y then (1 / 2 : ℝ) ^ l else 0) *
+            (if x.1.2.length = n - (k + 1) ∧ (∀ y ∈ x.1.2, 1 ≤ y) then (1 / 2 : ℝ) ^ x.1.2.sum else 0) := by
+        intro ⟨⟨p, s⟩, hne⟩
+        have hp_cond : p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y := by
+          by_contra hc
+          apply hne
+          show (if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y then (1 / 2 : ℝ) ^ l else 0) * (if s.length = n - (k + 1) ∧ (∀ x ∈ s, 1 ≤ x) then (1 / 2 : ℝ) ^ s.sum else 0) = 0
+          rw [ite_eq_right hc, zero_mul]
+        have hs_cond : s.length = n - (k + 1) ∧ (∀ x ∈ s, 1 ≤ x) := by
+          by_contra hc
+          apply hne
+          show (if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y then (1 / 2 : ℝ) ^ l else 0) * (if s.length = n - (k + 1) ∧ (∀ x ∈ s, 1 ≤ x) then (1 / 2 : ℝ) ^ s.sum else 0) = 0
+          rw [ite_eq_right hc, mul_zero]
+        show (if (p ++ s).length = n ∧ (∀ y ∈ p ++ s, 1 ≤ y) ∧ lowCond C n k l (p ++ s) ∧ syracVal ((p ++ s).take (k + 1)) n = Y then (1 / 2 : ℝ) ^ (p ++ s).sum else 0) =
+          (if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y then (1 / 2 : ℝ) ^ l else 0) *
+          (if s.length = n - (k + 1) ∧ (∀ x ∈ s, 1 ≤ x) then (1 / 2 : ℝ) ^ s.sum else 0)
+        have htake : (p ++ s).take (k + 1) = p := by
+          rw [List.take_append_of_le_length (by omega)]
+          exact List.take_of_length_le (by omega)
+        have hlen : (p ++ s).length = n := by rw [List.length_append, hp_cond.1, hs_cond.1]; omega
+        have hpos : ∀ y ∈ p ++ s, 1 ≤ y := by
+          intro y hy
+          rw [List.mem_append] at hy
+          cases hy with
+          | inl h => exact hp_cond.2.1 y h
+          | inr h => exact hs_cond.2 y h
+        have hgood : goodPrefix C n k (p ++ s) := by
+          intro i j hi hij hj
+          have h := hp_cond.2.2.1 i j hi hij hj
+          rw [hloc (p ++ s) i j hij hj, htake]
+          exact h
+        have hcond : (p ++ s).length = n ∧ (∀ y ∈ p ++ s, 1 ≤ y) ∧ lowCond C n k l (p ++ s) ∧ syracVal ((p ++ s).take (k + 1)) n = Y :=
+          ⟨hlen, hpos, ⟨hgood, by rw [htake]; exact hp_cond.2.2.2.1⟩, by rw [htake]; exact hp_cond.2.2.2.2⟩
+        rw [ite_eq_left hcond, ite_eq_left hp_cond, ite_eq_left hs_cond, List.sum_append, hp_cond.2.2.2.1, pow_add]
+      unfold lowProb
+      exact tsum_eq_tsum_of_ne_zero_bij
+        (fun ps : Function.support (fun ps : List ℕ × List ℕ => (if ps.1.length = k + 1 ∧ (∀ x ∈ ps.1, 1 ≤ x) ∧ goodPrefix C n k ps.1 ∧ ps.1.sum = l ∧ syracVal ps.1 n = Y then (1 / 2 : ℝ) ^ l else 0) * (if ps.2.length = n - (k + 1) ∧ (∀ x ∈ ps.2, 1 ≤ x) then (1 / 2 : ℝ) ^ ps.2.sum else 0)) => ps.1.1 ++ ps.1.2) hi hf hfg
+    rw [hstep1]
+    exact (Summable.tsum_mul_tsum (hG1sum Y) hG2sum.1 hprodsum).symm
+  have hle : ∀ Y : ZMod (3 ^ n), lowProb n k l C Y ≤ (1 / 2 : ℝ) ^ l := by
+    intro Y
+    have hJ : (∑' p : List ℕ, (if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y then (1 / 2 : ℝ) ^ l else 0))
+        = (1 / 2 : ℝ) ^ l * (∑' p : List ℕ, (if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y then (1 : ℝ) else 0)) := by
+      rw [← tsum_mul_left]
+      apply tsum_congr
+      intro p
+      by_cases hcond : p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y
+      · rw [ite_eq_left hcond, ite_eq_left hcond, mul_one]
+      · rw [ite_eq_right hcond, ite_eq_right hcond, mul_zero]
+    have hJle : (∑' p : List ℕ, (if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y then (1 : ℝ) else 0)) ≤ 1 := by
+      by_cases hex : ∃ p : List ℕ, p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y
+      · obtain ⟨p₀, hp₀⟩ := hex
+        rw [tsum_eq_single p₀]
+        · rw [ite_eq_left hp₀]
+        · intro p hp
+          rw [ite_eq_right]
+          intro hcond
+          apply hp
+          have ha1 : (p ++ List.replicate (n - (k + 1)) 1).length = n := by
+            rw [List.length_append, List.length_replicate]; omega
+          have ha2 : (p₀ ++ List.replicate (n - (k + 1)) 1).length = n := by
+            rw [List.length_append, List.length_replicate]; omega
+          have hpos1 : ∀ x ∈ p ++ List.replicate (n - (k + 1)) 1, 1 ≤ x := by
+            intro x hx
+            rw [List.mem_append] at hx
+            cases hx with
+            | inl h => exact hcond.2.1 x h
+            | inr h =>
+              rw [List.mem_replicate] at h
+              obtain ⟨-, rfl⟩ := h
+              exact le_refl 1
+          have hpos2 : ∀ x ∈ p₀ ++ List.replicate (n - (k + 1)) 1, 1 ≤ x := by
+            intro x hx
+            rw [List.mem_append] at hx
+            cases hx with
+            | inl h => exact hp₀.2.1 x h
+            | inr h =>
+              rw [List.mem_replicate] at h
+              obtain ⟨-, rfl⟩ := h
+              exact le_refl 1
+          have htake1 : (p ++ List.replicate (n - (k + 1)) 1).take (k + 1) = p := by
+            rw [List.take_append_of_le_length (by omega)]
+            exact List.take_of_length_le (by omega)
+          have htake2 : (p₀ ++ List.replicate (n - (k + 1)) 1).take (k + 1) = p₀ := by
+            rw [List.take_append_of_le_length (by omega)]
+            exact List.take_of_length_le (by omega)
+          have hg1 : goodPrefix C n k (p ++ List.replicate (n - (k + 1)) 1) := by
+            intro i j hi hij hj
+            have h := hcond.2.2.1 i j hi hij hj
+            rw [hloc (p ++ List.replicate (n - (k + 1)) 1) i j hij hj, htake1]
+            exact h
+          have hg2 : goodPrefix C n k (p₀ ++ List.replicate (n - (k + 1)) 1) := by
+            intro i j hi hij hj
+            have h := hp₀.2.2.1 i j hi hij hj
+            rw [hloc (p₀ ++ List.replicate (n - (k + 1)) 1) i j hij hj, htake2]
+            exact h
+          have heq := hN₀ n hn k l hk hl
+            (p ++ List.replicate (n - (k + 1)) 1) (p₀ ++ List.replicate (n - (k + 1)) 1)
+            ha1 ha2 hpos1 hpos2 hg1 hg2
+            (by rw [htake1]; exact hcond.2.2.2.1) (by rw [htake2]; exact hp₀.2.2.2.1)
+            (by rw [htake1, htake2, hcond.2.2.2.2, hp₀.2.2.2.2])
+          rw [htake1, htake2] at heq
+          exact heq
+      · have hJ0 : (∑' p : List ℕ, (if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y then (1 : ℝ) else 0)) = 0 := by
+          have hz : ∀ p : List ℕ, (if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y then (1 : ℝ) else 0) = 0 :=
+            fun p => ite_eq_right (fun hcond => hex ⟨p, hcond⟩)
+          rw [tsum_congr hz, tsum_zero]
+        rw [hJ0]
+        exact zero_le_one
+    rw [hdecomp Y, hJ, hG2sum.2, mul_one]
+    calc (1 / 2 : ℝ) ^ l * (∑' p : List ℕ, (if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y then (1 : ℝ) else 0))
+        ≤ (1 / 2 : ℝ) ^ l * 1 := mul_le_mul_of_nonneg_left hJle (by positivity)
+      _ = (1 / 2 : ℝ) ^ l := mul_one _
+  -- (c) the low probabilities sum to at most 1
+  have hsum1 : ∑ Y : ZMod (3 ^ n), lowProb n k l C Y ≤ 1 := by
+    calc ∑ Y : ZMod (3 ^ n), lowProb n k l C Y
+        = ∑ Y : ZMod (3 ^ n), (∑' p : List ℕ, (if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y then (1 / 2 : ℝ) ^ l else 0)) := by
+          simp only [hdecomp, hG2sum.2, mul_one]
+      _ = ∑' p : List ℕ, ∑ Y : ZMod (3 ^ n), (if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y then (1 / 2 : ℝ) ^ l else 0) :=
+          (Summable.tsum_finsetSum (s := Finset.univ) (fun Y _ => hG1sum Y)).symm
+      _ = ∑' p : List ℕ, (if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l then (1 / 2 : ℝ) ^ l else 0) := by
+          apply tsum_congr
+          intro p
+          by_cases hcond : p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l
+          · rw [Finset.sum_eq_single (syracVal p n)]
+            · rw [ite_eq_left ⟨hcond.1, hcond.2.1, hcond.2.2.1, hcond.2.2.2, rfl⟩, ite_eq_left hcond]
+            · intro Y _ hne
+              rw [ite_eq_right]
+              intro hY
+              exact hne hY.2.2.2.2.symm
+            · intro hcon
+              exact (hcon (Finset.mem_univ _)).elim
+          · rw [ite_eq_right hcond]
+            apply Finset.sum_eq_zero
+            intro Y _
+            rw [ite_eq_right]
+            intro hY
+            exact hcond ⟨hY.1, hY.2.1, hY.2.2.1, hY.2.2.2.1⟩
+      _ ≤ ∑' p : List ℕ, (if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) then (1 / 2 : ℝ) ^ p.sum else 0) := by
+          apply Summable.tsum_le_tsum
+          · intro p
+            by_cases hcond : p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l
+            · rw [ite_eq_left hcond, ite_eq_left ⟨hcond.1, hcond.2.1⟩, hcond.2.2.2]
+            · rw [ite_eq_right hcond]
+              split_ifs <;> positivity
+          · apply Summable.of_nonneg_of_le
+              (f := fun p : List ℕ => if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) then (1 / 2 : ℝ) ^ p.sum else 0)
+            · intro p; split_ifs <;> positivity
+            · intro p
+              by_cases hcond : p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧ p.sum = l
+              · rw [ite_eq_left hcond, ite_eq_left ⟨hcond.1, hcond.2.1⟩, hcond.2.2.2]
+              · rw [ite_eq_right hcond]
+                split_ifs <;> positivity
+            · exact (hP (k + 1)).1
+          · exact (hP (k + 1)).1
+      _ = 1 := (hP (k + 1)).2
+  -- assembly: squares bounded by (1/2)^l times the low probabilities
+  have hnn : ∀ Y : ZMod (3 ^ n), 0 ≤ lowProb n k l C Y := by
+    intro Y
+    unfold lowProb
+    apply tsum_nonneg
+    intro a
+    split_ifs <;> positivity
+  calc ∑ Y : ZMod (3 ^ n), (lowProb n k l C Y) ^ 2
+      = ∑ Y : ZMod (3 ^ n), lowProb n k l C Y * lowProb n k l C Y := by
+        apply Finset.sum_congr rfl
+        intro Y _
+        rw [sq]
+    _ ≤ ∑ Y : ZMod (3 ^ n), (1 / 2 : ℝ) ^ l * lowProb n k l C Y := by
+        apply Finset.sum_le_sum
+        intro Y _
+        exact mul_le_mul_of_nonneg_right (hle Y) (hnn Y)
+    _ = (1 / 2 : ℝ) ^ l * ∑ Y : ZMod (3 ^ n), lowProb n k l C Y := by
+        rw [Finset.mul_sum]
+    _ ≤ (1 / 2 : ℝ) ^ l * 1 :=
+        mul_le_mul_of_nonneg_left hsum1 (by positivity)
+    _ = (1 / 2 : ℝ) ^ l := mul_one _
 
 /-- The good event has nearly full probability (6.3). Needs Lemma 2.2. -/
 theorem good_event_compl :
