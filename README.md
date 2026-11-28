@@ -67,7 +67,7 @@ First slice of Tao's "Almost all orbits of the Collatz map attain almost bounded
 - `prop_1_9` - the valuation is exponentially close in total variation to `Geom(2)^n` (Proposition 1.9).
 
 **Part 7 - Tao 2019: fine-scale mixing of Syracuse offsets** ([`Collatz/TaoMixing.lean`](Collatz/TaoMixing.lean)).
-Second slice of Tao's paper: the Syracuse random variable `Syrac(Z/3^nZ)` is near-uniform at fine `3`-adic scales. Sketch (WIP): definitions and all statements check with 0 errors, 16 `sorry`s. The §6 machinery is provable now; Proposition 1.17 (Fourier decay) and Proposition 1.14 await §7 (Slice 3), and the good-event bound awaits Lemma 2.2.
+Second slice of Tao's paper: the Syracuse random variable `Syrac(Z/3^nZ)` is near-uniform at fine `3`-adic scales. The §6 machinery is proved (9 theorems, no `sorry`); 7 `sorry`s remain: Proposition 1.17 and Proposition 1.14 await §7 (Slice 3), the good-event bound awaits Lemma 2.2, and the Corollary 6.3 / collision pair needs a sharper size estimate than the paper's (the paper's proof assumes `C_A` large).
 
 - `syracProb` - the distribution of `Syrac(Z/3^nZ)`, as a `∑'` over positive tuples of the geometric weight.
 - `osc` - the oscillation `Osc_{m,n}` (Tao (1.27)).
@@ -90,7 +90,7 @@ lake env lean Collatz/Terras.lean
 lake env lean Collatz/TerrasDistribution.lean
 lake env lean Collatz/TwoAdic.lean  # work in progress: sorry warnings, no errors
 lake env lean Collatz/TaoSyracuse.lean
-lake env lean Collatz/TaoMixing.lean  # sketch: 16 sorry warnings, no errors
+lake env lean Collatz/TaoMixing.lean  # 7 sorry warnings, no errors
 ```
 
 The files in Parts 1-4 check with no errors and no warnings. A full `lake build` (which is
