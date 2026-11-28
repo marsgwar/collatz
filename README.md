@@ -66,6 +66,19 @@ First slice of Tao's "Almost all orbits of the Collatz map attain almost bounded
 - `syrValList_tail` - only an exponentially small fraction of residues have `|a^(n)(N)| ≥ n'` (Lemma 4.1).
 - `prop_1_9` - the valuation is exponentially close in total variation to `Geom(2)^n` (Proposition 1.9).
 
+**Part 7 - Tao 2019: fine-scale mixing of Syracuse offsets** ([`Collatz/TaoMixing.lean`](Collatz/TaoMixing.lean)).
+Second slice of Tao's paper: the Syracuse random variable `Syrac(Z/3^nZ)` is near-uniform at fine `3`-adic scales. Sketch (WIP): definitions and all statements check with 0 errors, 16 `sorry`s. The §6 machinery is provable now; Proposition 1.17 (Fourier decay) and Proposition 1.14 await §7 (Slice 3), and the good-event bound awaits Lemma 2.2.
+
+- `syracProb` - the distribution of `Syrac(Z/3^nZ)`, as a `∑'` over positive tuples of the geometric weight.
+- `osc` - the oscillation `Osc_{m,n}` (Tao (1.27)).
+- `syrOffset_injective` - the offset map `F_n` is injective on positive tuples (Lemma 6.2).
+- `plancherel_osc` - finite Plancherel for the oscillation (Tao (6.10)).
+- `syracVal_prefix_injective` - the low-part residues are distinct on the good set (Corollary 6.3).
+- `collision_bound` - the Rényi-2 bound for the low part.
+- `prop_1_17` - Fourier decay `|E e^{-2πiξ·Syrac/3^n}| ≪ n^-A` (Proposition 1.17, Slice 3 target).
+- `prop_7_1` - the §7 key estimate `S_χ(n) ≪ n^-A` (Proposition 7.1, Slice 3 target).
+- `prop_1_14` - fine-scale mixing `Osc_{m,n} ≪ m^-A` (Proposition 1.14).
+
 ## Building
 
 Requires Lean 4.36.0 and Mathlib `v4.36.0` (pinned in `lake-manifest.json` and `lean-toolchain`).
@@ -76,6 +89,8 @@ lake env lean Collatz.lean
 lake env lean Collatz/Terras.lean
 lake env lean Collatz/TerrasDistribution.lean
 lake env lean Collatz/TwoAdic.lean  # work in progress: sorry warnings, no errors
+lake env lean Collatz/TaoSyracuse.lean
+lake env lean Collatz/TaoMixing.lean  # sketch: 16 sorry warnings, no errors
 ```
 
 The files in Parts 1-4 check with no errors and no warnings. A full `lake build` (which is
