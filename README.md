@@ -48,11 +48,13 @@ For each fixed `k`, the exact density of the numbers whose `k`-th iterate drops.
 - `drop_density` - the set `{n | T^[k] n < n}` has natural density `contractingCount k / 2^k`.
 - `drop_density_tendsto_one` - the per-`k` densities tend to 1 (already proved as `contracting_parity_density_tendsto_one`).
 
-**Part 5 - The 2-adic Collatz conjugacy (work in progress)** ([`Collatz/TwoAdic.lean`](Collatz/TwoAdic.lean)).
+**Part 5 - The 2-adic Collatz conjugacy** ([`Collatz/TwoAdic.lean`](Collatz/TwoAdic.lean)).
 The parity sequence gives a homeomorphism `ℤ_[2] ≃ₜ (ℕ → Bool)` under which the Collatz map becomes the shift map.
 
+- `paritySeq_eq_parityVec` - the first `m` bits of the 2-adic parity sequence are the finite parity vector of `x mod 2^m`.
 - `paritySeq_bijective` - the parity-sequence map `ℤ_[2] → (ℕ → Bool)` is bijective (inverse limit of the finite bijection in Part 1).
 - `paritySeq_T₂` - `paritySeq (T₂ x) = shift (paritySeq x)`: the Collatz map corresponds to the shift.
+- `continuous_paritySeq` - the parity-sequence map is continuous (each coordinate is locally constant).
 - `exists_homeomorph_paritySeq` - the parity-sequence map is a homeomorphism.
 
 ## Building
