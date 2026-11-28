@@ -3,11 +3,12 @@
 Classical Collatz results, formalized and machine-checked in Lean 4 with Mathlib.
 
 The main results live in [`Collatz.lean`](Collatz.lean), with Terras's density
-theorem in [`Collatz/Terras.lean`](Collatz/Terras.lean) and the stopping-time
+theorem in [`Collatz/Terras.lean`](Collatz/Terras.lean), the stopping-time
 distribution in
-[`Collatz/TerrasDistribution.lean`](Collatz/TerrasDistribution.lean). All
-theorems depend only on the standard axioms
-`[propext, Classical.choice, Quot.sound]` - no `sorry`.
+[`Collatz/TerrasDistribution.lean`](Collatz/TerrasDistribution.lean), and the
+2-adic conjugacy (work in progress) in
+[`Collatz/TwoAdic.lean`](Collatz/TwoAdic.lean). All theorems in Parts 1-4 depend
+only on the standard axioms `[propext, Classical.choice, Quot.sound]` - no `sorry`.
 
 ## Contents
 
@@ -47,6 +48,13 @@ For each fixed `k`, the exact density of the numbers whose `k`-th iterate drops.
 - `drop_density` - the set `{n | T^[k] n < n}` has natural density `contractingCount k / 2^k`.
 - `drop_density_tendsto_one` - the per-`k` densities tend to 1 (already proved as `contracting_parity_density_tendsto_one`).
 
+**Part 5 - The 2-adic Collatz conjugacy (work in progress)** ([`Collatz/TwoAdic.lean`](Collatz/TwoAdic.lean)).
+The parity sequence gives a homeomorphism `ℤ_[2] ≃ₜ (ℕ → Bool)` under which the Collatz map becomes the shift map.
+
+- `paritySeq_bijective` - the parity-sequence map `ℤ_[2] → (ℕ → Bool)` is bijective (inverse limit of the finite bijection in Part 1).
+- `paritySeq_T₂` - `paritySeq (T₂ x) = shift (paritySeq x)`: the Collatz map corresponds to the shift.
+- `exists_homeomorph_paritySeq` - the parity-sequence map is a homeomorphism.
+
 ## Building
 
 Requires Lean 4.36.0 and Mathlib `v4.36.0` (pinned in `lake-manifest.json` and `lean-toolchain`).
@@ -56,9 +64,10 @@ lake exe cache get   # fetch precompiled Mathlib oleans
 lake env lean Collatz.lean
 lake env lean Collatz/Terras.lean
 lake env lean Collatz/TerrasDistribution.lean
+lake env lean Collatz/TwoAdic.lean  # work in progress: sorry warnings, no errors
 ```
 
-All three files check with no errors and no warnings. A full `lake build` (which is
+The files in Parts 1-4 check with no errors and no warnings. A full `lake build` (which is
 what CI runs) additionally shows only benign warnings - module-system import
 notes and style-linter notes on the frozen files; the build still succeeds. The `#print axioms` commands at
 the end of each file report the theorems' axiom dependencies.
