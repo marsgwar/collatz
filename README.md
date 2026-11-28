@@ -67,7 +67,7 @@ First slice of Tao's "Almost all orbits of the Collatz map attain almost bounded
 - `prop_1_9` - the valuation is exponentially close in total variation to `Geom(2)^n` (Proposition 1.9).
 
 **Part 7 - Tao 2019: fine-scale mixing of Syracuse offsets** ([`Collatz/TaoMixing.lean`](Collatz/TaoMixing.lean)).
-Second slice of Tao's paper: the Syracuse random variable `Syrac(Z/3^nZ)` is near-uniform at fine `3`-adic scales. The §6 machinery is fully proved (11 theorems, no `sorry`) — the Corollary 6.3 / collision pair in the paper's large-`C` form (`C ≥ 10`; the all-`C` form is stronger than the paper and the size estimate fails for small `C`, an all-ones run pushing the offset past `3^n`). 5 `sorry`s remain: Proposition 1.17 and Proposition 1.14 await §7 (Slice 3), and the good-event bound awaits Lemma 2.2.
+Second slice of Tao's paper: the Syracuse random variable `Syrac(Z/3^nZ)` is near-uniform at fine `3`-adic scales. The §6 machinery is fully proved (11 theorems, no `sorry`) — the Corollary 6.3 / collision pair in the paper's large-`C` form (`C ≥ 10`; the all-`C` form is stronger than the paper and the size estimate fails for small `C`, an all-ones run pushing the offset past `3^n`). 1 `sorry` remains in this file: the good-event bound awaits Lemma 2.2 (see `Collatz/TaoChernoff.lean`). Proposition 1.17, Proposition 1.14 and Proposition 7.1 now live in `Collatz/TaoFourier.lean` (Slice 3).
 
 - `syracProb` - the distribution of `Syrac(Z/3^nZ)`, as a `∑'` over positive tuples of the geometric weight.
 - `osc` - the oscillation `Osc_{m,n}` (Tao (1.27)).
@@ -75,8 +75,21 @@ Second slice of Tao's paper: the Syracuse random variable `Syrac(Z/3^nZ)` is nea
 - `plancherel_osc` - finite Plancherel for the oscillation (Tao (6.10)).
 - `syracVal_prefix_injective` - the low-part residues are distinct on the good set (Corollary 6.3).
 - `collision_bound` - the Rényi-2 bound for the low part.
-- `prop_1_17` - Fourier decay `|E e^{-2πiξ·Syrac/3^n}| ≪ n^-A` (Proposition 1.17, Slice 3 target).
-- `prop_7_1` - the §7 key estimate `S_χ(n) ≪ n^-A` (Proposition 7.1, Slice 3 target).
+- `good_event_compl` - the good event has nearly full probability (Tao (6.3)); needs Lemma 2.2 (`geomChernoffTail`).
+
+**Part 8 - Tao 2019: Fourier decay via the two-dimensional renewal process** ([`Collatz/TaoFourier.lean`](Collatz/TaoFourier.lean), [`Collatz/TaoChernoff.lean`](Collatz/TaoChernoff.lean)).
+Third slice of Tao's paper (§7, the hard core): the Fourier decay estimate Proposition 7.1, hence Proposition 1.17, hence Proposition 1.14. Sketch only — all statements are `sorry`. The paper's `ε` is fixed at `1/100`; expectations over the renewal process are `∑'`s over exit-truncated Hold paths. Lemma 2.2 is not stated in full generality (its proof is complex analysis); its two consumed instances are `geomChernoffLocal`/`geomChernoffTail` (for `Geom(2)` sums) and `holdChernoff` (for `Hold` sums).
+
+- `theta` / `isBlack` / `isWhite` - the angle `θ(j, l)` and the black/white points (Tao (7.7)–(7.9)).
+- `lemma_7_2` - white-point cancellation, `|f(x, 3)| = cos πθ ≤ exp(-ε²)`.
+- `lemma_7_4` - the black set is a disjoint union of separated triangles.
+- `holdProb` / `lemma_7_6` - the holding time `Hold`, mean `(4, 16)`, exponential tail.
+- `lemma_7_7` - first-passage location distribution.
+- `Q` / `Q_recursion` / `prop_7_8` / `Q_bound` - the renewal functional and its monotonicity (Tao (7.34)–(7.38)).
+- `lemma_7_9` - many triangles imply many white points.
+- `lemma_7_10` - large triangles are rarely encountered.
+- `prop_7_1` - the §7 key estimate `S_χ(n) ≪ n^-A` (Proposition 7.1).
+- `prop_1_17` - Fourier decay `|E e^{-2πiξ·Syrac/3^n}| ≪ n^-A` (Proposition 1.17).
 - `prop_1_14` - fine-scale mixing `Osc_{m,n} ≪ m^-A` (Proposition 1.14).
 
 ## Building
@@ -90,7 +103,9 @@ lake env lean Collatz/Terras.lean
 lake env lean Collatz/TerrasDistribution.lean
 lake env lean Collatz/TwoAdic.lean  # work in progress: sorry warnings, no errors
 lake env lean Collatz/TaoSyracuse.lean
-lake env lean Collatz/TaoMixing.lean  # 5 sorry warnings, no errors
+lake env lean Collatz/TaoMixing.lean  # 1 sorry warning, no errors
+lake env lean Collatz/TaoChernoff.lean  # sketch: 2 sorry warnings, no errors
+lake env lean Collatz/TaoFourier.lean  # sketch: sorry warnings, no errors
 ```
 
 The files in Parts 1-4 check with no errors and no warnings. A full `lake build` (which is

@@ -1,4 +1,5 @@
 import Collatz.TaoSyracuse
+import Collatz.TaoChernoff
 import Mathlib.Analysis.Fourier.ZMod
 
 open Classical
@@ -2102,23 +2103,9 @@ theorem good_event_compl :
         ≤ (n : ℝ) ^ (-A - 1) := by
   sorry
 
-/-- Proposition 1.14 in the regime `0.9n ≤ m ≤ n` (6.1). -/
-theorem prop_1_14_narrow :
-    ∀ A : ℝ, 0 < A → ∃ C : ℝ, ∀ m n : ℕ, 1 ≤ m → 9 * n ≤ 10 * m → m ≤ n →
-      osc m n (syracProb n) ≤ C * (m : ℝ) ^ (-A) := by
-  sorry
-
-/-- Proposition 1.14 (fine-scale mixing of `n`-Syracuse offsets). -/
-theorem prop_1_14 :
-    ∀ A : ℝ, 0 < A → ∃ C : ℝ, ∀ m n : ℕ, 1 ≤ m → m ≤ n →
-      osc m n (syracProb n) ≤ C * (m : ℝ) ^ (-A) := by
-  sorry
-
-/-- Proposition 1.17 (decay of the characteristic function). -/
-theorem prop_1_17 :
-    ∀ A : ℝ, 0 < A → ∃ C : ℝ, ∀ n : ℕ, 1 ≤ n → ∀ ξ : ZMod (3 ^ n),
-      ξ.val % 3 ≠ 0 → ‖fourierCoeff n ξ‖ ≤ C * (n : ℝ) ^ (-A) := by
-  sorry
+/-- Proposition 1.14, Proposition 1.17 and Proposition 7.1 now live in
+`Collatz.TaoFourier` (their proofs need the §7 machinery, and this file
+cannot import it). -/
 
 theorem fourierCoeff_eq_syracChar (n : ℕ) (ξ : ZMod (3 ^ n)) :
     fourierCoeff n ξ = syracChar n ξ := by
@@ -2326,14 +2313,5 @@ theorem fourierCoeff_eq_syracChar (n : ℕ) (ξ : ZMod (3 ^ n)) :
         exact hinner a
     _ = syracChar n ξ := by
         simp only [syracChar]
-
-
-/-- Proposition 7.1 (key Fourier decay estimate, §7 — Slice 3 target). -/
-theorem prop_7_1 :
-    ∀ A : ℝ, 0 < A → ∃ C : ℝ, ∀ n : ℕ, 1 ≤ n → ∀ ξ : ZMod (3 ^ n),
-      ξ.val % 3 ≠ 0 → ‖syracChar n ξ‖ ≤ C * (n : ℝ) ^ (-A) := by
-  sorry
-
-#print axioms prop_1_14
 
 end Collatz.TaoMixing
