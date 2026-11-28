@@ -78,10 +78,10 @@ Second slice of Tao's paper: the Syracuse random variable `Syrac(Z/3^nZ)` is nea
 - `good_event_compl` - the good event has nearly full probability (Tao (6.3)); needs Lemma 2.2 (`geomChernoffTail`).
 
 **Part 8 - Tao 2019: Fourier decay via the two-dimensional renewal process** ([`Collatz/TaoFourier.lean`](Collatz/TaoFourier.lean), [`Collatz/TaoChernoff.lean`](Collatz/TaoChernoff.lean)).
-Third slice of Tao's paper (§7, the hard core): the Fourier decay estimate Proposition 7.1, hence Proposition 1.17, hence Proposition 1.14. Sketch only — all statements are `sorry`. The paper's `ε` is fixed at `1/100`; expectations over the renewal process are `∑'`s over exit-truncated Hold paths. Lemma 2.2 is not stated in full generality (its proof is complex analysis); its two consumed instances are `geomChernoffLocal`/`geomChernoffTail` (for `Geom(2)` sums) and `holdChernoff` (for `Hold` sums).
+Third slice of Tao's paper (§7, the hard core): the Fourier decay estimate Proposition 7.1, hence Proposition 1.17, hence Proposition 1.14. Mostly sketch (`sorry`) — proved so far: Lemma 7.2 (white-point cancellation) and `geomChernoffTail` (the `Geom(2)` tail bound, C=2, c=1/10, via the MGF/Chernoff route). The paper's `ε` is fixed at `1/100`; expectations over the renewal process are `∑'`s over exit-truncated Hold paths. Lemma 2.2 is not stated in full generality (its proof is complex analysis); its two consumed instances are `geomChernoffLocal`/`geomChernoffTail` (for `Geom(2)` sums) and `holdChernoff` (for `Hold` sums).
 
 - `theta` / `isBlack` / `isWhite` - the angle `θ(j, l)` and the black/white points (Tao (7.7)–(7.9)).
-- `lemma_7_2` - white-point cancellation, `|f(x, 3)| = cos πθ ≤ exp(-ε²)`.
+- `lemma_7_2` - white-point cancellation, `|f(x, 3)| = cos πθ ≤ exp(-ε²)` (proved, with the helper `chiVal_eq_exp_theta`).
 - `lemma_7_4` - the black set is a disjoint union of separated triangles.
 - `holdProb` / `lemma_7_6` - the holding time `Hold`, mean `(4, 16)`, exponential tail.
 - `lemma_7_7` - first-passage location distribution.
@@ -104,8 +104,8 @@ lake env lean Collatz/TerrasDistribution.lean
 lake env lean Collatz/TwoAdic.lean  # work in progress: sorry warnings, no errors
 lake env lean Collatz/TaoSyracuse.lean
 lake env lean Collatz/TaoMixing.lean  # 1 sorry warning, no errors
-lake env lean Collatz/TaoChernoff.lean  # sketch: 2 sorry warnings, no errors
-lake env lean Collatz/TaoFourier.lean  # sketch: sorry warnings, no errors
+lake env lean Collatz/TaoChernoff.lean  # 1 sorry warning (geomChernoffLocal), no errors
+lake env lean Collatz/TaoFourier.lean  # 16 sorry warnings, no errors
 ```
 
 The files in Parts 1-4 check with no errors and no warnings. A full `lake build` (which is

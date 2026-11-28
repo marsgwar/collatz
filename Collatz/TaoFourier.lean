@@ -1,5 +1,6 @@
 import Collatz.TaoMixing
 import Collatz.TaoChernoff
+import Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds
 
 open Classical
 open Collatz.TaoSyracuse
@@ -112,7 +113,69 @@ noncomputable def theta (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) : ℚ 
 theorem chiVal_eq_exp_theta (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) :
     chiVal n ξ j l =
       Complex.exp (-2 * Real.pi * Complex.I * (theta n ξ j l : ℂ)) := by
-  sorry
+  set v : ZMod (3 ^ n) :=
+    ξ * ((3 : ZMod (3 ^ n)) ^ (2 * j - 2) * twoZPow n (-(l - 1))) with hvdef
+  have hNpos : 0 < 3 ^ n := by positivity
+  have hNne : ((3 ^ n : ℕ) : ℚ) ≠ 0 := by positivity
+  have key : ∃ k : ℤ, (((-v).val : ℚ) / ((3 ^ n : ℕ) : ℚ)) = -(theta n ξ j l) + k := by
+    by_cases hv0 : v = 0
+    · refine ⟨0, ?_⟩
+      have htheta0 : theta n ξ j l = 0 := by
+        show signedFract (((ξ * ((3 : ZMod (3 ^ n)) ^ (2 * j - 2) * twoZPow n (-(l - 1)))).val : ℚ) / (3 ^ n : ℚ)) = 0
+        rw [← hvdef, hv0]
+        have h1 : (((0 : ZMod (3 ^ n)).val : ℚ) / (3 ^ n : ℚ)) = 0 := by simp
+        rw [h1]
+        unfold signedFract
+        rw [Int.fract_zero, ite_eq_left (by norm_num : (0 : ℚ) ≤ 1 / 2)]
+      rw [htheta0, hv0]
+      simp
+    · have hneg : (-v).val = 3 ^ n - v.val := by
+        rw [ZMod.neg_val, ite_eq_right hv0]
+      have hlt : v.val < 3 ^ n := ZMod.val_lt v
+      have htheta : theta n ξ j l = signedFract (((v.val : ℚ)) / (3 ^ n : ℚ)) := by
+        unfold theta
+        rw [← hvdef]
+      rw [htheta]
+      by_cases hf : Int.fract (((v.val : ℚ)) / (3 ^ n : ℚ)) ≤ 1 / 2
+      · refine ⟨1 - ⌊((v.val : ℚ) / (3 ^ n : ℚ))⌋, ?_⟩
+        have hs : signedFract (((v.val : ℚ)) / (3 ^ n : ℚ))
+            = Int.fract (((v.val : ℚ)) / (3 ^ n : ℚ)) := by
+          unfold signedFract
+          rw [ite_eq_left hf]
+        rw [hs, hneg]
+        have hcast : (((3 ^ n - v.val : ℕ) : ℚ)) = ((3 ^ n : ℕ) : ℚ) - (v.val : ℚ) :=
+          Nat.cast_sub hlt.le
+        rw [hcast, sub_div, div_self hNne]
+        have hff := Int.fract_add_floor (((v.val : ℚ) / (3 ^ n : ℚ)))
+        push_cast
+        linarith
+      · refine ⟨-⌊((v.val : ℚ) / (3 ^ n : ℚ))⌋, ?_⟩
+        have hs : signedFract (((v.val : ℚ)) / (3 ^ n : ℚ))
+            = Int.fract (((v.val : ℚ)) / (3 ^ n : ℚ)) - 1 := by
+          unfold signedFract
+          rw [ite_eq_right hf]
+        rw [hs, hneg]
+        have hcast : (((3 ^ n - v.val : ℕ) : ℚ)) = ((3 ^ n : ℕ) : ℚ) - (v.val : ℚ) :=
+          Nat.cast_sub hlt.le
+        rw [hcast, sub_div, div_self hNne]
+        have hff := Int.fract_add_floor (((v.val : ℚ) / (3 ^ n : ℚ)))
+        push_cast
+        linarith
+  obtain ⟨k, hk⟩ := key
+  have hchi : chiVal n ξ j l
+      = Complex.exp (2 * Real.pi * Complex.I * (((-v).val : ℂ)) / ((3 ^ n : ℕ) : ℂ)) := by
+    rw [chiVal, ZMod.stdAddChar_apply, ZMod.toCircle_apply, ← hvdef]
+  rw [hchi, Complex.exp_eq_exp_iff_exists_int]
+  refine ⟨k, ?_⟩
+  have hkC : (((-v).val : ℂ) / (3 ^ n : ℂ)) = -(theta n ξ j l : ℂ) + (k : ℂ) := by
+    have h := congrArg (fun q : ℚ => (q : ℂ)) hk
+    push_cast at h
+    exact h
+  push_cast
+  have hfac : 2 * Real.pi * Complex.I * (((-v).val : ℂ)) / (3 ^ n : ℂ)
+      = (2 * Real.pi * Complex.I) * (((( -v).val : ℂ) / (3 ^ n : ℂ))) := by ring
+  rw [hfac, hkC]
+  ring
 
 /-- (7.13): stepping `j` multiplies the angle by 9 (mod `ℤ`), hence the
 character value is raised to the 9th power. -/
@@ -230,7 +293,113 @@ is stated directly in terms of the character value: `f(x, 3)` is
 theorem lemma_7_2 (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) :
     1 ≤ j → j ≤ n / 2 → isWhite n ξ j l →
     ‖(1 + chiVal n ξ j l) / 2‖ ≤ Real.exp (-(fourierEps ^ 2)) := by
-  sorry
+  intro _ _ hw
+  set q : ℚ := (((ξ * ((3 : ZMod (3 ^ n)) ^ (2 * j - 2) * twoZPow n (-(l - 1)))).val : ℚ) / (3 ^ n : ℚ)) with hqdef
+  have hθbound : |(theta n ξ j l : ℝ)| ≤ 1 / 2 := by
+    have hθ : |theta n ξ j l| ≤ 1 / 2 := by
+      show |signedFract q| ≤ 1 / 2
+      unfold signedFract
+      split_ifs with hf
+      · rw [abs_of_nonneg (Int.fract_nonneg _)]
+        exact hf
+      · have h1 := Int.fract_nonneg q
+        have h2 := Int.fract_lt_one q
+        have h3 : Int.fract q - 1 ≤ 0 := by linarith
+        rw [abs_of_nonpos h3]
+        linarith
+    have h2 : ((|theta n ξ j l| : ℚ) : ℝ) ≤ ((1 / 2 : ℚ) : ℝ) := by exact_mod_cast hθ
+    push_cast at h2
+    exact h2
+  have hwhite : (1 : ℝ) / 100 < |(theta n ξ j l : ℝ)| := by
+    have hw' := hw
+    simp only [isWhite, isBlack, fourierEps] at hw'
+    have h := not_le.mp hw'
+    rwa [Rat.cast_abs] at h
+  have hnorm : ‖(1 + chiVal n ξ j l) / 2‖
+      = |Real.cos (Real.pi * (theta n ξ j l : ℝ))| := by
+    rw [chiVal_eq_exp_theta]
+    have harg : (-2 * Real.pi * Complex.I * (theta n ξ j l : ℂ))
+        = (((-(2 * (Real.pi * (theta n ξ j l : ℝ))) : ℝ) : ℂ) * Complex.I) := by
+      push_cast
+      ring
+    rw [harg, Complex.exp_mul_I, ← Complex.ofReal_cos, ← Complex.ofReal_sin, Real.cos_neg, Real.sin_neg]
+    have hform : (1 + ((Real.cos (2 * (Real.pi * (theta n ξ j l : ℝ))) : ℂ)
+          + (((-Real.sin (2 * (Real.pi * (theta n ξ j l : ℝ))) : ℝ) : ℂ)) * Complex.I)) / 2
+        = (((1 + Real.cos (2 * (Real.pi * (theta n ξ j l : ℝ)))) / 2 : ℝ) : ℂ)
+          + (((-(Real.sin (2 * (Real.pi * (theta n ξ j l : ℝ)))) / 2 : ℝ)) : ℂ) * Complex.I := by
+      push_cast
+      ring
+    rw [hform, Complex.norm_add_mul_I]
+    have hsq : ((1 + Real.cos (2 * (Real.pi * (theta n ξ j l : ℝ)))) / 2) ^ 2
+          + (-(Real.sin (2 * (Real.pi * (theta n ξ j l : ℝ)))) / 2) ^ 2
+        = (Real.cos (Real.pi * (theta n ξ j l : ℝ))) ^ 2 := by
+      have h1 : (1 + Real.cos (2 * (Real.pi * (theta n ξ j l : ℝ)))) / 2
+          = (Real.cos (Real.pi * (theta n ξ j l : ℝ))) ^ 2 := by
+        rw [Real.cos_sq]
+        ring
+      have h2 : Real.sin (2 * (Real.pi * (theta n ξ j l : ℝ)))
+          = 2 * Real.sin (Real.pi * (theta n ξ j l : ℝ))
+            * Real.cos (Real.pi * (theta n ξ j l : ℝ)) :=
+        Real.sin_two_mul (Real.pi * (theta n ξ j l : ℝ))
+      rw [h1, h2]
+      have h3 : (Real.sin (Real.pi * (theta n ξ j l : ℝ))) ^ 2
+          + (Real.cos (Real.pi * (theta n ξ j l : ℝ))) ^ 2 = 1 :=
+        Real.sin_sq_add_cos_sq (Real.pi * (theta n ξ j l : ℝ))
+      have h4 : (-(2 * Real.sin (Real.pi * (theta n ξ j l : ℝ))
+            * Real.cos (Real.pi * (theta n ξ j l : ℝ))) / 2) ^ 2
+          = (Real.sin (Real.pi * (theta n ξ j l : ℝ))) ^ 2
+            * (Real.cos (Real.pi * (theta n ξ j l : ℝ))) ^ 2 := by ring
+      rw [h4]
+      linear_combination (Real.cos (Real.pi * (theta n ξ j l : ℝ))) ^ 2 * h3
+    rw [hsq, Real.sqrt_sq_eq_abs]
+  rw [hnorm]
+  have htbound : |Real.pi * (theta n ξ j l : ℝ)| ≤ Real.pi / 2 := by
+    rw [abs_mul, abs_of_pos Real.pi_pos]
+    have h := mul_le_mul_of_nonneg_left hθbound Real.pi_pos.le
+    have h2 : Real.pi * (1 / 2 : ℝ) = Real.pi / 2 := by ring
+    rw [h2] at h
+    exact h
+  have hcosnn : 0 ≤ Real.cos (Real.pi * (theta n ξ j l : ℝ)) :=
+    Real.cos_nonneg_of_mem_Icc (abs_le.mp htbound)
+  rw [abs_of_nonneg hcosnn]
+  have hcosle : Real.cos (Real.pi * (theta n ξ j l : ℝ)) ≤ Real.cos (Real.pi / 100) := by
+    have h1 : Real.pi * |(theta n ξ j l : ℝ)| ≤ Real.pi := by
+      have h := mul_le_mul_of_nonneg_left hθbound Real.pi_pos.le
+      have h2 : Real.pi * (1 / 2 : ℝ) ≤ Real.pi := by
+        have := Real.pi_pos
+        linarith
+      linarith [h, h2]
+    have h2 : Real.pi / 100 ≤ Real.pi * |(theta n ξ j l : ℝ)| := by
+      have h := mul_le_mul_of_nonneg_left hwhite.le Real.pi_pos.le
+      have h3 : Real.pi * (1 / 100 : ℝ) = Real.pi / 100 := by ring
+      rw [h3] at h
+      exact h
+    have h3 := Real.cos_le_cos_of_nonneg_of_le_pi (x := Real.pi / 100)
+      (y := Real.pi * |(theta n ξ j l : ℝ)|) (by positivity) h1 h2
+    have h4 : Real.cos (Real.pi * (theta n ξ j l : ℝ))
+        = Real.cos (Real.pi * |(theta n ξ j l : ℝ)|) := by
+      rw [← Real.cos_abs, abs_mul, abs_of_pos Real.pi_pos]
+    rw [h4]
+    exact h3
+  have hfinal : Real.cos (Real.pi / 100) ≤ Real.exp (-(fourierEps ^ 2)) := by
+    have hπ : Real.pi ≠ 0 := Real.pi_ne_zero
+    have hcos := Real.cos_le_one_sub_mul_cos_sq (x := Real.pi / 100) (by
+      rw [abs_of_pos (by positivity : (0 : ℝ) < Real.pi / 100)]
+      have := Real.pi_pos
+      linarith)
+    have heq : (2 : ℝ) / Real.pi ^ 2 * (Real.pi / 100) ^ 2 = 1 / 5000 := by
+      field_simp
+      ring
+    rw [heq] at hcos
+    have hfe : fourierEps ^ 2 = (1 : ℝ) / 10000 := by
+      show ((1 : ℝ) / 100) ^ 2 = 1 / 10000
+      norm_num
+    have hexp : (1 : ℝ) - 1 / 5000 ≤ Real.exp (-(fourierEps ^ 2)) := by
+      rw [hfe]
+      have h := Real.add_one_le_exp (-(1 / 10000 : ℝ))
+      linarith
+    exact le_trans hcos hexp
+  exact le_trans hcosle hfinal
 
 /-- Lemma 7.4 (structure of the black set): the black points in the strip
 `[n/2] × ℤ` form a disjoint union of triangles, each contained in
