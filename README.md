@@ -4,9 +4,9 @@ Classical Collatz results, formalized and machine-checked in Lean 4 with Mathlib
 
 The main results live in [`Collatz.lean`](Collatz.lean), with Terras's density
 theorem in [`Collatz/Terras.lean`](Collatz/Terras.lean) and the stopping-time
-distribution (work in progress) in
+distribution in
 [`Collatz/TerrasDistribution.lean`](Collatz/TerrasDistribution.lean). All
-theorems in Parts 1-3 depend only on the standard axioms
+theorems depend only on the standard axioms
 `[propext, Classical.choice, Quot.sound]` - no `sorry`.
 
 ## Contents
@@ -40,7 +40,7 @@ The set of positive integers with finite stopping time has natural density 1 (Te
 - `contracting_parity_density_tendsto_one` - the proportion of contracting parity vectors tends to 1.
 - `terras_density_theorem` - the set `{n | HasFiniteStoppingTime n}` has natural density 1.
 
-**Part 4 - Stopping-time distribution (work in progress)** ([`Collatz/TerrasDistribution.lean`](Collatz/TerrasDistribution.lean)).
+**Part 4 - Stopping-time distribution** ([`Collatz/TerrasDistribution.lean`](Collatz/TerrasDistribution.lean)).
 For each fixed `k`, the exact density of the numbers whose `k`-th iterate drops.
 
 - `drop_iff_of_large` - past the threshold `8^k`, `T^[k] n < n` iff the residue mod `2^k` is contracting.
@@ -55,10 +55,10 @@ Requires Lean 4.36.0 and Mathlib `v4.36.0` (pinned in `lake-manifest.json` and `
 lake exe cache get   # fetch precompiled Mathlib oleans
 lake env lean Collatz.lean
 lake env lean Collatz/Terras.lean
-lake env lean Collatz/TerrasDistribution.lean  # work in progress: sorry warnings, no errors
+lake env lean Collatz/TerrasDistribution.lean
 ```
 
-`Collatz.lean` and `Collatz/Terras.lean` check with no errors and no warnings. A full `lake build` (which is
-what CI runs) additionally shows three benign module-system warnings on
-`Collatz/Terras.lean`; the build still succeeds. The `#print axioms` commands at
+All three files check with no errors and no warnings. A full `lake build` (which is
+what CI runs) additionally shows only benign warnings - module-system import
+notes and style-linter notes on the frozen files; the build still succeeds. The `#print axioms` commands at
 the end of each file report the theorems' axiom dependencies.
