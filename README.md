@@ -2,7 +2,8 @@
 
 Classical Collatz results, formalized and machine-checked in Lean 4 with Mathlib.
 
-Everything lives in [`Collatz.lean`](Collatz.lean). All theorems depend only on
+The main results live in [`Collatz.lean`](Collatz.lean), with Terras's density
+theorem in [`Collatz/Terras.lean`](Collatz/Terras.lean). All theorems depend only on
 the standard axioms `[propext, Classical.choice, Quot.sound]` - no `sorry`.
 
 ## Contents
@@ -27,6 +28,15 @@ With `T(n) = (3n+1) / 2^(v2(3n+1))`:
 - `trailing_ones_iter` - for `n = 2^m * q - 1` with `q` odd, `T^j(n) = 2^(m-j) * 3^j * q - 1` for `j ≤ m - 1`.
 - `trailing_ones_exit` - at step `m`, `v2(3 * T^(m-1)(n) + 1) ≥ 2` and `T^m(n) = (3^m * q - 1) / 2^(v2(3^m * q - 1))`.
 
+**Part 3 - Terras's stopping-time density theorem** ([`Collatz/Terras.lean`](Collatz/Terras.lean)).
+The set of positive integers with finite stopping time has natural density 1 (Terras, 1976).
+
+- `parityVec_bijective` - the `k`-step parity-vector map on `Fin (2^k)` is bijective (transferred from Part 1).
+- `card_residues_with_oddSteps` - exactly `Nat.choose k c` residues below `2^k` have `c` odd steps.
+- `affine_drop_implies_stopping` - if `3^(oddSteps k r) < 2^k` and `8^k ≤ n`, then `n` has finite stopping time.
+- `contracting_parity_density_tendsto_one` - the proportion of contracting parity vectors tends to 1.
+- `terras_density_theorem` - the set `{n | HasFiniteStoppingTime n}` has natural density 1.
+
 ## Building
 
 Requires Lean 4.36.0 and Mathlib `v4.36.0` (pinned in `lake-manifest.json` and `lean-toolchain`).
@@ -34,6 +44,8 @@ Requires Lean 4.36.0 and Mathlib `v4.36.0` (pinned in `lake-manifest.json` and `
 ```bash
 lake exe cache get   # fetch precompiled Mathlib oleans
 lake env lean Collatz.lean
+lake env lean Collatz/Terras.lean
 ```
 
-The file checks with no errors and no warnings. The `#print axioms` commands at the end of the file report each theorem's axiom dependencies.
+The files check with no errors and no warnings. The `#print axioms` commands at
+the end of each file report the theorems' axiom dependencies.
