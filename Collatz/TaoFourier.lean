@@ -346,6 +346,1756 @@ theorem holdChernoff :
           / (k + 1) := by
   sorry
 
+/-! ### Helpers for `lemma_7_6` (total mass, means, exponential tail) -/
+
+/-- `2 * (n+2).choose 2 = (n+2)(n+1)` over ℝ. -/
+lemma two_mul_choose_two (n : ℕ) :
+    2 * (((n + 2 : ℕ).choose 2 : ℕ) : ℝ) = ((n : ℝ) + 2) * ((n : ℝ) + 1) := by
+  have h := congrArg (fun k : ℕ => (k : ℝ)) (Nat.choose_two_right (n + 2))
+  rw [h]
+  have hdvd : 2 ∣ (n + 2) * (n + 2 - 1) := by
+    have hev : Even ((n + 1) * (n + 2)) := Nat.even_mul_succ_self (n + 1)
+    rw [mul_comm] at hev
+    exact Even.two_dvd hev
+  rw [Nat.cast_div hdvd (by norm_num : (2:ℝ) ≠ 0)]
+  have e1 : ((n + 2 : ℕ) : ℝ) = (n : ℝ) + 2 := by push_cast; ring
+  have e2 : ((n + 2 - 1 : ℕ) : ℝ) = (n : ℝ) + 1 := by
+    have hh : n + 2 - 1 = n + 1 := by omega
+    rw [hh]; push_cast; ring
+  rw [Nat.cast_mul, e1, e2]
+  norm_num
+  ring
+
+/-- Shifted series: `∑_{b≥2} (b-1) x^b = x^2/(1-x)^2` for `0 < x < 1`. -/
+lemma tsum_shift_one (x : ℝ) (hx0 : 0 < x) (hx1 : x < 1) :
+    (∑' b : ℕ, if 2 ≤ b then ((b : ℝ) - 1) * x ^ b else 0) = x ^ 2 / (1 - x) ^ 2 := by
+  have hnorm : ‖x‖ < 1 := by rw [Real.norm_eq_abs, abs_of_pos hx0]; exact hx1
+  have hchoose : (∑' n : ℕ, ((n : ℝ) + 1) * x ^ n) = 1 / (1 - x) ^ 2 := by
+    have h := tsum_choose_mul_geometric_of_norm_lt_one (𝕜 := ℝ) 1 hnorm
+    simpa [Nat.choose_one_right] using h
+  have hshift : (∑' b : ℕ, if 2 ≤ b then ((b : ℝ) - 1) * x ^ b else 0)
+      = ∑' n : ℕ, ((n : ℝ) + 1) * x ^ (n + 2) := by
+    apply tsum_eq_tsum_of_ne_zero_bij
+      (fun p : Function.support (fun n : ℕ => ((n : ℝ) + 1) * x ^ (n + 2)) => (p : ℕ) + 2)
+    · intro ⟨a, _⟩ ⟨b, _⟩ h
+      have h2 : a + 2 = b + 2 := h
+      have hab : a = b := by omega
+      exact Subtype.ext hab
+    · intro b hb
+      have hb2 : 2 ≤ b := by
+        by_contra hcon
+        exact hb (by simp [hcon])
+      refine ⟨⟨b - 2, ?_⟩, Nat.sub_add_cancel hb2⟩
+      have hx : x ^ (b - 2 + 2) ≠ 0 := pow_ne_zero _ hx0.ne'
+      have h1 : ((b - 2 : ℕ) : ℝ) + 1 ≠ 0 := by positivity
+      exact mul_ne_zero h1 hx
+    · intro ⟨n, _⟩
+      show (if 2 ≤ n + 2 then (((n + 2 : ℕ) : ℝ) - 1) * x ^ (n + 2) else 0)
+        = ((n : ℝ) + 1) * x ^ (n + 2)
+      rw [ite_eq_left (by omega : 2 ≤ n + 2)]
+      congr 1
+      push_cast
+      ring
+  rw [hshift]
+  have hmul : (∑' n : ℕ, ((n : ℝ) + 1) * x ^ (n + 2))
+      = x ^ 2 * ∑' n : ℕ, ((n : ℝ) + 1) * x ^ n := by
+    calc (∑' n : ℕ, ((n : ℝ) + 1) * x ^ (n + 2))
+        = ∑' n : ℕ, x ^ 2 * (((n : ℝ) + 1) * x ^ n) := by
+          apply tsum_congr; intro n; rw [pow_add]; ring
+      _ = x ^ 2 * ∑' n : ℕ, ((n : ℝ) + 1) * x ^ n := tsum_mul_left
+  rw [hmul, hchoose]
+  ring
+
+/-- Shifted series: `∑_{b≥2} b(b-1) x^b = 2x^2/(1-x)^3` for `0 < x < 1`. -/
+lemma tsum_shift_two (x : ℝ) (hx0 : 0 < x) (hx1 : x < 1) :
+    (∑' b : ℕ, if 2 ≤ b then (b : ℝ) * ((b : ℝ) - 1) * x ^ b else 0)
+      = 2 * x ^ 2 / (1 - x) ^ 3 := by
+  have hnorm : ‖x‖ < 1 := by rw [Real.norm_eq_abs, abs_of_pos hx0]; exact hx1
+  have hchoose : (∑' n : ℕ, ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ n) = 2 / (1 - x) ^ 3 := by
+    have h := tsum_choose_mul_geometric_of_norm_lt_one (𝕜 := ℝ) 2 hnorm
+    have h2 : (∑' n : ℕ, ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ n)
+        = 2 * ∑' n : ℕ, ((n + 2 : ℕ).choose 2 : ℝ) * x ^ n := by
+      rw [← tsum_mul_left]
+      apply tsum_congr
+      intro n
+      rw [← two_mul_choose_two n]
+      ring
+    rw [h2, h]
+    ring
+  have hshift : (∑' b : ℕ, if 2 ≤ b then (b : ℝ) * ((b : ℝ) - 1) * x ^ b else 0)
+      = ∑' n : ℕ, ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ (n + 2) := by
+    apply tsum_eq_tsum_of_ne_zero_bij
+      (fun p : Function.support (fun n : ℕ => ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ (n + 2)) => (p : ℕ) + 2)
+    · intro ⟨a, _⟩ ⟨b, _⟩ h
+      have h2 : a + 2 = b + 2 := h
+      have hab : a = b := by omega
+      exact Subtype.ext hab
+    · intro b hb
+      have hb2 : 2 ≤ b := by
+        by_contra hcon
+        exact hb (by simp [hcon])
+      refine ⟨⟨b - 2, ?_⟩, Nat.sub_add_cancel hb2⟩
+      have hx : x ^ (b - 2 + 2) ≠ 0 := pow_ne_zero _ hx0.ne'
+      have h1 : ((b - 2 : ℕ) : ℝ) + 2 ≠ 0 := by positivity
+      have h2 : ((b - 2 : ℕ) : ℝ) + 1 ≠ 0 := by positivity
+      exact mul_ne_zero (mul_ne_zero h1 h2) hx
+    · intro ⟨n, _⟩
+      show (if 2 ≤ n + 2 then ((n + 2 : ℕ) : ℝ) * (((n + 2 : ℕ) : ℝ) - 1) * x ^ (n + 2) else 0)
+        = ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ (n + 2)
+      rw [ite_eq_left (by omega : 2 ≤ n + 2)]
+      congr 1
+      push_cast
+      ring
+  rw [hshift]
+  have hmul : (∑' n : ℕ, ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ (n + 2))
+      = x ^ 2 * ∑' n : ℕ, ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ n := by
+    calc (∑' n : ℕ, ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ (n + 2))
+        = ∑' n : ℕ, x ^ 2 * (((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ n) := by
+          apply tsum_congr; intro n; rw [pow_add]; ring
+      _ = x ^ 2 * ∑' n : ℕ, ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ n := tsum_mul_left
+  rw [hmul, hchoose]
+  ring
+
+/-- `pascalProb` is nonnegative. -/
+lemma pascalProb_nonneg (b : ℕ) : 0 ≤ pascalProb b := by
+  unfold pascalProb
+  split_ifs with hb
+  · have h1 : (0:ℝ) ≤ (b : ℝ) - 1 := by
+      have : (2:ℝ) ≤ b := by exact_mod_cast hb
+      linarith
+    have h2 : (0:ℝ) < (2:ℝ) ^ b := by positivity
+    exact div_nonneg h1 h2.le
+  · exact le_refl 0
+
+/-- Summability of the shifted `(b-1) x^b` series. -/
+lemma summable_shift_one (x : ℝ) (hx0 : 0 ≤ x) (hx1 : x < 1) :
+    Summable (fun b : ℕ => if 2 ≤ b then ((b : ℝ) - 1) * x ^ b else 0) := by
+  have hnorm : ‖x‖ < 1 := by
+    rw [Real.norm_eq_abs, abs_of_nonneg hx0]; exact hx1
+  have hsum : Summable (fun b : ℕ => (b : ℝ) * x ^ b) := by
+    have h := summable_pow_mul_geometric_of_norm_lt_one (R := ℝ) 1 hnorm
+    simpa using h
+  apply Summable.of_nonneg_of_le (f := fun b : ℕ => (b : ℝ) * x ^ b) _ _ hsum
+  · intro b
+    split_ifs with hb
+    · have : (0:ℝ) ≤ ((b : ℝ) - 1) := by
+        have : (2:ℝ) ≤ b := by exact_mod_cast hb
+        linarith
+      exact mul_nonneg this (pow_nonneg hx0 _)
+    · exact le_refl 0
+  · intro b
+    split_ifs with hb
+    · have hx : (0:ℝ) ≤ x ^ b := pow_nonneg hx0 _
+      have h1 : ((b : ℝ) - 1) ≤ (b : ℝ) := by linarith
+      exact mul_le_mul_of_nonneg_right h1 hx
+    · have : (0:ℝ) ≤ (b : ℝ) * x ^ b := mul_nonneg (by positivity) (pow_nonneg hx0 _)
+      exact this
+
+/-- Summability of the shifted `b(b-1) x^b` series. -/
+lemma summable_shift_two (x : ℝ) (hx0 : 0 ≤ x) (hx1 : x < 1) :
+    Summable (fun b : ℕ => if 2 ≤ b then (b : ℝ) * ((b : ℝ) - 1) * x ^ b else 0) := by
+  have hnorm : ‖x‖ < 1 := by
+    rw [Real.norm_eq_abs, abs_of_nonneg hx0]; exact hx1
+  have hsum : Summable (fun b : ℕ => (b : ℝ) ^ 2 * x ^ b) := by
+    have h := summable_pow_mul_geometric_of_norm_lt_one (R := ℝ) 2 hnorm
+    simpa using h
+  apply Summable.of_nonneg_of_le (f := fun b : ℕ => (b : ℝ) ^ 2 * x ^ b) _ _ hsum
+  · intro b
+    split_ifs with hb
+    · have h1 : (0:ℝ) ≤ (b : ℝ) := by positivity
+      have h2 : (0:ℝ) ≤ ((b : ℝ) - 1) := by
+        have : (2:ℝ) ≤ b := by exact_mod_cast hb
+        linarith
+      exact mul_nonneg (mul_nonneg h1 h2) (pow_nonneg hx0 _)
+    · exact le_refl 0
+  · intro b
+    split_ifs with hb
+    · have hx : (0:ℝ) ≤ x ^ b := pow_nonneg hx0 _
+      have h1 : (b : ℝ) * ((b : ℝ) - 1) ≤ (b : ℝ) ^ 2 := by
+        have hb0 : (0:ℝ) ≤ (b : ℝ) := by positivity
+        nlinarith [hb0]
+      exact mul_le_mul_of_nonneg_right h1 hx
+    · have : (0:ℝ) ≤ (b : ℝ) ^ 2 * x ^ b :=
+        mul_nonneg (by positivity) (pow_nonneg hx0 _)
+      exact this
+
+/-- The conditioned-Pascal weight: `pascalProb b` for `b ≥ 2, b ≠ 3`, else `0`. -/
+noncomputable def g76 (b : ℕ) : ℝ := if 2 ≤ b ∧ b ≠ 3 then pascalProb b else 0
+
+/-- `pascalProb` as a shifted series term. -/
+lemma pascalProb_eq (b : ℕ) :
+    pascalProb b = if 2 ≤ b then ((b : ℝ) - 1) * (1 / 2 : ℝ) ^ b else 0 := by
+  unfold pascalProb
+  split_ifs with hb
+  · rw [div_eq_mul_inv, ← inv_pow]
+    norm_num
+  · rfl
+
+/-- Total mass of `pascalProb`: `∑' b, pascalProb b = 1`. -/
+lemma tsum_pascalProb : (∑' b : ℕ, pascalProb b) = 1 := by
+  have h := tsum_shift_one (1 / 2 : ℝ) (by norm_num) (by norm_num)
+  have heq : (fun b : ℕ => if 2 ≤ b then ((b : ℝ) - 1) * (1 / 2 : ℝ) ^ b else 0)
+      = pascalProb := by
+    funext b
+    rw [pascalProb_eq]
+  rw [heq] at h
+  rw [h]
+  norm_num
+
+/-- Summability of `pascalProb`. -/
+lemma summable_pascalProb : Summable pascalProb := by
+  have h := summable_shift_one (1 / 2 : ℝ) (by norm_num) (by norm_num)
+  have heq : (fun b : ℕ => if 2 ≤ b then ((b : ℝ) - 1) * (1 / 2 : ℝ) ^ b else 0)
+      = pascalProb := by
+    funext b
+    rw [pascalProb_eq]
+  rwa [heq] at h
+
+/-- Point mass summability: a function supported at one point is summable. -/
+lemma summable_point (f : ℕ → ℝ) (c : ℕ) :
+    Summable (fun b : ℕ => if b = c then f b else 0) := by
+  apply summable_of_ne_finset_zero (s := {c})
+  intro b hb
+  simp only [Finset.mem_singleton] at hb
+  exact ite_eq_right hb
+
+/-- `g76 b ≤ pascalProb b` pointwise. -/
+lemma g76_le (b : ℕ) : g76 b ≤ pascalProb b := by
+  unfold g76
+  split_ifs with h
+  · exact le_refl _
+  · exact pascalProb_nonneg b
+
+/-- `g76` is nonnegative. -/
+lemma g76_nonneg (b : ℕ) : 0 ≤ g76 b := by
+  unfold g76
+  split_ifs with h
+  · exact pascalProb_nonneg b
+  · exact le_refl 0
+
+/-- Summability of `g76`. -/
+lemma summable_g76 : Summable g76 :=
+  Summable.of_nonneg_of_le g76_nonneg g76_le summable_pascalProb
+
+/-- Pointwise: `g76 b = pascalProb b` unless `b = 3`, where it is `0`. -/
+lemma g76_eq (b : ℕ) :
+    g76 b = pascalProb b - (if b = 3 then pascalProb b else 0) := by
+  by_cases hb3 : b = 3
+  · subst hb3
+    unfold g76
+    simp
+  · have e : g76 b = pascalProb b := by
+      by_cases hb2 : 2 ≤ b
+      · unfold g76
+        rw [ite_eq_left ⟨hb2, hb3⟩]
+      · unfold g76
+        rw [ite_eq_right (show ¬ (2 ≤ b ∧ b ≠ 3) from fun hcon => hb2 hcon.1)]
+        rw [pascalProb_eq, ite_eq_right hb2]
+    rw [e, ite_eq_right hb3]
+    simp
+
+/-- `∑' b, g76 b = 3/4`: the conditioned Pascal total mass. -/
+lemma tsum_g76 : (∑' b : ℕ, g76 b) = 3 / 4 := by
+  have hsub : (∑' b : ℕ, g76 b)
+      = (∑' b : ℕ, pascalProb b) - (∑' b : ℕ, if b = 3 then pascalProb b else 0) := by
+    rw [← Summable.tsum_sub summable_pascalProb (summable_point pascalProb 3)]
+    exact tsum_congr g76_eq
+  rw [hsub, tsum_pascalProb]
+  have h3 : (∑' b : ℕ, if b = 3 then pascalProb b else 0) = 1 / 4 := by
+    rw [tsum_eq_single 3]
+    · rw [ite_eq_left rfl]
+      unfold pascalProb
+      norm_num
+    · intro b hb
+      exact ite_eq_right hb
+  rw [h3]
+  norm_num
+
+/-- `(b:ℝ) * pascalProb b` as a shifted series term. -/
+lemma b_pascalProb_eq (b : ℕ) :
+    (b : ℝ) * pascalProb b
+      = if 2 ≤ b then (b : ℝ) * ((b : ℝ) - 1) * (1 / 2 : ℝ) ^ b else 0 := by
+  by_cases hb : 2 ≤ b
+  · rw [ite_eq_left hb, pascalProb_eq, ite_eq_left hb]
+    field_simp
+  · rw [pascalProb_eq, ite_eq_right hb, ite_eq_right hb]
+    simp
+
+/-- `∑' b, b * pascalProb b = 4`. -/
+lemma tsum_b_pascalProb : (∑' b : ℕ, (b : ℝ) * pascalProb b) = 4 := by
+  have h := tsum_shift_two (1 / 2 : ℝ) (by norm_num) (by norm_num)
+  have heq : (fun b : ℕ => (b : ℝ) * pascalProb b)
+      = fun b : ℕ => if 2 ≤ b then (b : ℝ) * ((b : ℝ) - 1) * (1 / 2 : ℝ) ^ b else 0 :=
+    funext b_pascalProb_eq
+  rw [heq, h]
+  norm_num
+
+/-- Summability of `b * pascalProb b`. -/
+lemma summable_b_pascalProb : Summable (fun b : ℕ => (b : ℝ) * pascalProb b) := by
+  have h := summable_shift_two (1 / 2 : ℝ) (by norm_num) (by norm_num)
+  have heq : (fun b : ℕ => (b : ℝ) * pascalProb b)
+      = fun b : ℕ => if 2 ≤ b then (b : ℝ) * ((b : ℝ) - 1) * (1 / 2 : ℝ) ^ b else 0 :=
+    funext b_pascalProb_eq
+  rw [heq]
+  exact h
+
+/-- `∑' b, b * g76 b = 13/4`: the conditioned Pascal mean. -/
+lemma tsum_b_g76 : (∑' b : ℕ, (b : ℝ) * g76 b) = 13 / 4 := by
+  have hsum : Summable (fun b : ℕ => (b : ℝ) * g76 b) :=
+    Summable.of_nonneg_of_le
+      (fun b => mul_nonneg (by positivity) (g76_nonneg b))
+      (fun b => mul_le_mul_of_nonneg_left (g76_le b) (by positivity))
+      summable_b_pascalProb
+  have hpoint : ∀ b : ℕ, (b : ℝ) * g76 b
+      = (b : ℝ) * pascalProb b - (if b = 3 then (b : ℝ) * pascalProb b else 0) := by
+    intro b
+    by_cases hb3 : b = 3
+    · subst hb3
+      simp [g76]
+    · rw [g76_eq b, ite_eq_right hb3, ite_eq_right hb3]
+      simp
+  have hsub : (∑' b : ℕ, (b : ℝ) * g76 b)
+      = (∑' b : ℕ, (b : ℝ) * pascalProb b)
+        - (∑' b : ℕ, if b = 3 then (b : ℝ) * pascalProb b else 0) := by
+    rw [← Summable.tsum_sub summable_b_pascalProb (summable_point _ 3)]
+    exact tsum_congr hpoint
+  rw [hsub, tsum_b_pascalProb]
+  have h3 : (∑' b : ℕ, if b = 3 then (b : ℝ) * pascalProb b else 0) = 3 / 4 := by
+    rw [tsum_eq_single 3]
+    · rw [ite_eq_left rfl]
+      unfold pascalProb
+      norm_num
+    · intro b hb
+      exact ite_eq_right hb
+  rw [h3]
+  norm_num
+
+/-- Summability of `b * g76 b`. -/
+lemma summable_b_g76 : Summable (fun b : ℕ => (b : ℝ) * g76 b) :=
+  Summable.of_nonneg_of_le
+    (fun b => mul_nonneg (by positivity) (g76_nonneg b))
+    (fun b => mul_le_mul_of_nonneg_left (g76_le b) (by positivity))
+    summable_b_pascalProb
+
+/-- `pascalProb b * r^b` as a shifted series term. -/
+lemma pascalProb_r_eq (b : ℕ) (r : ℝ) :
+    pascalProb b * r ^ b
+      = if 2 ≤ b then ((b : ℝ) - 1) * (r / 2) ^ b else 0 := by
+  rw [pascalProb_eq]
+  by_cases hb : 2 ≤ b
+  · rw [ite_eq_left hb, ite_eq_left hb, div_pow, one_pow]
+    field_simp
+    have h2 : (r / 2) ^ b * 2 ^ b = r ^ b := by
+      rw [← mul_pow, div_mul_cancel₀ r (two_ne_zero)]
+    rw [mul_assoc, mul_comm ((2:ℝ) ^ b) ((r / 2) ^ b), h2]
+  · rw [ite_eq_right hb, ite_eq_right hb]
+    simp
+
+/-- Summability of `pascalProb b * r^b` for `0 < r < 2`. -/
+lemma summable_pascalProb_r (r : ℝ) (hr0 : 0 < r) (hr1 : r < 2) :
+    Summable (fun b : ℕ => pascalProb b * r ^ b) := by
+  have hx0 : (0:ℝ) < r / 2 := by linarith
+  have hx1 : r / 2 < 1 := by linarith
+  have h := summable_shift_one (r / 2) hx0.le hx1
+  have heq : (fun b : ℕ => pascalProb b * r ^ b)
+      = fun b : ℕ => if 2 ≤ b then ((b : ℝ) - 1) * (r / 2) ^ b else 0 :=
+    funext (fun b => pascalProb_r_eq b r)
+  rw [heq]
+  exact h
+
+/-- MGF of the conditioned Pascal: `∑' b, g76 b * r^b = (r/2)^2/(1-r/2)^2 - r^3/4`. -/
+lemma tsum_g76_r (r : ℝ) (hr0 : 0 < r) (hr1 : r < 2) :
+    (∑' b : ℕ, g76 b * r ^ b) = (r / 2) ^ 2 / (1 - r / 2) ^ 2 - r ^ 3 / 4 := by
+  have hmain : (∑' b : ℕ, pascalProb b * r ^ b) = (r / 2) ^ 2 / (1 - r / 2) ^ 2 := by
+    have h := tsum_shift_one (r / 2) (by linarith) (by linarith)
+    have heq : (fun b : ℕ => pascalProb b * r ^ b)
+        = fun b : ℕ => if 2 ≤ b then ((b : ℝ) - 1) * (r / 2) ^ b else 0 :=
+      funext (fun b => pascalProb_r_eq b r)
+    rw [heq, h]
+  have hsum : Summable (fun b : ℕ => g76 b * r ^ b) :=
+    Summable.of_nonneg_of_le
+      (fun b => mul_nonneg (g76_nonneg b) (pow_nonneg hr0.le _))
+      (fun b => mul_le_mul_of_nonneg_right (g76_le b) (pow_nonneg hr0.le _))
+      (summable_pascalProb_r r hr0 hr1)
+  have hpoint : ∀ b : ℕ, g76 b * r ^ b
+      = pascalProb b * r ^ b - (if b = 3 then pascalProb b * r ^ b else 0) := by
+    intro b
+    by_cases hb3 : b = 3
+    · subst hb3
+      simp [g76]
+    · rw [g76_eq b, ite_eq_right hb3, ite_eq_right hb3]
+      simp
+  have hsub : (∑' b : ℕ, g76 b * r ^ b)
+      = (∑' b : ℕ, pascalProb b * r ^ b)
+        - (∑' b : ℕ, if b = 3 then pascalProb b * r ^ b else 0) := by
+    rw [← Summable.tsum_sub (summable_pascalProb_r r hr0 hr1) (summable_point _ 3)]
+    exact tsum_congr hpoint
+  rw [hsub, hmain]
+  have h3 : (∑' b : ℕ, if b = 3 then pascalProb b * r ^ b else 0) = r ^ 3 / 4 := by
+    rw [tsum_eq_single 3]
+    · rw [ite_eq_left rfl]
+      unfold pascalProb
+      norm_num
+      ring
+    · intro b hb
+      exact ite_eq_right hb
+  rw [h3]
+
+/-- H1: tsum over fixed-length lists of a product = power of the single tsum. -/
+lemma list_tsum_prod (g : ℕ → ℝ) (hgn : ∀ b, 0 ≤ g b) (hg : Summable g) :
+    ∀ m : ℕ, Summable (fun bs : List ℕ => if bs.length = m then (bs.map g).prod else 0) ∧
+      (∑' bs : List ℕ, (if bs.length = m then (bs.map g).prod else 0))
+        = (∑' b : ℕ, g b) ^ m := by
+  intro m
+  induction m with
+  | zero =>
+    refine ⟨?_, ?_⟩
+    · apply summable_of_ne_finset_zero (s := {[]})
+      intro bs hbs
+      simp only [Finset.mem_singleton] at hbs
+      by_cases hbl : bs.length = 0
+      · exact absurd (List.length_eq_zero_iff.mp hbl) hbs
+      · simp [hbl]
+    · rw [tsum_eq_single []]
+      · simp
+      · intro bs hbs
+        by_cases hbl : bs.length = 0
+        · exact absurd (List.length_eq_zero_iff.mp hbl) hbs
+        · simp [hbl]
+  | succ m ih =>
+    have hgnorm : (fun x : ℕ => ‖g x‖) = g := by
+      funext x
+      rw [Real.norm_eq_abs, abs_of_nonneg (hgn x)]
+    have hsumG : Summable (fun p : ℕ × List ℕ => g p.1 *
+        (if p.2.length = m then (p.2.map g).prod else 0)) := by
+      apply summable_mul_of_summable_norm
+        (f := fun x : ℕ => g x)
+        (g := fun bs : List ℕ => if bs.length = m then (bs.map g).prod else 0)
+      · rw [hgnorm]
+        exact hg
+      · have heq : (fun bs : List ℕ => ‖if bs.length = m then (bs.map g).prod else 0‖)
+            = (fun bs : List ℕ => if bs.length = m then (bs.map g).prod else 0) := by
+          funext bs
+          by_cases hb : bs.length = m
+          · rw [ite_eq_left hb, Real.norm_eq_abs,
+              abs_of_nonneg (List.prod_nonneg (fun x hx => by
+                simp only [List.mem_map] at hx
+                obtain ⟨y, _, rfl⟩ := hx
+                exact hgn y))]
+          · rw [ite_eq_right hb, norm_zero]
+        rw [heq]
+        exact ih.1
+    have hi : Function.Injective
+        (fun p : Function.support (fun p : ℕ × List ℕ => g p.1 *
+          (if p.2.length = m then (p.2.map g).prod else 0)) => p.1.1 :: p.1.2) := by
+      intro ⟨p, hp⟩ ⟨q, hq⟩ h
+      dsimp only at h
+      injection h with h1 h2
+      exact Subtype.ext (Prod.ext h1 h2)
+    have hf : Function.support (fun a : List ℕ => if a.length = m + 1 then (a.map g).prod else 0) ⊆
+        Set.range (fun p : Function.support (fun p : ℕ × List ℕ => g p.1 *
+          (if p.2.length = m then (p.2.map g).prod else 0)) => p.1.1 :: p.1.2) := by
+      intro a ha
+      have hne : (if a.length = m + 1 then (a.map g).prod else 0) ≠ 0 := ha
+      by_cases hlen : a.length = m + 1
+      · obtain ⟨x, b, rfl⟩ : ∃ x b, a = x :: b := by
+          cases a with
+          | nil => simp at hlen
+          | cons x b => exact ⟨x, b, rfl⟩
+        have hb : b.length = m := by
+          have h2 : (x :: b).length = m + 1 := hlen
+          simpa using h2
+        have hprod : g x * (b.map g).prod ≠ 0 := by
+          have h2 : ((x :: b).map g).prod ≠ 0 := by
+            rw [ite_eq_left hlen] at hne
+            exact hne
+          simpa [List.map_cons, List.prod_cons] using h2
+        have hGne : g x *
+            (if b.length = m then (b.map g).prod else 0) ≠ 0 := by
+          rw [ite_eq_left hb]
+          exact hprod
+        exact ⟨⟨(x, b), hGne⟩, rfl⟩
+      · exact absurd (ite_eq_right hlen) hne
+    have hfg : ∀ x : Function.support (fun p : ℕ × List ℕ => g p.1 *
+          (if p.2.length = m then (p.2.map g).prod else 0)),
+        (if ((fun p : Function.support (fun p : ℕ × List ℕ => g p.1 *
+          (if p.2.length = m then (p.2.map g).prod else 0)) => p.1.1 :: p.1.2) x).length = m + 1
+          then ((fun p : Function.support (fun p : ℕ × List ℕ => g p.1 *
+          (if p.2.length = m then (p.2.map g).prod else 0)) => p.1.1 :: p.1.2) x).map g |>.prod else 0)
+        = g x.1.1 *
+          (if x.1.2.length = m then (x.1.2.map g).prod else 0) := by
+      intro ⟨p, hp⟩
+      have hpne : g p.1 *
+          (if p.2.length = m then (p.2.map g).prod else 0) ≠ 0 := hp
+      have hplen : p.2.length = m := by
+        by_contra hcon
+        apply hpne
+        rw [ite_eq_right hcon, mul_zero]
+      show (if (p.1 :: p.2).length = m + 1 then ((p.1 :: p.2).map g).prod else 0) =
+        g p.1 * (if p.2.length = m then (p.2.map g).prod else 0)
+      rw [ite_eq_left (by simp [hplen]), ite_eq_left hplen, List.map_cons, List.prod_cons]
+    have hval : (∑' a : List ℕ, (if a.length = m + 1 then (a.map g).prod else 0))
+        = ∑' p : ℕ × List ℕ, (g p.1 *
+          (if p.2.length = m then (p.2.map g).prod else 0)) :=
+      tsum_eq_tsum_of_ne_zero_bij
+        (fun p : Function.support (fun p : ℕ × List ℕ => g p.1 *
+          (if p.2.length = m then (p.2.map g).prod else 0)) => p.1.1 :: p.1.2) hi hf hfg
+    have hsumF : Summable (fun a : List ℕ => if a.length = m + 1 then (a.map g).prod else 0) := by
+      obtain ⟨s, hs⟩ := hsumG
+      exact ⟨s, (hasSum_iff_hasSum_of_ne_zero_bij
+        (fun p : Function.support (fun p : ℕ × List ℕ => g p.1 *
+          (if p.2.length = m then (p.2.map g).prod else 0)) => p.1.1 :: p.1.2) hi hf hfg).mpr hs⟩
+    have hprod : (∑' p : ℕ × List ℕ, (g p.1 *
+          (if p.2.length = m then (p.2.map g).prod else 0)))
+        = (∑' b : ℕ, g b) * (∑' b : ℕ, g b) ^ m := by
+      have htsum : (∑' p : ℕ × List ℕ, (g p.1 *
+            (if p.2.length = m then (p.2.map g).prod else 0)))
+          = (∑' x : ℕ, g x) *
+            (∑' bs : List ℕ, (if bs.length = m then (bs.map g).prod else 0)) :=
+        (Summable.tsum_mul_tsum hg ih.1 hsumG).symm
+      rw [htsum, ih.2]
+    refine ⟨hsumF, ?_⟩
+    rw [hval, hprod, pow_succ, mul_comm]
+
+/-- H2: sum-weighted tsum over fixed-length lists. -/
+lemma list_tsum_prod_sum (g : ℕ → ℝ) (hgn : ∀ b, 0 ≤ g b) (hg : Summable g)
+    (hbg : Summable (fun b : ℕ => (b : ℝ) * g b)) :
+    ∀ m : ℕ, Summable (fun bs : List ℕ => if bs.length = m then (bs.map g).prod * (bs.sum : ℝ) else 0) ∧
+      (∑' bs : List ℕ, (if bs.length = m then (bs.map g).prod * (bs.sum : ℝ) else 0))
+        = (m : ℝ) * (∑' b : ℕ, (b : ℝ) * g b) * (∑' b : ℕ, g b) ^ (m - 1) := by
+  intro m
+  induction m with
+  | zero =>
+    refine ⟨?_, ?_⟩
+    · apply summable_of_ne_finset_zero (s := {[]})
+      intro bs hbs
+      simp only [Finset.mem_singleton] at hbs
+      by_cases hbl : bs.length = 0
+      · exact absurd (List.length_eq_zero_iff.mp hbl) hbs
+      · simp [hbl]
+    · rw [tsum_eq_single []]
+      · simp
+      · intro bs hbs
+        by_cases hbl : bs.length = 0
+        · exact absurd (List.length_eq_zero_iff.mp hbl) hbs
+        · simp [hbl]
+  | succ m ih =>
+    have hgnorm : (fun x : ℕ => ‖g x‖) = g := by
+      funext x
+      rw [Real.norm_eq_abs, abs_of_nonneg (hgn x)]
+    have hF1 : Summable (fun p : ℕ × List ℕ => ((p.1 : ℝ) * g p.1) *
+        (if p.2.length = m then (p.2.map g).prod else 0)) := by
+      apply summable_mul_of_summable_norm
+        (f := fun x : ℕ => (x : ℝ) * g x)
+        (g := fun bs : List ℕ => if bs.length = m then (bs.map g).prod else 0)
+      · have heq : (fun x : ℕ => ‖(x : ℝ) * g x‖) = (fun x : ℕ => (x : ℝ) * g x) := by
+          funext x
+          rw [Real.norm_eq_abs, abs_of_nonneg (mul_nonneg (by positivity) (hgn x))]
+        rw [heq]
+        exact hbg
+      · have heq : (fun bs : List ℕ => ‖if bs.length = m then (bs.map g).prod else 0‖)
+            = (fun bs : List ℕ => if bs.length = m then (bs.map g).prod else 0) := by
+          funext bs
+          by_cases hb : bs.length = m
+          · rw [ite_eq_left hb, Real.norm_eq_abs,
+              abs_of_nonneg (List.prod_nonneg (fun x hx => by
+                simp only [List.mem_map] at hx
+                obtain ⟨y, _, rfl⟩ := hx
+                exact hgn y))]
+          · rw [ite_eq_right hb, norm_zero]
+        rw [heq]
+        exact (list_tsum_prod g hgn hg m).1
+    have hF2 : Summable (fun p : ℕ × List ℕ => g p.1 *
+        (if p.2.length = m then (p.2.map g).prod * (p.2.sum : ℝ) else 0)) := by
+      apply summable_mul_of_summable_norm
+        (f := fun x : ℕ => g x)
+        (g := fun bs : List ℕ => if bs.length = m then (bs.map g).prod * (bs.sum : ℝ) else 0)
+      · rw [hgnorm]
+        exact hg
+      · have heq : (fun bs : List ℕ => ‖if bs.length = m then (bs.map g).prod * (bs.sum : ℝ) else 0‖)
+            = (fun bs : List ℕ => if bs.length = m then (bs.map g).prod * (bs.sum : ℝ) else 0) := by
+          funext bs
+          by_cases hb : bs.length = m
+          · rw [ite_eq_left hb, Real.norm_eq_abs,
+              abs_of_nonneg (mul_nonneg (List.prod_nonneg (fun x hx => by
+                simp only [List.mem_map] at hx
+                obtain ⟨y, _, rfl⟩ := hx
+                exact hgn y)) (by positivity))]
+          · rw [ite_eq_right hb, norm_zero]
+        rw [heq]
+        exact ih.1
+    have hpair : (fun p : ℕ × List ℕ => g p.1 *
+        (if p.2.length = m then (p.2.map g).prod * ((p.1 : ℝ) + (p.2.sum : ℝ)) else 0))
+        = (fun p : ℕ × List ℕ => ((p.1 : ℝ) * g p.1) *
+            (if p.2.length = m then (p.2.map g).prod else 0))
+          + (fun p : ℕ × List ℕ => g p.1 *
+            (if p.2.length = m then (p.2.map g).prod * (p.2.sum : ℝ) else 0)) := by
+      funext p
+      simp only [Pi.add_apply]
+      by_cases hb : p.2.length = m
+      · rw [ite_eq_left hb, ite_eq_left hb, ite_eq_left hb]
+        ring
+      · rw [ite_eq_right hb, ite_eq_right hb, ite_eq_right hb]
+        simp
+    have hsumG : Summable (fun p : ℕ × List ℕ => g p.1 *
+        (if p.2.length = m then (p.2.map g).prod * ((p.1 : ℝ) + (p.2.sum : ℝ)) else 0)) := by
+      rw [hpair]
+      exact Summable.add hF1 hF2
+    have hi : Function.Injective
+        (fun p : Function.support (fun p : ℕ × List ℕ => g p.1 *
+          (if p.2.length = m then (p.2.map g).prod * ((p.1 : ℝ) + (p.2.sum : ℝ)) else 0)) => p.1.1 :: p.1.2) := by
+      intro ⟨p, hp⟩ ⟨q, hq⟩ h
+      dsimp only at h
+      injection h with h1 h2
+      exact Subtype.ext (Prod.ext h1 h2)
+    have hf : Function.support (fun a : List ℕ => if a.length = m + 1 then (a.map g).prod * (a.sum : ℝ) else 0) ⊆
+        Set.range (fun p : Function.support (fun p : ℕ × List ℕ => g p.1 *
+          (if p.2.length = m then (p.2.map g).prod * ((p.1 : ℝ) + (p.2.sum : ℝ)) else 0)) => p.1.1 :: p.1.2) := by
+      intro a ha
+      have hne : (if a.length = m + 1 then (a.map g).prod * (a.sum : ℝ) else 0) ≠ 0 := ha
+      by_cases hlen : a.length = m + 1
+      · obtain ⟨x, b, rfl⟩ : ∃ x b, a = x :: b := by
+          cases a with
+          | nil => simp at hlen
+          | cons x b => exact ⟨x, b, rfl⟩
+        have hb : b.length = m := by
+          have h2 : (x :: b).length = m + 1 := hlen
+          simpa using h2
+        have hval : ((x :: b).map g).prod * ((x :: b).sum : ℝ) ≠ 0 := by
+          rw [ite_eq_left hlen] at hne
+          exact hne
+        rw [List.map_cons, List.prod_cons, List.sum_cons] at hval
+        have h1 : g x * (b.map g).prod ≠ 0 := (mul_ne_zero_iff.mp hval).1
+        have h2 : ((x : ℝ) + (b.sum : ℝ)) ≠ 0 := by
+          have h2' := (mul_ne_zero_iff.mp hval).2
+          rwa [Nat.cast_add] at h2'
+        have hGne : g x *
+            (if b.length = m then (b.map g).prod * ((x : ℝ) + (b.sum : ℝ)) else 0) ≠ 0 := by
+          rw [ite_eq_left hb, ← mul_assoc]
+          exact mul_ne_zero h1 h2
+        exact ⟨⟨(x, b), hGne⟩, rfl⟩
+      · exact absurd (ite_eq_right hlen) hne
+    have hfg : ∀ x : Function.support (fun p : ℕ × List ℕ => g p.1 *
+          (if p.2.length = m then (p.2.map g).prod * ((p.1 : ℝ) + (p.2.sum : ℝ)) else 0)),
+        (if (x.1.1 :: x.1.2).length = m + 1
+          then ((x.1.1 :: x.1.2).map g).prod * (((x.1.1 :: x.1.2).sum : ℕ) : ℝ) else 0)
+        = g x.1.1 *
+          (if x.1.2.length = m then (x.1.2.map g).prod * ((x.1.1 : ℝ) + (x.1.2.sum : ℝ)) else 0) := by
+      intro ⟨p, hp⟩
+      have hpne : g p.1 *
+          (if p.2.length = m then (p.2.map g).prod * ((p.1 : ℝ) + (p.2.sum : ℝ)) else 0) ≠ 0 := hp
+      have hplen : p.2.length = m := by
+        by_contra hcon
+        apply hpne
+        rw [ite_eq_right hcon, mul_zero]
+      show (if (p.1 :: p.2).length = m + 1 then ((p.1 :: p.2).map g).prod * ((p.1 :: p.2).sum : ℝ) else 0) =
+        g p.1 * (if p.2.length = m then (p.2.map g).prod * ((p.1 : ℝ) + (p.2.sum : ℝ)) else 0)
+      rw [ite_eq_left (by simp [hplen]), ite_eq_left hplen, List.map_cons, List.prod_cons,
+        List.sum_cons, Nat.cast_add]
+      ring
+    have hval : (∑' a : List ℕ, (if a.length = m + 1 then (a.map g).prod * (a.sum : ℝ) else 0))
+        = ∑' p : ℕ × List ℕ, (g p.1 *
+          (if p.2.length = m then (p.2.map g).prod * ((p.1 : ℝ) + (p.2.sum : ℝ)) else 0)) :=
+      tsum_eq_tsum_of_ne_zero_bij
+        (fun p : Function.support (fun p : ℕ × List ℕ => g p.1 *
+          (if p.2.length = m then (p.2.map g).prod * ((p.1 : ℝ) + (p.2.sum : ℝ)) else 0)) => p.1.1 :: p.1.2) hi hf hfg
+    have hsumF : Summable (fun a : List ℕ => if a.length = m + 1 then (a.map g).prod * (a.sum : ℝ) else 0) := by
+      obtain ⟨s, hs⟩ := hsumG
+      exact ⟨s, (hasSum_iff_hasSum_of_ne_zero_bij
+        (fun p : Function.support (fun p : ℕ × List ℕ => g p.1 *
+          (if p.2.length = m then (p.2.map g).prod * ((p.1 : ℝ) + (p.2.sum : ℝ)) else 0)) => p.1.1 :: p.1.2) hi hf hfg).mpr hs⟩
+    have htsum1 : (∑' p : ℕ × List ℕ, ((p.1 : ℝ) * g p.1) *
+        (if p.2.length = m then (p.2.map g).prod else 0))
+        = (∑' b : ℕ, (b : ℝ) * g b) * (∑' b : ℕ, g b) ^ m := by
+      rw [(Summable.tsum_mul_tsum hbg (list_tsum_prod g hgn hg m).1 hF1).symm,
+        (list_tsum_prod g hgn hg m).2]
+    have htsum2 : (∑' p : ℕ × List ℕ, g p.1 *
+        (if p.2.length = m then (p.2.map g).prod * (p.2.sum : ℝ) else 0))
+        = (∑' b : ℕ, g b) * ((m : ℝ) * (∑' b : ℕ, (b : ℝ) * g b) * (∑' b : ℕ, g b) ^ (m - 1)) := by
+      rw [(Summable.tsum_mul_tsum hg ih.1 hF2).symm, ih.2]
+    have hvalpair : (∑' p : ℕ × List ℕ, g p.1 *
+        (if p.2.length = m then (p.2.map g).prod * ((p.1 : ℝ) + (p.2.sum : ℝ)) else 0))
+        = (∑' b : ℕ, (b : ℝ) * g b) * (∑' b : ℕ, g b) ^ m
+          + (∑' b : ℕ, g b) * ((m : ℝ) * (∑' b : ℕ, (b : ℝ) * g b) * (∑' b : ℕ, g b) ^ (m - 1)) := by
+      have h1 : (∑' p : ℕ × List ℕ, g p.1 *
+          (if p.2.length = m then (p.2.map g).prod * ((p.1 : ℝ) + (p.2.sum : ℝ)) else 0))
+          = (∑' p : ℕ × List ℕ, ((p.1 : ℝ) * g p.1) *
+              (if p.2.length = m then (p.2.map g).prod else 0))
+            + (∑' p : ℕ × List ℕ, g p.1 *
+              (if p.2.length = m then (p.2.map g).prod * (p.2.sum : ℝ) else 0)) := by
+        rw [hpair]
+        exact Summable.tsum_add hF1 hF2
+      rw [h1, htsum1, htsum2]
+    refine ⟨hsumF, ?_⟩
+    rw [hval, hvalpair]
+    by_cases hm : m = 0
+    · subst hm
+      simp
+    · have hm1 : 1 ≤ m := Nat.one_le_iff_ne_zero.mpr hm
+      have hE : (∑' b : ℕ, g b) ^ (m - 1) * (∑' b : ℕ, g b) = (∑' b : ℕ, g b) ^ m := by
+        conv_lhs => rw [← pow_succ, Nat.sub_add_cancel hm1]
+      have h2 : (∑' b : ℕ, g b) * ((m : ℝ) * (∑' b : ℕ, (b : ℝ) * g b) * (∑' b : ℕ, g b) ^ (m - 1))
+          = (m : ℝ) * (∑' b : ℕ, (b : ℝ) * g b) * (∑' b : ℕ, g b) ^ m := by
+        rw [← hE]
+        ring
+      simp only [Nat.add_sub_cancel, Nat.cast_add, Nat.cast_one]
+      rw [h2]
+      ring
+
+/-- `g76 b = pascalProb b` when `2 ≤ b` and `b ≠ 3`. -/
+lemma g76_eq_pascalProb (b : ℕ) (h : 2 ≤ b ∧ b ≠ 3) : g76 b = pascalProb b := by
+  unfold g76
+  rw [ite_eq_left h]
+
+/-- `g76 b = 0` when the condition fails. -/
+lemma g76_eq_zero (b : ℕ) (h : ¬ (2 ≤ b ∧ b ≠ 3)) : g76 b = 0 := by
+  unfold g76
+  rw [ite_eq_right h]
+
+/-- Summability of the `g76` list function (H1 applied). -/
+lemma summable_g76_list (m : ℕ) :
+    Summable (fun bs : List ℕ => if bs.length = m then (bs.map g76).prod else 0) :=
+  (list_tsum_prod g76 g76_nonneg summable_g76 m).1
+
+/-- Summability of the `g76` list function with a sum constraint. -/
+lemma summable_g76_list_sum (m : ℕ) (l : ℕ) :
+    Summable (fun bs : List ℕ =>
+      if bs.length = m ∧ (bs.sum : ℤ) = (l : ℤ) - 3 then (bs.map g76).prod else 0) := by
+  apply Summable.of_nonneg_of_le
+    (fun bs => by
+      split_ifs with h
+      · exact List.prod_nonneg (fun x hx => by
+          simp only [List.mem_map] at hx
+          obtain ⟨y, _, rfl⟩ := hx
+          exact g76_nonneg y)
+      · exact le_refl 0)
+    (fun bs => by
+      by_cases h : bs.length = m ∧ (bs.sum : ℤ) = (l : ℤ) - 3
+      · rw [ite_eq_left h, ite_eq_left h.1]
+      · rw [ite_eq_right h]
+        by_cases hm : bs.length = m
+        · rw [ite_eq_left hm]
+          exact List.prod_nonneg (fun x hx => by
+            simp only [List.mem_map] at hx
+            obtain ⟨y, _, rfl⟩ := hx
+            exact g76_nonneg y)
+        · rw [ite_eq_right hm])
+    (summable_g76_list m)
+
+/-- Product equality when every entry satisfies the `g76` condition. -/
+lemma prod_pascalProb_eq_g76 (bs : List ℕ) (hall : ∀ b ∈ bs, 2 ≤ b ∧ b ≠ 3) :
+    (bs.map pascalProb).prod = (bs.map g76).prod := by
+  induction bs with
+  | nil => simp
+  | cons x xs ih =>
+    have hx : pascalProb x = g76 x := (g76_eq_pascalProb x (hall x (by simp))).symm
+    have hxs : ∀ b ∈ xs, 2 ≤ b ∧ b ≠ 3 := fun b hb => hall b (List.mem_cons_of_mem x hb)
+    simp only [List.map_cons, List.prod_cons, hx, ih hxs]
+
+/-- Step A: `holdProb` in terms of `g76` lists. -/
+lemma holdProb_eq_g76 (j l : ℕ) (hj : 1 ≤ j) :
+    holdProb j l = (1 / 4) * ∑' bs : List ℕ,
+      (if bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3 then (bs.map g76).prod else 0) := by
+  unfold holdProb
+  rw [ite_eq_left hj]
+  rw [← Summable.tsum_mul_left (1 / 4 : ℝ) (summable_g76_list_sum (j - 1) l)]
+  apply tsum_congr
+  intro bs
+  by_cases hlen : bs.length = j - 1
+  · by_cases hsum : (bs.sum : ℤ) = (l : ℤ) - 3
+    · by_cases hall : ∀ b ∈ bs, 2 ≤ b ∧ b ≠ 3
+      · rw [ite_eq_left ⟨hlen, hall, hsum⟩, ite_eq_left ⟨hlen, hsum⟩]
+        rw [prod_pascalProb_eq_g76 bs hall]
+        ring
+      · push_neg at hall
+        obtain ⟨b, hb, hbad⟩ := hall
+        have hzero : (bs.map g76).prod = 0 :=
+          List.prod_eq_zero_iff.mpr
+            (List.mem_map.mpr ⟨b, hb, g76_eq_zero b (fun hcon => hcon.2 (hbad hcon.1))⟩)
+        have hnot : ¬ (bs.length = j - 1 ∧ (∀ b ∈ bs, 2 ≤ b ∧ b ≠ 3) ∧
+            (bs.sum : ℤ) = (l : ℤ) - 3) := by
+          intro hcon
+          have h1 := hcon.2.1 b hb
+          exact h1.2 (hbad h1.1)
+        rw [ite_eq_right hnot, ite_eq_left ⟨hlen, hsum⟩, hzero]
+        simp
+    · rw [ite_eq_right (by intro hcon; exact hsum hcon.2.2),
+        ite_eq_right (by intro hcon; exact hsum hcon.2)]
+      simp
+  · rw [ite_eq_right (by intro hcon; exact hlen hcon.1),
+      ite_eq_right (by intro hcon; exact hlen hcon.1)]
+    simp
+
+/-- Fiber swap: the uncurried fiber function is summable and its tsum equals the list tsum. -/
+lemma fiber_tsum (m : ℕ) (w : ℕ → ℝ)
+    (hw : Summable (fun bs : List ℕ => if bs.length = m then (bs.map g76).prod * w (bs.sum + 3) else 0)) :
+    Summable (fun p : ℕ × List ℕ =>
+      if p.2.length = m ∧ (p.2.sum : ℤ) = (p.1 : ℤ) - 3 then (p.2.map g76).prod * w p.1 else 0) ∧
+    (∑' p : ℕ × List ℕ,
+      if p.2.length = m ∧ (p.2.sum : ℤ) = (p.1 : ℤ) - 3 then (p.2.map g76).prod * w p.1 else 0)
+      = ∑' bs : List ℕ, if bs.length = m then (bs.map g76).prod * w (bs.sum + 3) else 0 := by
+  obtain ⟨S, hS⟩ := hw
+  have hi : Function.Injective
+      (fun bs : Function.support (fun bs : List ℕ => if bs.length = m then (bs.map g76).prod * w (bs.sum + 3) else 0) =>
+        (bs.1.sum + 3, bs.1)) := by
+    intro ⟨bs, _⟩ ⟨bs', _⟩ h
+    dsimp only at h
+    have h2 : bs = bs' := congrArg Prod.snd h
+    exact Subtype.ext h2
+  have hf : Function.support (fun p : ℕ × List ℕ =>
+      if p.2.length = m ∧ (p.2.sum : ℤ) = (p.1 : ℤ) - 3 then (p.2.map g76).prod * w p.1 else 0) ⊆
+      Set.range (fun bs : Function.support (fun bs : List ℕ => if bs.length = m then (bs.map g76).prod * w (bs.sum + 3) else 0) =>
+        (bs.1.sum + 3, bs.1)) := by
+    intro ⟨l, bs⟩ hmem
+    have hne : (if bs.length = m ∧ (bs.sum : ℤ) = (l : ℤ) - 3 then (bs.map g76).prod * w l else 0) ≠ 0 := hmem
+    by_cases hcond : bs.length = m ∧ (bs.sum : ℤ) = (l : ℤ) - 3
+    · have hl : l = bs.sum + 3 := by
+        have h2 := hcond.2
+        omega
+      have hprod : (bs.map g76).prod * w l ≠ 0 := by
+        rw [ite_eq_left hcond] at hne
+        exact hne
+      have hmem2 : (if bs.length = m then (bs.map g76).prod * w (bs.sum + 3) else 0) ≠ 0 := by
+        rw [ite_eq_left hcond.1, ← hl]
+        exact hprod
+      exact ⟨⟨bs, hmem2⟩, by rw [hl]⟩
+    · rw [ite_eq_right hcond] at hne
+      exact (hne rfl).elim
+  have hfg : ∀ x : Function.support (fun bs : List ℕ => if bs.length = m then (bs.map g76).prod * w (bs.sum + 3) else 0),
+      (if (x.1.sum + 3, x.1).2.length = m ∧ ((x.1.sum + 3, x.1).2.sum : ℤ) = (((x.1.sum + 3, x.1).1 : ℕ) : ℤ) - 3
+        then ((x.1.sum + 3, x.1).2.map g76).prod * w (x.1.sum + 3, x.1).1 else 0)
+      = (if x.1.length = m then (x.1.map g76).prod * w (x.1.sum + 3) else 0) := by
+    intro ⟨bs, hbs⟩
+    have hlen : bs.length = m := by
+      by_contra hcon
+      apply hbs
+      show (if bs.length = m then (bs.map g76).prod * w (bs.sum + 3) else 0) = 0
+      rw [ite_eq_right hcon]
+    show (if bs.length = m ∧ (bs.sum : ℤ) = ((bs.sum + 3 : ℕ) : ℤ) - 3 then (bs.map g76).prod * w (bs.sum + 3) else 0)
+        = (if bs.length = m then (bs.map g76).prod * w (bs.sum + 3) else 0)
+    rw [ite_eq_left ⟨hlen, by omega⟩, ite_eq_left hlen]
+  have hHas : HasSum (fun p : ℕ × List ℕ =>
+      if p.2.length = m ∧ (p.2.sum : ℤ) = (p.1 : ℤ) - 3 then (p.2.map g76).prod * w p.1 else 0)
+      (∑' bs : List ℕ, if bs.length = m then (bs.map g76).prod * w (bs.sum + 3) else 0) := by
+    have hiff : HasSum (fun p : ℕ × List ℕ =>
+        if p.2.length = m ∧ (p.2.sum : ℤ) = (p.1 : ℤ) - 3 then (p.2.map g76).prod * w p.1 else 0) S
+        ↔ HasSum (fun bs : List ℕ => if bs.length = m then (bs.map g76).prod * w (bs.sum + 3) else 0) S :=
+      hasSum_iff_hasSum_of_ne_zero_bij _ hi hf hfg
+    rw [hS.tsum_eq]
+    exact hiff.mpr hS
+  exact ⟨hHas.summable, hHas.tsum_eq⟩
+
+/-- Per-`j` total mass of `holdProb`. -/
+lemma holdProb_mass_j (j : ℕ) (hj : 1 ≤ j) :
+    (∑' l : ℕ, holdProb j l) = (1 / 4) * (3 / 4 : ℝ) ^ (j - 1) := by
+  have hpt : ∀ l : ℕ, holdProb j l = ∑' bs : List ℕ,
+      (if bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3 then (bs.map g76).prod * (1 / 4 : ℝ) else 0) := by
+    intro l
+    rw [holdProb_eq_g76 j l hj, ← Summable.tsum_mul_left (1 / 4 : ℝ) (summable_g76_list_sum (j - 1) l)]
+    apply tsum_congr
+    intro bs
+    by_cases h : bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3
+    · rw [ite_eq_left h, ite_eq_left h]
+      ring
+    · rw [ite_eq_right h, ite_eq_right h]
+      ring
+  have hw : Summable (fun bs : List ℕ => if bs.length = j - 1 then (bs.map g76).prod * (1 / 4 : ℝ) else 0) := by
+    have h := (summable_g76_list (j - 1)).mul_right (1 / 4 : ℝ)
+    refine h.congr (fun bs => ?_)
+    by_cases hb : bs.length = j - 1
+    · rw [ite_eq_left hb, ite_eq_left hb]
+    · rw [ite_eq_right hb, ite_eq_right hb]
+      simp
+  have hfib := fiber_tsum (j - 1) (fun _ => (1 / 4 : ℝ)) hw
+  have hval : (∑' bs : List ℕ, if bs.length = j - 1 then (bs.map g76).prod * (1 / 4 : ℝ) else 0)
+      = (1 / 4) * (3 / 4 : ℝ) ^ (j - 1) := by
+    have heq : (fun bs : List ℕ => if bs.length = j - 1 then (bs.map g76).prod * (1 / 4 : ℝ) else 0)
+        = (fun bs : List ℕ => (if bs.length = j - 1 then (bs.map g76).prod else 0) * (1 / 4 : ℝ)) := by
+      funext bs
+      by_cases hb : bs.length = j - 1
+      · rw [ite_eq_left hb, ite_eq_left hb]
+      · rw [ite_eq_right hb, ite_eq_right hb]
+        simp
+    rw [heq, Summable.tsum_mul_right (1 / 4 : ℝ) (summable_g76_list (j - 1)),
+      (list_tsum_prod g76 g76_nonneg summable_g76 (j - 1)).2, tsum_g76]
+    ring
+  have hstep : (∑' l : ℕ, holdProb j l)
+      = ∑' p : ℕ × List ℕ, (if p.2.length = j - 1 ∧ (p.2.sum : ℤ) = (p.1 : ℤ) - 3 then (p.2.map g76).prod * (1 / 4 : ℝ) else 0) := by
+    show (∑' l : ℕ, holdProb j l)
+      = ∑' p : ℕ × List ℕ, (if p.2.length = j - 1 ∧ (p.2.sum : ℤ) = (p.1 : ℤ) - 3 then (p.2.map g76).prod * (fun _ : ℕ => (1 / 4 : ℝ)) p.1 else 0)
+    rw [Summable.tsum_prod hfib.1]
+    exact tsum_congr hpt
+  rw [hstep, hfib.2]
+  exact hval
+
+/-- Per-`j` first moment of the second component. -/
+lemma holdProb_weighted_j (j : ℕ) (hj : 1 ≤ j) :
+    (∑' l : ℕ, holdProb j l * (l : ℝ))
+      = (1 / 4) * (((j - 1 : ℕ) : ℝ) * (13 / 4) * (3 / 4 : ℝ) ^ ((j - 1) - 1) + 3 * (3 / 4 : ℝ) ^ (j - 1)) := by
+  have hpt : ∀ l : ℕ, holdProb j l * (l : ℝ) = ∑' bs : List ℕ,
+      (if bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3 then (bs.map g76).prod * ((1 / 4 : ℝ) * (l : ℝ)) else 0) := by
+    intro l
+    have h1 : holdProb j l * (l : ℝ) = ((1 / 4 : ℝ) * (l : ℝ)) * ∑' bs : List ℕ,
+        (if bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3 then (bs.map g76).prod else 0) := by
+      rw [holdProb_eq_g76 j l hj]
+      ring
+    rw [h1, ← Summable.tsum_mul_left ((1 / 4 : ℝ) * (l : ℝ)) (summable_g76_list_sum (j - 1) l)]
+    apply tsum_congr
+    intro bs
+    by_cases h : bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3
+    · rw [ite_eq_left h, ite_eq_left h]
+      ring
+    · rw [ite_eq_right h, ite_eq_right h]
+      ring
+  have hw : Summable (fun bs : List ℕ => if bs.length = j - 1 then (bs.map g76).prod * ((1 / 4 : ℝ) * ((bs.sum + 3 : ℕ) : ℝ)) else 0) := by
+    have hsum : Summable (fun bs : List ℕ => (1 / 4 : ℝ) * ((if bs.length = j - 1 then (bs.map g76).prod * (bs.sum : ℝ) else 0)
+        + 3 * (if bs.length = j - 1 then (bs.map g76).prod else 0))) :=
+      ((list_tsum_prod_sum g76 g76_nonneg summable_g76 summable_b_g76 (j - 1)).1.add
+        ((summable_g76_list (j - 1)).mul_left (3 : ℝ))).mul_left (1 / 4 : ℝ)
+    refine hsum.congr (fun bs => ?_)
+    by_cases hb : bs.length = j - 1
+    · rw [ite_eq_left hb, ite_eq_left hb, ite_eq_left hb, Nat.cast_add, Nat.cast_ofNat]
+      ring
+    · rw [ite_eq_right hb, ite_eq_right hb, ite_eq_right hb]
+      simp
+  have hfib := fiber_tsum (j - 1) (fun l => (1 / 4 : ℝ) * (l : ℝ)) hw
+  have hval : (∑' bs : List ℕ, if bs.length = j - 1 then (bs.map g76).prod * ((1 / 4 : ℝ) * ((bs.sum + 3 : ℕ) : ℝ)) else 0)
+      = (1 / 4) * (((j - 1 : ℕ) : ℝ) * (13 / 4) * (3 / 4 : ℝ) ^ ((j - 1) - 1) + 3 * (3 / 4 : ℝ) ^ (j - 1)) := by
+    have heq : (fun bs : List ℕ => if bs.length = j - 1 then (bs.map g76).prod * ((1 / 4 : ℝ) * ((bs.sum + 3 : ℕ) : ℝ)) else 0)
+        = (fun bs : List ℕ => (1 / 4 : ℝ) * ((if bs.length = j - 1 then (bs.map g76).prod * (bs.sum : ℝ) else 0)
+            + 3 * (if bs.length = j - 1 then (bs.map g76).prod else 0))) := by
+      funext bs
+      by_cases hb : bs.length = j - 1
+      · rw [ite_eq_left hb, ite_eq_left hb, ite_eq_left hb, Nat.cast_add, Nat.cast_ofNat]
+        ring
+      · rw [ite_eq_right hb, ite_eq_right hb, ite_eq_right hb]
+        simp
+    rw [heq, Summable.tsum_mul_left (1 / 4 : ℝ)
+      (((list_tsum_prod_sum g76 g76_nonneg summable_g76 summable_b_g76 (j - 1)).1.add
+        ((summable_g76_list (j - 1)).mul_left (3 : ℝ))))]
+    rw [Summable.tsum_add (list_tsum_prod_sum g76 g76_nonneg summable_g76 summable_b_g76 (j - 1)).1
+      ((summable_g76_list (j - 1)).mul_left (3 : ℝ)),
+      (list_tsum_prod_sum g76 g76_nonneg summable_g76 summable_b_g76 (j - 1)).2,
+      Summable.tsum_mul_left (3 : ℝ) (summable_g76_list (j - 1)),
+      (list_tsum_prod g76 g76_nonneg summable_g76 (j - 1)).2, tsum_b_g76, tsum_g76]
+  have hstep : (∑' l : ℕ, holdProb j l * (l : ℝ))
+      = ∑' p : ℕ × List ℕ, (if p.2.length = j - 1 ∧ (p.2.sum : ℤ) = (p.1 : ℤ) - 3 then (p.2.map g76).prod * ((1 / 4 : ℝ) * (p.1 : ℝ)) else 0) := by
+    show (∑' l : ℕ, holdProb j l * (l : ℝ))
+      = ∑' p : ℕ × List ℕ, (if p.2.length = j - 1 ∧ (p.2.sum : ℤ) = (p.1 : ℤ) - 3 then (p.2.map g76).prod * (fun l => (1 / 4 : ℝ) * (l : ℝ)) p.1 else 0)
+    rw [Summable.tsum_prod hfib.1]
+    exact tsum_congr hpt
+  rw [hstep, hfib.2]
+  exact hval
+
+/-- Geometric series shifted: `∑' j≥1, r^(j-1) = 1/(1-r)`. -/
+lemma tsum_geom_shift (r : ℝ) (hr0 : 0 < r) (hr1 : r < 1) :
+    (∑' j : ℕ, if 1 ≤ j then r ^ (j - 1) else 0) = 1 / (1 - r) := by
+  have hshift : (∑' j : ℕ, if 1 ≤ j then r ^ (j - 1) else 0)
+      = ∑' n : ℕ, r ^ n := by
+    apply tsum_eq_tsum_of_ne_zero_bij
+      (fun p : Function.support (fun n : ℕ => r ^ n) => (p : ℕ) + 1)
+    · intro ⟨a, _⟩ ⟨b, _⟩ h
+      have h2 : a + 1 = b + 1 := h
+      have hab : a = b := by omega
+      exact Subtype.ext hab
+    · intro b hb
+      have hb1 : 1 ≤ b := by
+        by_contra hcon
+        exact hb (by simp [hcon])
+      refine ⟨⟨b - 1, ?_⟩, Nat.sub_add_cancel hb1⟩
+      exact pow_ne_zero _ hr0.ne'
+    · intro ⟨n, _⟩
+      show (if 1 ≤ n + 1 then r ^ (n + 1 - 1) else 0) = r ^ n
+      rw [ite_eq_left (by omega : 1 ≤ n + 1), Nat.add_sub_cancel]
+  rw [hshift, tsum_geometric_of_lt_one hr0.le hr1, one_div]
+
+/-- `∑' j≥1, j * r^(j-1) = 1/(1-r)^2`. -/
+lemma tsum_geom_shift_j (r : ℝ) (hr0 : 0 < r) (hr1 : r < 1) :
+    (∑' j : ℕ, if 1 ≤ j then (j : ℝ) * r ^ (j - 1) else 0) = 1 / (1 - r) ^ 2 := by
+  have hnorm : ‖r‖ < 1 := by rw [Real.norm_eq_abs, abs_of_pos hr0]; exact hr1
+  have hchoose : (∑' n : ℕ, ((n : ℝ) + 1) * r ^ n) = 1 / (1 - r) ^ 2 := by
+    have h := tsum_choose_mul_geometric_of_norm_lt_one (𝕜 := ℝ) 1 hnorm
+    simpa [Nat.choose_one_right] using h
+  have hshift : (∑' j : ℕ, if 1 ≤ j then (j : ℝ) * r ^ (j - 1) else 0)
+      = ∑' n : ℕ, ((n : ℝ) + 1) * r ^ n := by
+    apply tsum_eq_tsum_of_ne_zero_bij
+      (fun p : Function.support (fun n : ℕ => ((n : ℝ) + 1) * r ^ n) => (p : ℕ) + 1)
+    · intro ⟨a, _⟩ ⟨b, _⟩ h
+      have h2 : a + 1 = b + 1 := h
+      have hab : a = b := by omega
+      exact Subtype.ext hab
+    · intro b hb
+      have hb1 : 1 ≤ b := by
+        by_contra hcon
+        exact hb (by simp [hcon])
+      refine ⟨⟨b - 1, ?_⟩, Nat.sub_add_cancel hb1⟩
+      have hr : r ^ (b - 1) ≠ 0 := pow_ne_zero _ hr0.ne'
+      have h1 : ((b - 1 : ℕ) : ℝ) + 1 ≠ 0 := by positivity
+      exact mul_ne_zero h1 hr
+    · intro ⟨n, _⟩
+      show (if 1 ≤ n + 1 then ((n + 1 : ℕ) : ℝ) * r ^ (n + 1 - 1) else 0)
+        = ((n : ℝ) + 1) * r ^ n
+      rw [ite_eq_left (by omega : 1 ≤ n + 1), Nat.add_sub_cancel, Nat.cast_add, Nat.cast_one]
+  rw [hshift, hchoose]
+
+/-- Summability of the `g76` list function times a constant. -/
+lemma summable_g76_list_const (m : ℕ) (c : ℝ) :
+    Summable (fun bs : List ℕ => if bs.length = m then (bs.map g76).prod * c else 0) := by
+  have h := (summable_g76_list m).mul_right c
+  refine h.congr (fun bs => ?_)
+  by_cases hb : bs.length = m
+  · rw [ite_eq_left hb, ite_eq_left hb]
+  · rw [ite_eq_right hb, ite_eq_right hb]
+    simp
+
+/-- Value of the `g76` list function times a constant. -/
+lemma tsum_g76_list_const (m : ℕ) (c : ℝ) :
+    (∑' bs : List ℕ, if bs.length = m then (bs.map g76).prod * c else 0) = c * (3 / 4 : ℝ) ^ m := by
+  have heq : (fun bs : List ℕ => if bs.length = m then (bs.map g76).prod * c else 0)
+      = (fun bs : List ℕ => (if bs.length = m then (bs.map g76).prod else 0) * c) := by
+    funext bs
+    by_cases hb : bs.length = m
+    · rw [ite_eq_left hb, ite_eq_left hb]
+    · rw [ite_eq_right hb, ite_eq_right hb]
+      simp
+  rw [heq, Summable.tsum_mul_right c (summable_g76_list m),
+    (list_tsum_prod g76 g76_nonneg summable_g76 m).2, tsum_g76]
+  ring
+
+/-- Fiber equality for `holdProb` (standalone). -/
+lemma holdProb_fiber_eq (j l : ℕ) (hj : 1 ≤ j) :
+    holdProb j l = ∑' bs : List ℕ,
+      (if bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3 then (bs.map g76).prod * (1 / 4 : ℝ) else 0) := by
+  rw [holdProb_eq_g76 j l hj, ← Summable.tsum_mul_left (1 / 4 : ℝ) (summable_g76_list_sum (j - 1) l)]
+  apply tsum_congr
+  intro bs
+  by_cases h : bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3
+  · rw [ite_eq_left h, ite_eq_left h]
+    ring
+  · rw [ite_eq_right h, ite_eq_right h]
+    ring
+
+/-- Weighted fiber equality for `holdProb` (standalone). -/
+lemma holdProb_fiber_eq_w (j l : ℕ) (hj : 1 ≤ j) :
+    holdProb j l * (l : ℝ) = ∑' bs : List ℕ,
+      (if bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3 then (bs.map g76).prod * ((1 / 4 : ℝ) * (l : ℝ)) else 0) := by
+  have h1 : holdProb j l * (l : ℝ) = ((1 / 4 : ℝ) * (l : ℝ)) * ∑' bs : List ℕ,
+      (if bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3 then (bs.map g76).prod else 0) := by
+    rw [holdProb_eq_g76 j l hj]
+    ring
+  rw [h1, ← Summable.tsum_mul_left ((1 / 4 : ℝ) * (l : ℝ)) (summable_g76_list_sum (j - 1) l)]
+  apply tsum_congr
+  intro bs
+  by_cases h : bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3
+  · rw [ite_eq_left h, ite_eq_left h]
+    ring
+  · rw [ite_eq_right h, ite_eq_right h]
+    ring
+
+/-- Per-`j` summability of `holdProb`. -/
+lemma holdProb_summable_j (j : ℕ) (hj : 1 ≤ j) : Summable (fun l : ℕ => holdProb j l) := by
+  have hfib := fiber_tsum (j - 1) (fun _ => (1 / 4 : ℝ)) (summable_g76_list_const (j - 1) (1 / 4 : ℝ))
+  have hHasU : HasSum (fun p : ℕ × List ℕ =>
+      if p.2.length = j - 1 ∧ (p.2.sum : ℤ) = (p.1 : ℤ) - 3 then (p.2.map g76).prod * (1 / 4 : ℝ) else 0)
+      ((1 / 4) * (3 / 4 : ℝ) ^ (j - 1)) := by
+    rw [← tsum_g76_list_const (j - 1) (1 / 4 : ℝ), ← hfib.2]
+    exact hfib.1.hasSum
+  have hfibU : ∀ l : ℕ, HasSum (fun bs : List ℕ =>
+      if bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3 then (bs.map g76).prod * (1 / 4 : ℝ) else 0)
+      (holdProb j l) := by
+    intro l
+    have hs : Summable (fun bs : List ℕ =>
+        if bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3 then (bs.map g76).prod * (1 / 4 : ℝ) else 0) := by
+      have h := (summable_g76_list_sum (j - 1) l).mul_right (1 / 4 : ℝ)
+      refine h.congr (fun bs => ?_)
+      by_cases hb : bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3
+      · rw [ite_eq_left hb, ite_eq_left hb]
+      · rw [ite_eq_right hb, ite_eq_right hb]
+        simp
+    rw [holdProb_fiber_eq j l hj]
+    exact hs.hasSum
+  exact (HasSum.prod_fiberwise hHasU hfibU).summable
+
+/-- Value of the weighted `g76` list tsum. -/
+lemma tsum_g76_list_weighted (m : ℕ) :
+    (∑' bs : List ℕ, if bs.length = m then (bs.map g76).prod * ((1 / 4 : ℝ) * ((bs.sum + 3 : ℕ) : ℝ)) else 0)
+      = (1 / 4) * (((m : ℕ) : ℝ) * (13 / 4) * (3 / 4 : ℝ) ^ (m - 1) + 3 * (3 / 4 : ℝ) ^ m) := by
+  have heq : (fun bs : List ℕ => if bs.length = m then (bs.map g76).prod * ((1 / 4 : ℝ) * ((bs.sum + 3 : ℕ) : ℝ)) else 0)
+      = (fun bs : List ℕ => (1 / 4 : ℝ) * ((if bs.length = m then (bs.map g76).prod * (bs.sum : ℝ) else 0)
+          + 3 * (if bs.length = m then (bs.map g76).prod else 0))) := by
+    funext bs
+    by_cases hb : bs.length = m
+    · rw [ite_eq_left hb, ite_eq_left hb, ite_eq_left hb, Nat.cast_add, Nat.cast_ofNat]
+      ring
+    · rw [ite_eq_right hb, ite_eq_right hb, ite_eq_right hb]
+      simp
+  rw [heq, Summable.tsum_mul_left (1 / 4 : ℝ)
+    (((list_tsum_prod_sum g76 g76_nonneg summable_g76 summable_b_g76 m).1.add
+      ((summable_g76_list m).mul_left (3 : ℝ))))]
+  rw [Summable.tsum_add (list_tsum_prod_sum g76 g76_nonneg summable_g76 summable_b_g76 m).1
+    ((summable_g76_list m).mul_left (3 : ℝ)),
+    (list_tsum_prod_sum g76 g76_nonneg summable_g76 summable_b_g76 m).2,
+    Summable.tsum_mul_left (3 : ℝ) (summable_g76_list m),
+    (list_tsum_prod g76 g76_nonneg summable_g76 m).2, tsum_b_g76, tsum_g76]
+
+/-- Per-`j` summability of the weighted `holdProb`. -/
+lemma holdProb_summable_j_w (j : ℕ) (hj : 1 ≤ j) :
+    Summable (fun l : ℕ => holdProb j l * (l : ℝ)) := by
+  have hw : Summable (fun bs : List ℕ => if bs.length = j - 1 then (bs.map g76).prod * ((1 / 4 : ℝ) * ((bs.sum + 3 : ℕ) : ℝ)) else 0) := by
+    have hsum : Summable (fun bs : List ℕ => (1 / 4 : ℝ) * ((if bs.length = j - 1 then (bs.map g76).prod * (bs.sum : ℝ) else 0)
+        + 3 * (if bs.length = j - 1 then (bs.map g76).prod else 0))) :=
+      ((list_tsum_prod_sum g76 g76_nonneg summable_g76 summable_b_g76 (j - 1)).1.add
+        ((summable_g76_list (j - 1)).mul_left (3 : ℝ))).mul_left (1 / 4 : ℝ)
+    refine hsum.congr (fun bs => ?_)
+    by_cases hb : bs.length = j - 1
+    · rw [ite_eq_left hb, ite_eq_left hb, ite_eq_left hb, Nat.cast_add, Nat.cast_ofNat]
+      ring
+    · rw [ite_eq_right hb, ite_eq_right hb, ite_eq_right hb]
+      simp
+  have hfib := fiber_tsum (j - 1) (fun l => (1 / 4 : ℝ) * (l : ℝ)) hw
+  have hHasU : HasSum (fun p : ℕ × List ℕ =>
+      if p.2.length = j - 1 ∧ (p.2.sum : ℤ) = (p.1 : ℤ) - 3 then (p.2.map g76).prod * ((1 / 4 : ℝ) * (p.1 : ℝ)) else 0)
+      ((1 / 4) * (((j - 1 : ℕ) : ℝ) * (13 / 4) * (3 / 4 : ℝ) ^ ((j - 1) - 1) + 3 * (3 / 4 : ℝ) ^ (j - 1))) := by
+    rw [← tsum_g76_list_weighted (j - 1), ← hfib.2]
+    exact hfib.1.hasSum
+  have hfibU : ∀ l : ℕ, HasSum (fun bs : List ℕ =>
+      if bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3 then (bs.map g76).prod * ((1 / 4 : ℝ) * (l : ℝ)) else 0)
+      (holdProb j l * (l : ℝ)) := by
+    intro l
+    have hs : Summable (fun bs : List ℕ =>
+        if bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3 then (bs.map g76).prod * ((1 / 4 : ℝ) * (l : ℝ)) else 0) := by
+      have h := (summable_g76_list_sum (j - 1) l).mul_right ((1 / 4 : ℝ) * (l : ℝ))
+      refine h.congr (fun bs => ?_)
+      by_cases hb : bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3
+      · rw [ite_eq_left hb, ite_eq_left hb]
+      · rw [ite_eq_right hb, ite_eq_right hb]
+        simp
+    rw [holdProb_fiber_eq_w j l hj]
+    exact hs.hasSum
+  exact (HasSum.prod_fiberwise hHasU hfibU).summable
+
+/-- `holdProb` is nonnegative. -/
+lemma holdProb_nonneg (j l : ℕ) : 0 ≤ holdProb j l := by
+  by_cases hj : 1 ≤ j
+  · rw [holdProb_eq_g76 j l hj]
+    apply mul_nonneg (by norm_num)
+    apply tsum_nonneg
+    intro bs
+    split_ifs with h
+    · exact List.prod_nonneg (fun x hx => by
+        simp only [List.mem_map] at hx
+        obtain ⟨y, _, rfl⟩ := hx
+        exact g76_nonneg y)
+    · exact le_refl 0
+  · have h0 : holdProb j l = 0 := by
+      unfold holdProb
+      rw [ite_eq_right hj]
+    rw [h0]
+
+/-- `holdProb 0 l = 0`. -/
+lemma holdProb_zero (l : ℕ) : holdProb 0 l = 0 := by
+  unfold holdProb
+  rw [ite_eq_right (by omega : ¬ (1 : ℕ) ≤ 0)]
+
+/-- Summability of the shifted geometric series. -/
+lemma summable_geom_shift (r : ℝ) (hr0 : 0 < r) (hr1 : r < 1) :
+    Summable (fun j : ℕ => if 1 ≤ j then r ^ (j - 1) else 0) := by
+  by_contra hcon
+  have h0 := tsum_eq_zero_of_not_summable hcon
+  rw [tsum_geom_shift r hr0 hr1] at h0
+  have hne : (1 : ℝ) / (1 - r) ≠ 0 := div_ne_zero (by norm_num) (by linarith)
+  exact hne h0
+
+/-- Summability of the shifted `j`-weighted geometric series. -/
+lemma summable_geom_shift_j (r : ℝ) (hr0 : 0 < r) (hr1 : r < 1) :
+    Summable (fun j : ℕ => if 1 ≤ j then (j : ℝ) * r ^ (j - 1) else 0) := by
+  by_contra hcon
+  have h0 := tsum_eq_zero_of_not_summable hcon
+  rw [tsum_geom_shift_j r hr0 hr1] at h0
+  have hne : (1 : ℝ) / (1 - r) ^ 2 ≠ 0 := by
+    apply div_ne_zero (by norm_num)
+    exact pow_ne_zero 2 (by linarith)
+  exact hne h0
+
+/-- `∑' j≥1, (j-1) * r^((j-1)-1) = 1/(1-r)^2`. -/
+lemma tsum_geom_shift_j_sub (r : ℝ) (hr0 : 0 < r) (hr1 : r < 1) :
+    (∑' j : ℕ, if 1 ≤ j then ((j - 1 : ℕ) : ℝ) * r ^ ((j - 1) - 1) else 0) = 1 / (1 - r) ^ 2 := by
+  have hshift : (∑' j : ℕ, if 1 ≤ j then ((j - 1 : ℕ) : ℝ) * r ^ ((j - 1) - 1) else 0)
+      = ∑' k : ℕ, (k : ℝ) * r ^ (k - 1) := by
+    apply tsum_eq_tsum_of_ne_zero_bij
+      (fun p : Function.support (fun k : ℕ => (k : ℝ) * r ^ (k - 1)) => (p : ℕ) + 1)
+    · intro ⟨a, _⟩ ⟨b, _⟩ h
+      have h2 : a + 1 = b + 1 := h
+      have hab : a = b := by omega
+      exact Subtype.ext hab
+    · intro b hb
+      have hb2 : 2 ≤ b := by
+        by_contra hcon
+        apply hb
+        by_cases hb1 : 1 ≤ b
+        · have hb1' : b = 1 := by omega
+          rw [hb1']
+          simp
+        · simp [hb1]
+      refine ⟨⟨b - 1, ?_⟩, Nat.sub_add_cancel (by omega : 1 ≤ b)⟩
+      have hr : r ^ ((b - 1) - 1) ≠ 0 := pow_ne_zero _ hr0.ne'
+      have h1 : ((b - 1 : ℕ) : ℝ) ≠ 0 := by
+        have : (1:ℕ) ≤ b - 1 := by omega
+        positivity
+      exact mul_ne_zero h1 hr
+    · intro ⟨n, _⟩
+      show (if 1 ≤ n + 1 then (((n + 1 - 1 : ℕ)) : ℝ) * r ^ ((n + 1 - 1) - 1) else 0)
+        = (n : ℝ) * r ^ (n - 1)
+      rw [ite_eq_left (by omega : 1 ≤ n + 1), Nat.add_sub_cancel]
+  rw [hshift]
+  have heq : (fun k : ℕ => (k : ℝ) * r ^ (k - 1))
+      = (fun k : ℕ => if 1 ≤ k then (k : ℝ) * r ^ (k - 1) else 0) := by
+    funext k
+    by_cases hk : 1 ≤ k
+    · rw [ite_eq_left hk]
+    · rw [ite_eq_right hk]
+      have hk0 : k = 0 := by omega
+      rw [hk0]
+      simp
+  rw [heq, tsum_geom_shift_j r hr0 hr1]
+
+/-- Summability of the shifted `(j-1)`-weighted geometric series. -/
+lemma summable_geom_shift_j_sub (r : ℝ) (hr0 : 0 < r) (hr1 : r < 1) :
+    Summable (fun j : ℕ => if 1 ≤ j then ((j - 1 : ℕ) : ℝ) * r ^ ((j - 1) - 1) else 0) := by
+  by_contra hcon
+  have h0 := tsum_eq_zero_of_not_summable hcon
+  rw [tsum_geom_shift_j_sub r hr0 hr1] at h0
+  have hne : (1 : ℝ) / (1 - r) ^ 2 ≠ 0 := by
+    apply div_ne_zero (by norm_num)
+    exact pow_ne_zero 2 (by linarith)
+  exact hne h0
+
+/-- General joint computation via ENNReal. -/
+lemma holdProb_joint (w : ℕ × ℕ → ℝ) (hw0 : ∀ v, 0 ≤ w v)
+    (hper : ∀ j : ℕ, Summable (fun l : ℕ => holdProb j l * w (j, l)))
+    (hS : Summable (fun j : ℕ => ∑' l : ℕ, holdProb j l * w (j, l))) :
+    (∑' v : ℕ × ℕ, holdProb v.1 v.2 * w v)
+      = ∑' j : ℕ, ∑' l : ℕ, holdProb j l * w (j, l) := by
+  have henn : (∑' v : ℕ × ℕ, ENNReal.ofReal (holdProb v.1 v.2 * w v))
+      = ENNReal.ofReal (∑' j : ℕ, ∑' l : ℕ, holdProb j l * w (j, l)) := by
+    rw [tsum_prod']
+    have hinner : ∀ j : ℕ, (∑' l : ℕ, ENNReal.ofReal (holdProb j l * w (j, l)))
+        = ENNReal.ofReal (∑' l : ℕ, holdProb j l * w (j, l)) := by
+      intro j
+      exact (ENNReal.ofReal_tsum_of_nonneg
+        (fun l => mul_nonneg (holdProb_nonneg j l) (hw0 (j, l))) (hper j)).symm
+    rw [tsum_congr hinner]
+    exact (ENNReal.ofReal_tsum_of_nonneg
+      (fun j => tsum_nonneg (fun l => mul_nonneg (holdProb_nonneg j l) (hw0 (j, l)))) hS).symm
+  have hsum : Summable (fun v : ℕ × ℕ => holdProb v.1 v.2 * w v) := by
+    have h := ENNReal.summable_toReal (f := fun v : ℕ × ℕ => ENNReal.ofReal (holdProb v.1 v.2 * w v)) (by
+      rw [henn]
+      exact ENNReal.ofReal_ne_top)
+    refine h.congr (fun v => ?_)
+    exact ENNReal.toReal_ofReal (mul_nonneg (holdProb_nonneg v.1 v.2) (hw0 v))
+  have hval : (∑' v : ℕ × ℕ, holdProb v.1 v.2 * w v)
+      = (∑' v : ℕ × ℕ, ENNReal.ofReal (holdProb v.1 v.2 * w v)).toReal := by
+    rw [ENNReal.tsum_toReal_eq (fun v => ENNReal.ofReal_ne_top)]
+    apply tsum_congr
+    intro v
+    exact (ENNReal.toReal_ofReal (mul_nonneg (holdProb_nonneg v.1 v.2) (hw0 v))).symm
+  rw [hval, henn]
+  exact ENNReal.toReal_ofReal (tsum_nonneg (fun j => tsum_nonneg (fun l => mul_nonneg (holdProb_nonneg j l) (hw0 (j, l)))))
+
+/-- Conjunct 1: total mass `= 1`. -/
+lemma holdProb_total_mass : (∑' v : ℕ × ℕ, holdProb v.1 v.2) = 1 := by
+  have hper : ∀ j : ℕ, Summable (fun l : ℕ => holdProb j l * (1 : ℝ)) := by
+    intro j
+    by_cases hj : 1 ≤ j
+    · simpa using holdProb_summable_j j hj
+    · have hj0 : j = 0 := by omega
+      subst hj0
+      have h0 : (fun l : ℕ => holdProb 0 l * (1 : ℝ)) = fun _ => (0 : ℝ) := by
+        funext l
+        rw [holdProb_zero l]
+        simp
+      rw [h0]
+      exact summable_zero
+  have hS : Summable (fun j : ℕ => ∑' l : ℕ, holdProb j l * (1 : ℝ)) := by
+    have heq : (fun j : ℕ => ∑' l : ℕ, holdProb j l * (1 : ℝ))
+        = (fun j : ℕ => if 1 ≤ j then (1 / 4 : ℝ) * (3 / 4 : ℝ) ^ (j - 1) else 0) := by
+      funext j
+      by_cases hj : 1 ≤ j
+      · rw [ite_eq_left hj]
+        have h1 : (∑' l : ℕ, holdProb j l * (1 : ℝ)) = ∑' l : ℕ, holdProb j l := by
+          apply tsum_congr; intro l; rw [mul_one]
+        rw [h1, holdProb_mass_j j hj]
+      · rw [ite_eq_right hj]
+        have hj0 : j = 0 := by omega
+        subst hj0
+        simp [holdProb_zero]
+    rw [heq]
+    have h2 := (summable_geom_shift (3 / 4 : ℝ) (by norm_num) (by norm_num)).mul_left (1 / 4 : ℝ)
+    refine h2.congr (fun j => ?_)
+    by_cases hj : 1 ≤ j
+    · rw [ite_eq_left hj, ite_eq_left hj]
+    · rw [ite_eq_right hj, ite_eq_right hj]
+      simp
+  have hjoint : (∑' v : ℕ × ℕ, holdProb v.1 v.2 * (1 : ℝ))
+      = ∑' j : ℕ, ∑' l : ℕ, holdProb j l * (1 : ℝ) :=
+    holdProb_joint (fun _ => (1 : ℝ)) (fun _ => by norm_num) hper hS
+  have hval : (∑' j : ℕ, ∑' l : ℕ, holdProb j l * (1 : ℝ)) = 1 := by
+    have h1 : (∑' j : ℕ, ∑' l : ℕ, holdProb j l * (1 : ℝ))
+        = ∑' j : ℕ, (if 1 ≤ j then (1 / 4 : ℝ) * (3 / 4 : ℝ) ^ (j - 1) else 0) := by
+      apply tsum_congr
+      intro j
+      by_cases hj : 1 ≤ j
+      · rw [ite_eq_left hj]
+        have h2 : (∑' l : ℕ, holdProb j l * (1 : ℝ)) = ∑' l : ℕ, holdProb j l := by
+          apply tsum_congr; intro l; rw [mul_one]
+        rw [h2, holdProb_mass_j j hj]
+      · rw [ite_eq_right hj]
+        have hj0 : j = 0 := by omega
+        subst hj0
+        simp [holdProb_zero]
+    rw [h1]
+    have h2 : (∑' j : ℕ, (if 1 ≤ j then (1 / 4 : ℝ) * (3 / 4 : ℝ) ^ (j - 1) else 0))
+        = (1 / 4) * ∑' j : ℕ, (if 1 ≤ j then (3 / 4 : ℝ) ^ (j - 1) else 0) := by
+      rw [← Summable.tsum_mul_left (1 / 4 : ℝ) (summable_geom_shift (3 / 4 : ℝ) (by norm_num) (by norm_num))]
+      apply tsum_congr
+      intro j
+      by_cases hj : 1 ≤ j
+      · rw [ite_eq_left hj, ite_eq_left hj]
+      · rw [ite_eq_right hj, ite_eq_right hj]
+        simp
+    rw [h2, tsum_geom_shift (3 / 4 : ℝ) (by norm_num) (by norm_num)]
+    norm_num
+  have h2 : (∑' v : ℕ × ℕ, holdProb v.1 v.2) = ∑' v : ℕ × ℕ, holdProb v.1 v.2 * (1 : ℝ) := by
+    apply tsum_congr; intro v; rw [mul_one]
+  rw [h2, hjoint, hval]
+
+/-- Conjunct 2: mean first component `= 4`. -/
+lemma holdProb_mean_j : (∑' v : ℕ × ℕ, holdProb v.1 v.2 * (v.1 : ℝ)) = 4 := by
+  have hper : ∀ j : ℕ, Summable (fun l : ℕ => holdProb j l * ((j, l).1 : ℝ)) := by
+    intro j
+    by_cases hj : 1 ≤ j
+    · exact (holdProb_summable_j j hj).mul_right ((j : ℝ))
+    · have hj0 : j = 0 := by omega
+      subst hj0
+      simp only [holdProb_zero, zero_mul]
+      exact summable_zero
+  have hS : Summable (fun j : ℕ => ∑' l : ℕ, holdProb j l * ((j, l).1 : ℝ)) := by
+    have heq : (fun j : ℕ => ∑' l : ℕ, holdProb j l * ((j, l).1 : ℝ))
+        = (fun j : ℕ => if 1 ≤ j then (j : ℝ) * (1 / 4 : ℝ) * (3 / 4 : ℝ) ^ (j - 1) else 0) := by
+      funext j
+      by_cases hj : 1 ≤ j
+      · rw [ite_eq_left hj]
+        have h1 : (∑' l : ℕ, holdProb j l * ((j, l).1 : ℝ)) = (j : ℝ) * ∑' l : ℕ, holdProb j l := by
+          rw [← Summable.tsum_mul_left ((j : ℝ)) (holdProb_summable_j j hj)]
+          apply tsum_congr
+          intro l
+          exact mul_comm _ _
+        rw [h1, holdProb_mass_j j hj]
+        ring
+      · rw [ite_eq_right hj]
+        have hj0 : j = 0 := by omega
+        subst hj0
+        simp [holdProb_zero]
+    rw [heq]
+    have h2 := (summable_geom_shift_j (3 / 4 : ℝ) (by norm_num) (by norm_num)).mul_left (1 / 4 : ℝ)
+    refine h2.congr (fun j => ?_)
+    by_cases hj : 1 ≤ j
+    · rw [ite_eq_left hj, ite_eq_left hj]
+      ring
+    · rw [ite_eq_right hj, ite_eq_right hj]
+      simp
+  have hjoint : (∑' v : ℕ × ℕ, holdProb v.1 v.2 * (v.1 : ℝ))
+      = ∑' j : ℕ, ∑' l : ℕ, holdProb j l * ((j, l).1 : ℝ) :=
+    holdProb_joint (fun v => (v.1 : ℝ)) (fun _ => by positivity) hper hS
+  have hval : (∑' j : ℕ, ∑' l : ℕ, holdProb j l * ((j, l).1 : ℝ)) = 4 := by
+    have h1 : (∑' j : ℕ, ∑' l : ℕ, holdProb j l * ((j, l).1 : ℝ))
+        = ∑' j : ℕ, (if 1 ≤ j then (j : ℝ) * (1 / 4 : ℝ) * (3 / 4 : ℝ) ^ (j - 1) else 0) := by
+      apply tsum_congr
+      intro j
+      by_cases hj : 1 ≤ j
+      · rw [ite_eq_left hj]
+        have h2 : (∑' l : ℕ, holdProb j l * ((j, l).1 : ℝ)) = (j : ℝ) * ∑' l : ℕ, holdProb j l := by
+          rw [← Summable.tsum_mul_left ((j : ℝ)) (holdProb_summable_j j hj)]
+          apply tsum_congr
+          intro l
+          exact mul_comm _ _
+        rw [h2, holdProb_mass_j j hj]
+        ring
+      · rw [ite_eq_right hj]
+        have hj0 : j = 0 := by omega
+        subst hj0
+        simp [holdProb_zero]
+    rw [h1]
+    have h2 : (∑' j : ℕ, (if 1 ≤ j then (j : ℝ) * (1 / 4 : ℝ) * (3 / 4 : ℝ) ^ (j - 1) else 0))
+        = (1 / 4) * ∑' j : ℕ, (if 1 ≤ j then (j : ℝ) * (3 / 4 : ℝ) ^ (j - 1) else 0) := by
+      rw [← Summable.tsum_mul_left (1 / 4 : ℝ) (summable_geom_shift_j (3 / 4 : ℝ) (by norm_num) (by norm_num))]
+      apply tsum_congr
+      intro j
+      by_cases hj : 1 ≤ j
+      · rw [ite_eq_left hj, ite_eq_left hj]
+        ring
+      · rw [ite_eq_right hj, ite_eq_right hj]
+        simp
+    rw [h2, tsum_geom_shift_j (3 / 4 : ℝ) (by norm_num) (by norm_num)]
+    norm_num
+  rw [hjoint, hval]
+
+/-- Conjunct 3: mean second component `= 16`. -/
+lemma holdProb_mean_l : (∑' v : ℕ × ℕ, holdProb v.1 v.2 * (v.2 : ℝ)) = 16 := by
+  have hper : ∀ j : ℕ, Summable (fun l : ℕ => holdProb j l * ((j, l).2 : ℝ)) := by
+    intro j
+    by_cases hj : 1 ≤ j
+    · exact holdProb_summable_j_w j hj
+    · have hj0 : j = 0 := by omega
+      subst hj0
+      have h0 : ∀ l : ℕ, holdProb 0 l * ((0, l).2 : ℝ) = 0 := fun l => by
+        rw [holdProb_zero l, zero_mul]
+      simp only [h0]
+      exact summable_zero
+  have hS : Summable (fun j : ℕ => ∑' l : ℕ, holdProb j l * ((j, l).2 : ℝ)) := by
+    have heq : (fun j : ℕ => ∑' l : ℕ, holdProb j l * ((j, l).2 : ℝ))
+        = (fun j : ℕ => if 1 ≤ j then (1 / 4 : ℝ) * (((j - 1 : ℕ) : ℝ) * (13 / 4) * (3 / 4 : ℝ) ^ ((j - 1) - 1) + 3 * (3 / 4 : ℝ) ^ (j - 1)) else 0) := by
+      funext j
+      by_cases hj : 1 ≤ j
+      · rw [ite_eq_left hj, holdProb_weighted_j j hj]
+      · rw [ite_eq_right hj]
+        have hj0 : j = 0 := by omega
+        subst hj0
+        simp [holdProb_zero]
+    rw [heq]
+    have hA := (summable_geom_shift_j_sub (3 / 4 : ℝ) (by norm_num) (by norm_num)).mul_left (13 / 4 : ℝ)
+    have hB := (summable_geom_shift (3 / 4 : ℝ) (by norm_num) (by norm_num)).mul_left (3 : ℝ)
+    have h3 := (hA.add hB).mul_left (1 / 4 : ℝ)
+    refine h3.congr (fun j => ?_)
+    by_cases hj : 1 ≤ j
+    · rw [ite_eq_left hj, ite_eq_left hj, ite_eq_left hj]
+      ring
+    · rw [ite_eq_right hj, ite_eq_right hj, ite_eq_right hj]
+      simp
+  have hjoint : (∑' v : ℕ × ℕ, holdProb v.1 v.2 * (v.2 : ℝ))
+      = ∑' j : ℕ, ∑' l : ℕ, holdProb j l * ((j, l).2 : ℝ) :=
+    holdProb_joint (fun v => (v.2 : ℝ)) (fun _ => by positivity) hper hS
+  have hval : (∑' j : ℕ, ∑' l : ℕ, holdProb j l * ((j, l).2 : ℝ)) = 16 := by
+    have h1 : (∑' j : ℕ, ∑' l : ℕ, holdProb j l * ((j, l).2 : ℝ))
+        = ∑' j : ℕ, (if 1 ≤ j then (1 / 4 : ℝ) * (((j - 1 : ℕ) : ℝ) * (13 / 4) * (3 / 4 : ℝ) ^ ((j - 1) - 1) + 3 * (3 / 4 : ℝ) ^ (j - 1)) else 0) := by
+      apply tsum_congr
+      intro j
+      by_cases hj : 1 ≤ j
+      · rw [ite_eq_left hj, holdProb_weighted_j j hj]
+      · rw [ite_eq_right hj]
+        have hj0 : j = 0 := by omega
+        subst hj0
+        simp [holdProb_zero]
+    rw [h1]
+    have hsum : Summable (fun j : ℕ => (13 / 4 : ℝ) * (if 1 ≤ j then ((j - 1 : ℕ) : ℝ) * (3 / 4 : ℝ) ^ ((j - 1) - 1) else 0)
+        + 3 * (if 1 ≤ j then (3 / 4 : ℝ) ^ (j - 1) else 0)) :=
+      ((summable_geom_shift_j_sub (3 / 4 : ℝ) (by norm_num) (by norm_num)).mul_left (13 / 4 : ℝ)).add
+        ((summable_geom_shift (3 / 4 : ℝ) (by norm_num) (by norm_num)).mul_left (3 : ℝ))
+    have step1 : (∑' j : ℕ, (if 1 ≤ j then (1 / 4 : ℝ) * (((j - 1 : ℕ) : ℝ) * (13 / 4) * (3 / 4 : ℝ) ^ ((j - 1) - 1) + 3 * (3 / 4 : ℝ) ^ (j - 1)) else 0))
+        = (1 / 4) * ∑' j : ℕ, ((13 / 4 : ℝ) * (if 1 ≤ j then ((j - 1 : ℕ) : ℝ) * (3 / 4 : ℝ) ^ ((j - 1) - 1) else 0)
+            + 3 * (if 1 ≤ j then (3 / 4 : ℝ) ^ (j - 1) else 0)) := by
+      rw [← Summable.tsum_mul_left (1 / 4 : ℝ) hsum]
+      apply tsum_congr
+      intro j
+      by_cases hj : 1 ≤ j
+      · rw [ite_eq_left hj, ite_eq_left hj, ite_eq_left hj]
+        ring
+      · rw [ite_eq_right hj, ite_eq_right hj, ite_eq_right hj]
+        simp
+    have step2 : (∑' j : ℕ, ((13 / 4 : ℝ) * (if 1 ≤ j then ((j - 1 : ℕ) : ℝ) * (3 / 4 : ℝ) ^ ((j - 1) - 1) else 0)
+            + 3 * (if 1 ≤ j then (3 / 4 : ℝ) ^ (j - 1) else 0)))
+        = (13 / 4) * ∑' j : ℕ, (if 1 ≤ j then ((j - 1 : ℕ) : ℝ) * (3 / 4 : ℝ) ^ ((j - 1) - 1) else 0)
+          + 3 * ∑' j : ℕ, (if 1 ≤ j then (3 / 4 : ℝ) ^ (j - 1) else 0) := by
+      rw [Summable.tsum_add
+        ((summable_geom_shift_j_sub (3 / 4 : ℝ) (by norm_num) (by norm_num)).mul_left (13 / 4 : ℝ))
+        ((summable_geom_shift (3 / 4 : ℝ) (by norm_num) (by norm_num)).mul_left (3 : ℝ)),
+        Summable.tsum_mul_left (13 / 4 : ℝ) (summable_geom_shift_j_sub (3 / 4 : ℝ) (by norm_num) (by norm_num)),
+        Summable.tsum_mul_left (3 : ℝ) (summable_geom_shift (3 / 4 : ℝ) (by norm_num) (by norm_num))]
+    rw [step1, step2, tsum_geom_shift_j_sub (3 / 4 : ℝ) (by norm_num) (by norm_num),
+      tsum_geom_shift (3 / 4 : ℝ) (by norm_num) (by norm_num)]
+    norm_num
+  rw [hjoint, hval]
+
+/-- Summability of the `g76` MGF (same comparison as inside `tsum_g76_r`). -/
+lemma summable_g76_r (r : ℝ) (hr0 : 0 < r) (hr1 : r < 2) :
+    Summable (fun b : ℕ => g76 b * r ^ b) :=
+  Summable.of_nonneg_of_le
+    (fun b => mul_nonneg (g76_nonneg b) (pow_nonneg hr0.le _))
+    (fun b => mul_le_mul_of_nonneg_right (g76_le b) (pow_nonneg hr0.le _))
+    (summable_pascalProb_r r hr0 hr1)
+
+/-- Product of `g76 b * r^b` over a list factors as product times `r^sum`. -/
+lemma list_prod_mul_rpow (bs : List ℕ) (r : ℝ) :
+    (bs.map (fun b => g76 b * r ^ b)).prod = (bs.map g76).prod * r ^ bs.sum := by
+  induction bs with
+  | nil => simp
+  | cons b bs ih =>
+    simp only [List.map_cons, List.prod_cons, List.sum_cons, ih, pow_add]
+    ring
+
+/-- `r`-weighted fiber equality for `holdProb`. -/
+lemma holdProb_fiber_eq_r (r : ℝ) (j l : ℕ) (hj : 1 ≤ j) :
+    holdProb j l * r ^ (j + l) = ∑' bs : List ℕ,
+      (if bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3 then (bs.map g76).prod * ((1 / 4 : ℝ) * r ^ (j + l)) else 0) := by
+  have h1 : holdProb j l * r ^ (j + l) = ((1 / 4 : ℝ) * r ^ (j + l)) * ∑' bs : List ℕ,
+      (if bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3 then (bs.map g76).prod else 0) := by
+    rw [holdProb_eq_g76 j l hj]
+    ring
+  rw [h1, ← Summable.tsum_mul_left ((1 / 4 : ℝ) * r ^ (j + l)) (summable_g76_list_sum (j - 1) l)]
+  apply tsum_congr
+  intro bs
+  by_cases h : bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3
+  · rw [ite_eq_left h, ite_eq_left h]
+    ring
+  · rw [ite_eq_right h, ite_eq_right h]
+    ring
+
+/-- The `g76` MGF is positive. -/
+lemma g76_r_pos (r : ℝ) (hr0 : 0 < r) (hr2 : r < 2) :
+    0 < ∑' b : ℕ, g76 b * r ^ b := by
+  apply Summable.tsum_pos (summable_g76_r r hr0 hr2)
+    (fun b => mul_nonneg (g76_nonneg b) (pow_nonneg (le_of_lt hr0) b)) 2
+  have hg2 : g76 2 = 1 / 4 := by norm_num [g76, pascalProb]
+  rw [hg2]
+  positivity
+
+/-- Per-`j` `r`-weighted HasSum for `holdProb`. -/
+lemma holdProb_r_hasSum (r : ℝ) (hr0 : 0 < r) (hr2 : r < 2) (j : ℕ) (hj : 1 ≤ j) :
+    HasSum (fun l : ℕ => holdProb j l * r ^ (j + l))
+      ((r ^ (j + 3) / 4) * (∑' b : ℕ, g76 b * r ^ b) ^ (j - 1)) := by
+  have hgr : ∀ b : ℕ, 0 ≤ g76 b * r ^ b := fun b => mul_nonneg (g76_nonneg b) (pow_nonneg (le_of_lt hr0) b)
+  have hgs : Summable (fun b : ℕ => g76 b * r ^ b) := summable_g76_r r hr0 hr2
+  have hlist : Summable (fun bs : List ℕ => if bs.length = j - 1 then (bs.map g76).prod * ((1 / 4 : ℝ) * r ^ (j + (bs.sum + 3))) else 0) := by
+    have hs := (list_tsum_prod (fun b => g76 b * r ^ b) hgr hgs (j - 1)).1
+    have hs2 := hs.mul_left ((1 / 4 : ℝ) * r ^ (j + 3))
+    refine hs2.congr (fun bs => ?_)
+    by_cases hlen : bs.length = j - 1
+    · rw [ite_eq_left hlen, ite_eq_left hlen, list_prod_mul_rpow bs r]
+      have hpow : r ^ (j + (bs.sum + 3)) = r ^ (j + 3) * r ^ bs.sum := by
+        rw [← pow_add]
+        congr 1
+        omega
+      rw [hpow]
+      ring
+    · rw [ite_eq_right hlen, ite_eq_right hlen]
+      simp
+  have hfib := fiber_tsum (j - 1) (fun l => (1 / 4 : ℝ) * r ^ (j + l)) hlist
+  have hlistval : (∑' bs : List ℕ, if bs.length = j - 1 then (bs.map g76).prod * ((1 / 4 : ℝ) * r ^ (j + (bs.sum + 3))) else 0)
+      = (r ^ (j + 3) / 4) * (∑' b : ℕ, g76 b * r ^ b) ^ (j - 1) := by
+    have h2 : (∑' bs : List ℕ, if bs.length = j - 1 then (bs.map g76).prod * ((1 / 4 : ℝ) * r ^ (j + (bs.sum + 3))) else 0)
+        = ((1 / 4 : ℝ) * r ^ (j + 3)) * ∑' bs : List ℕ, if bs.length = j - 1 then (bs.map (fun b => g76 b * r ^ b)).prod else 0 := by
+      rw [← Summable.tsum_mul_left ((1 / 4 : ℝ) * r ^ (j + 3)) (list_tsum_prod (fun b => g76 b * r ^ b) hgr hgs (j - 1)).1]
+      apply tsum_congr
+      intro bs
+      by_cases hlen : bs.length = j - 1
+      · rw [ite_eq_left hlen, ite_eq_left hlen, list_prod_mul_rpow bs r]
+        have hpow : r ^ (j + (bs.sum + 3)) = r ^ (j + 3) * r ^ bs.sum := by
+          rw [← pow_add]
+          congr 1
+          omega
+        rw [hpow]
+        ring
+      · rw [ite_eq_right hlen, ite_eq_right hlen]
+        simp
+    rw [h2, (list_tsum_prod (fun b => g76 b * r ^ b) hgr hgs (j - 1)).2]
+    ring
+  have hHasU : HasSum (fun p : ℕ × List ℕ => if p.2.length = j - 1 ∧ (p.2.sum : ℤ) = (p.1 : ℤ) - 3 then (p.2.map g76).prod * ((1 / 4 : ℝ) * r ^ (j + p.1)) else 0)
+      ((r ^ (j + 3) / 4) * (∑' b : ℕ, g76 b * r ^ b) ^ (j - 1)) := by
+    rw [← hlistval, ← hfib.2]
+    exact hfib.1.hasSum
+  have hfibU : ∀ l : ℕ, HasSum (fun bs : List ℕ => if bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3 then (bs.map g76).prod * ((1 / 4 : ℝ) * r ^ (j + l)) else 0)
+      (holdProb j l * r ^ (j + l)) := by
+    intro l
+    have hs : Summable (fun bs : List ℕ => if bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3 then (bs.map g76).prod * ((1 / 4 : ℝ) * r ^ (j + l)) else 0) := by
+      have h := (summable_g76_list_sum (j - 1) l).mul_right ((1 / 4 : ℝ) * r ^ (j + l))
+      refine h.congr (fun bs => ?_)
+      by_cases hb : bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3
+      · rw [ite_eq_left hb, ite_eq_left hb]
+      · rw [ite_eq_right hb, ite_eq_right hb]
+        simp
+    rw [holdProb_fiber_eq_r r j l hj]
+    exact hs.hasSum
+  exact HasSum.prod_fiberwise hHasU hfibU
+
+/-- Per-`j` `r`-weighted tsum value. -/
+lemma holdProb_r_eq (r : ℝ) (hr0 : 0 < r) (hr2 : r < 2) (j : ℕ) (hj : 1 ≤ j) :
+    (∑' l : ℕ, holdProb j l * r ^ (j + l))
+      = (r ^ (j + 3) / 4) * (∑' b : ℕ, g76 b * r ^ b) ^ (j - 1) :=
+  (holdProb_r_hasSum r hr0 hr2 j hj).tsum_eq
+
+/-- Per-`j` summability of the `r`-weighted `holdProb`. -/
+lemma holdProb_r_per_summable (r : ℝ) (hr0 : 0 < r) (hr2 : r < 2) :
+    ∀ j : ℕ, Summable (fun l : ℕ => holdProb j l * r ^ (j + l)) := by
+  intro j
+  by_cases hj : 1 ≤ j
+  · exact (holdProb_r_hasSum r hr0 hr2 j hj).summable
+  · have hj0 : j = 0 := by omega
+    subst hj0
+    simp only [holdProb_zero, zero_mul]
+    exact summable_zero
+
+/-- `j`-series summability of the `r`-weighted `holdProb`. -/
+lemma holdProb_r_series_summable (r : ℝ) (hr0 : 0 < r) (hr2 : r < 2)
+    (hGr : r * (∑' b : ℕ, g76 b * r ^ b) < 1) :
+    Summable (fun j : ℕ => ∑' l : ℕ, holdProb j l * r ^ (j + l)) := by
+  have heq : (fun j : ℕ => ∑' l : ℕ, holdProb j l * r ^ (j + l))
+      = (fun j : ℕ => if 1 ≤ j then (r ^ (j + 3) / 4) * (∑' b : ℕ, g76 b * r ^ b) ^ (j - 1) else 0) := by
+    funext j
+    by_cases hj : 1 ≤ j
+    · rw [ite_eq_left hj, holdProb_r_eq r hr0 hr2 j hj]
+    · rw [ite_eq_right hj]
+      have hj0 : j = 0 := by omega
+      subst hj0
+      simp [holdProb_zero]
+  rw [heq]
+  have hgeo := summable_geom_shift (r * (∑' b : ℕ, g76 b * r ^ b))
+    (mul_pos hr0 (g76_r_pos r hr0 hr2)) hGr
+  have h2 := hgeo.mul_left (r ^ 4 / 4)
+  refine h2.congr (fun j => ?_)
+  by_cases hj : 1 ≤ j
+  · rw [ite_eq_left hj, ite_eq_left hj, mul_pow]
+    have hpow : r ^ (j + 3) = r ^ 4 * r ^ (j - 1) := by
+      rw [← pow_add]
+      congr 1
+      omega
+    rw [hpow]
+    ring
+  · rw [ite_eq_right hj, ite_eq_right hj]
+    simp
+
+/-- Joint MGF of Hold. -/
+lemma holdProb_mgf (r : ℝ) (hr0 : 0 < r) (hr2 : r < 2)
+    (hGr : r * (∑' b : ℕ, g76 b * r ^ b) < 1) :
+    (∑' v : ℕ × ℕ, holdProb v.1 v.2 * r ^ (v.1 + v.2))
+      = (r ^ 4 / 4) / (1 - r * (∑' b : ℕ, g76 b * r ^ b)) := by
+  have hjoint : (∑' v : ℕ × ℕ, holdProb v.1 v.2 * r ^ (v.1 + v.2))
+      = ∑' j : ℕ, ∑' l : ℕ, holdProb j l * r ^ (j + l) :=
+    holdProb_joint (fun v => r ^ (v.1 + v.2)) (fun _ => pow_nonneg (le_of_lt hr0) _)
+      (holdProb_r_per_summable r hr0 hr2) (holdProb_r_series_summable r hr0 hr2 hGr)
+  have hval : (∑' j : ℕ, ∑' l : ℕ, holdProb j l * r ^ (j + l))
+      = (r ^ 4 / 4) / (1 - r * (∑' b : ℕ, g76 b * r ^ b)) := by
+    have h1 : (∑' j : ℕ, ∑' l : ℕ, holdProb j l * r ^ (j + l))
+        = ∑' j : ℕ, (if 1 ≤ j then (r ^ (j + 3) / 4) * (∑' b : ℕ, g76 b * r ^ b) ^ (j - 1) else 0) := by
+      apply tsum_congr
+      intro j
+      by_cases hj : 1 ≤ j
+      · rw [ite_eq_left hj, holdProb_r_eq r hr0 hr2 j hj]
+      · rw [ite_eq_right hj]
+        have hj0 : j = 0 := by omega
+        subst hj0
+        simp [holdProb_zero]
+    rw [h1]
+    have h2 : (∑' j : ℕ, (if 1 ≤ j then (r ^ (j + 3) / 4) * (∑' b : ℕ, g76 b * r ^ b) ^ (j - 1) else 0))
+        = (r ^ 4 / 4) * ∑' j : ℕ, (if 1 ≤ j then (r * (∑' b : ℕ, g76 b * r ^ b)) ^ (j - 1) else 0) := by
+      rw [← Summable.tsum_mul_left (r ^ 4 / 4) (summable_geom_shift (r * (∑' b : ℕ, g76 b * r ^ b)) (mul_pos hr0 (g76_r_pos r hr0 hr2)) hGr)]
+      apply tsum_congr
+      intro j
+      by_cases hj : 1 ≤ j
+      · rw [ite_eq_left hj, ite_eq_left hj, mul_pow]
+        have hpow : r ^ (j + 3) = r ^ 4 * r ^ (j - 1) := by
+          rw [← pow_add]
+          congr 1
+          omega
+        rw [hpow]
+        ring
+      · rw [ite_eq_right hj, ite_eq_right hj]
+        simp
+    rw [h2, tsum_geom_shift (r * (∑' b : ℕ, g76 b * r ^ b)) (mul_pos hr0 (g76_r_pos r hr0 hr2)) hGr]
+    rw [div_eq_mul_inv]
+    ring
+  rw [hjoint, hval]
+
+/-- Summability of the joint MGF (its closed form is nonzero). -/
+lemma holdProb_mgf_summable (r : ℝ) (hr0 : 0 < r) (hr2 : r < 2)
+    (hGr : r * (∑' b : ℕ, g76 b * r ^ b) < 1) :
+    Summable (fun v : ℕ × ℕ => holdProb v.1 v.2 * r ^ (v.1 + v.2)) := by
+  by_contra hns
+  have h0 := tsum_eq_zero_of_not_summable hns
+  rw [holdProb_mgf r hr0 hr2 hGr] at h0
+  have hpos : (0 : ℝ) < (r ^ 4 / 4) / (1 - r * (∑' b : ℕ, g76 b * r ^ b)) := by
+    apply div_pos
+    · positivity
+    · linarith [hGr]
+  exact (ne_of_gt hpos) h0
+
+/-- `holdProb` is summable (its total mass is `1`). -/
+lemma holdProb_summable : Summable (fun v : ℕ × ℕ => holdProb v.1 v.2) := by
+  by_contra hns
+  have h0 := tsum_eq_zero_of_not_summable hns
+  rw [holdProb_total_mass] at h0
+  exact one_ne_zero h0
+
+
+/-- Corrected tail: exponential tail WITH a leading constant (the as-stated form is false). -/
+lemma holdProb_tail_corrected :
+    ∃ C c₀ : ℝ, 0 < C ∧ 0 < c₀ ∧ ∀ lam : ℝ, 0 ≤ lam →
+      (∑' v : ℕ × ℕ, if (v.1 : ℝ) + (v.2 : ℝ) ≥ lam then holdProb v.1 v.2 else 0)
+        ≤ C * Real.exp (-c₀ * lam) := by
+  set r : ℝ := 65 / 64 with hr
+  have hr0 : 0 < r := by norm_num [hr]
+  have hr1 : (1 : ℝ) < r := by norm_num [hr]
+  have hr2 : r < 2 := by norm_num [hr]
+  have hG : (∑' b : ℕ, g76 b * r ^ b) = (r / 2) ^ 2 / (1 - r / 2) ^ 2 - r ^ 3 / 4 :=
+    tsum_g76_r r hr0 hr2
+  have hGr : r * (∑' b : ℕ, g76 b * r ^ b) < 1 := by
+    rw [hG]
+    norm_num [hr]
+  have hC0 : (0 : ℝ) < (r ^ 4 / 4) / (1 - r * (∑' b : ℕ, g76 b * r ^ b)) := by
+    apply div_pos
+    · positivity
+    · linarith [hGr]
+  refine ⟨(r ^ 4 / 4) / (1 - r * (∑' b : ℕ, g76 b * r ^ b)), Real.log r, hC0, Real.log_pos hr1, fun lam hlam => ?_⟩
+  have hsumMGF := holdProb_mgf_summable r hr0 hr2 hGr
+  have htailS : Summable (fun v : ℕ × ℕ => if (v.1 : ℝ) + (v.2 : ℝ) ≥ lam then holdProb v.1 v.2 else 0) := by
+    apply Summable.of_nonneg_of_le
+      (fun v => by
+        by_cases h : (v.1 : ℝ) + (v.2 : ℝ) ≥ lam
+        · rw [ite_eq_left h]
+          exact holdProb_nonneg _ _
+        · rw [ite_eq_right h])
+      (fun v => by
+        by_cases h : (v.1 : ℝ) + (v.2 : ℝ) ≥ lam
+        · rw [ite_eq_left h]
+        · rw [ite_eq_right h]
+          exact holdProb_nonneg _ _)
+      holdProb_summable
+  have hfactor : ∀ v : ℕ × ℕ, (v.1 : ℝ) + (v.2 : ℝ) ≥ lam →
+      (1 : ℝ) ≤ r ^ (v.1 + v.2) * r ^ (-lam) := by
+    intro v hv
+    have h1 : r ^ (v.1 + v.2) = r ^ (((v.1 + v.2 : ℕ) : ℝ)) :=
+      (Real.rpow_natCast r (v.1 + v.2)).symm
+    rw [h1, ← Real.rpow_add hr0]
+    apply Real.one_le_rpow hr1.le
+    have hcast : ((v.1 + v.2 : ℕ) : ℝ) = (v.1 : ℝ) + (v.2 : ℝ) := by push_cast; ring
+    rw [hcast]
+    linarith [hv]
+  have hle : (∑' v : ℕ × ℕ, if (v.1 : ℝ) + (v.2 : ℝ) ≥ lam then holdProb v.1 v.2 else 0)
+      ≤ ∑' v : ℕ × ℕ, holdProb v.1 v.2 * r ^ (v.1 + v.2) * r ^ (-lam) := by
+    apply Summable.tsum_le_tsum
+    · intro v
+      by_cases hv : (v.1 : ℝ) + (v.2 : ℝ) ≥ lam
+      · rw [ite_eq_left hv]
+        have hf := hfactor v hv
+        calc holdProb v.1 v.2 = holdProb v.1 v.2 * 1 := (mul_one _).symm
+          _ ≤ holdProb v.1 v.2 * (r ^ (v.1 + v.2) * r ^ (-lam)) :=
+            mul_le_mul_of_nonneg_left hf (holdProb_nonneg _ _)
+          _ = holdProb v.1 v.2 * r ^ (v.1 + v.2) * r ^ (-lam) := by ring
+      · rw [ite_eq_right hv]
+        exact mul_nonneg (mul_nonneg (holdProb_nonneg _ _) (pow_nonneg (le_of_lt hr0) _))
+          (Real.rpow_nonneg (le_of_lt hr0) _)
+    · exact htailS
+    · exact hsumMGF.mul_right _
+  have hRHS : (∑' v : ℕ × ℕ, holdProb v.1 v.2 * r ^ (v.1 + v.2) * r ^ (-lam))
+      = (∑' v : ℕ × ℕ, holdProb v.1 v.2 * r ^ (v.1 + v.2)) * r ^ (-lam) :=
+    Summable.tsum_mul_right _ hsumMGF
+  rw [hRHS, holdProb_mgf r hr0 hr2 hGr] at hle
+  have hexp : r ^ (-lam) = Real.exp (-Real.log r * lam) := by
+    rw [Real.rpow_def_of_pos hr0]
+    congr 1
+    ring
+  rw [hexp] at hle
+  exact hle
+
 /-- Lemma 7.6 (basic properties of the holding time): total mass 1, mean
 `(4, 16)`, and an exponential tail. (The non-degeneracy — not supported in
 any coset of a proper subgroup of `ℤ²` — is the remaining hypothesis of
@@ -354,11 +2104,14 @@ theorem lemma_7_6 :
     (∑' v : ℕ × ℕ, holdProb v.1 v.2) = 1 ∧
     (∑' v : ℕ × ℕ, holdProb v.1 v.2 * v.1) = 4 ∧
     (∑' v : ℕ × ℕ, holdProb v.1 v.2 * v.2) = 16 ∧
-    ∃ c₀ : ℝ, 0 < c₀ ∧ ∀ lam : ℝ, 0 ≤ lam →
+    -- The leading constant `C` is needed: `Hold` always has `J + L ≥ 4`
+    -- (first component `≥ 1`, second `≥ 3`), so the tail is `1` for `λ ≤ 4`
+    -- while `Real.exp (-c₀ * lam) < 1`; the unadorned form is false (at `lam = 1`).
+    ∃ C c₀ : ℝ, 0 < C ∧ 0 < c₀ ∧ ∀ lam : ℝ, 0 ≤ lam →
       (∑' v : ℕ × ℕ,
         if (v.1 : ℝ) + (v.2 : ℝ) ≥ lam then holdProb v.1 v.2 else 0)
-        ≤ Real.exp (-c₀ * lam) := by
-  sorry
+        ≤ C * Real.exp (-c₀ * lam) := by
+  exact ⟨holdProb_total_mass, holdProb_mean_j, holdProb_mean_l, holdProb_tail_corrected⟩
 
 /-- Lemma 7.2 (cancellation for white points): at a white point, the
 conditional expectation `f(x, 3)` has norm `|cos πθ| ≤ exp(-ε²)`. Here it
