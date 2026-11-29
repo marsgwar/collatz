@@ -178,16 +178,91 @@ theorem chiVal_eq_exp_theta (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) :
   ring
 
 /-- (7.13): stepping `j` multiplies the angle by 9 (mod `ℤ`), hence the
-character value is raised to the 9th power. -/
-theorem chiVal_step_j (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) :
+character value is raised to the 9th power. The `1 ≤ j` hypothesis is the
+paper's range and is load-bearing: at `j = 0` the truncated subtraction
+`2 * j - 2` is `0` on both sides, so the stated identity is false
+(`n = 1, ξ = 1, l = 1` gives both angles `1 / 3`). -/
+theorem chiVal_step_j (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) (hj : 1 ≤ j) :
     chiVal n ξ (j + 1) l = (chiVal n ξ j l) ^ 9 := by
-  sorry
+  set v : ZMod (3 ^ n) :=
+    ξ * ((3 : ZMod (3 ^ n)) ^ (2 * j - 2) * twoZPow n (-(l - 1))) with hvdef
+  have h9 : (3 : ZMod (3 ^ n)) ^ (2 * (j + 1) - 2)
+      = 9 * (3 : ZMod (3 ^ n)) ^ (2 * j - 2) := by
+    have he : 2 * (j + 1) - 2 = (2 * j - 2) + 2 := by omega
+    rw [he, pow_add, show (3 : ZMod (3 ^ n)) ^ 2 = 9 by norm_num]
+    ring
+  have hv : ξ * ((3 : ZMod (3 ^ n)) ^ (2 * (j + 1) - 2) * twoZPow n (-(l - 1)))
+      = 9 * v := by
+    rw [h9, hvdef]
+    ring
+  have hneg : -(9 * v) = 9 • (-v) := by
+    rw [nsmul_eq_mul]
+    push_cast
+    ring
+  unfold chiVal
+  rw [hv, hneg, AddChar.map_nsmul_eq_pow, hvdef]
 
 /-- (7.14): stepping `l` down multiplies the angle by 2 (mod `ℤ`), hence the
 character value is squared. -/
 theorem chiVal_step_l (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) :
     chiVal n ξ j (l - 1) = (chiVal n ξ j l) ^ 2 := by
-  sorry
+  -- `twoZPow` steps up by one factor of 2 (2 is a unit mod `3 ^ n`).
+  have hsucc : ∀ k : ℤ, twoZPow n (k + 1) = 2 * twoZPow n k := by
+    intro k
+    have h2unit : IsUnit (2 : ZMod (3 ^ n)) := by
+      rw [show (2 : ZMod (3 ^ n)) = ((2 : ℕ) : ZMod (3 ^ n)) by norm_cast]
+      rw [ZMod.isUnit_iff_coprime]
+      exact (Nat.coprime_two_right.mpr (Odd.pow (by decide : Odd 3))).symm
+    have h2inv : (2 : ZMod (3 ^ n)) * (2 : ZMod (3 ^ n))⁻¹ = 1 :=
+      ZMod.mul_inv_of_unit _ h2unit
+    by_cases hk : 0 ≤ k
+    · obtain ⟨m, rfl⟩ : ∃ m : ℕ, k = (m : ℤ) := ⟨k.toNat, by omega⟩
+      have h1 : ((m : ℤ) + 1) = ((m + 1 : ℕ) : ℤ) := by push_cast; ring
+      rw [h1]
+      unfold twoZPow
+      rw [ite_eq_left (by exact_mod_cast Nat.zero_le (m + 1)),
+        ite_eq_left (by exact_mod_cast Nat.zero_le m),
+        Int.natAbs_natCast, Int.natAbs_natCast, pow_succ]
+      ring
+    · by_cases hk1 : k = -1
+      · subst hk1
+        have e0 : twoZPow n ((-1 : ℤ) + 1) = 1 := by
+          have h01 : (-1 : ℤ) + 1 = 0 := by norm_num
+          rw [h01]
+          unfold twoZPow
+          rw [ite_eq_left (le_refl (0 : ℤ))]
+          simp
+        have e1 : twoZPow n (-1 : ℤ) = (2 : ZMod (3 ^ n))⁻¹ := by
+          unfold twoZPow
+          rw [ite_eq_right (by norm_num : ¬ (0 : ℤ) ≤ -1)]
+          simp
+        rw [e0, e1]
+        exact h2inv.symm
+      · obtain ⟨m, rfl, hm2⟩ : ∃ m : ℕ, k = -((m : ℤ)) ∧ 2 ≤ m := by
+          refine ⟨(-k).toNat, by omega, by omega⟩
+        have h1 : (-((m : ℤ)) + 1) = -(((m - 1 : ℕ) : ℤ)) := by
+          omega
+        rw [h1]
+        unfold twoZPow
+        rw [ite_eq_right (by omega : ¬ (0 : ℤ) ≤ -(((m - 1 : ℕ) : ℤ))),
+          ite_eq_right (by omega : ¬ (0 : ℤ) ≤ -((m : ℤ)))]
+        rw [Int.natAbs_neg, Int.natAbs_natCast, Int.natAbs_neg, Int.natAbs_natCast]
+        have hpow : (2 : ZMod (3 ^ n))⁻¹ ^ m
+            = (2 : ZMod (3 ^ n))⁻¹ ^ (m - 1) * (2 : ZMod (3 ^ n))⁻¹ := by
+          conv_lhs => rw [show m = (m - 1) + 1 by omega, pow_succ]
+        rw [hpow, show (2 : ZMod (3 ^ n)) * ((2 : ZMod (3 ^ n))⁻¹ ^ (m - 1) * (2 : ZMod (3 ^ n))⁻¹)
+            = (2 : ZMod (3 ^ n))⁻¹ ^ (m - 1) * ((2 : ZMod (3 ^ n)) * (2 : ZMod (3 ^ n))⁻¹) by ring,
+          h2inv, mul_one]
+  set v : ZMod (3 ^ n) :=
+    ξ * ((3 : ZMod (3 ^ n)) ^ (2 * j - 2) * twoZPow n (-(l - 1))) with hvdef
+  have hv : ξ * ((3 : ZMod (3 ^ n)) ^ (2 * j - 2) * twoZPow n (-((l - 1) - 1)))
+      = 2 * v := by
+    have h1 : (-((l - 1) - 1) : ℤ) = -(l - 1) + 1 := by ring
+    rw [h1, hsucc, hvdef]
+    ring
+  have hneg : -(2 * v) = (-v) + (-v) := by ring
+  unfold chiVal
+  rw [hv, hneg, AddChar.map_add_eq_mul, hvdef, pow_two]
 
 /-- (7.9): a point is black if `|θ(j, l)| ≤ ε`. -/
 def isBlack (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) : Prop :=
