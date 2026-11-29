@@ -34,6 +34,7 @@ beyond. -/
 noncomputable def chernoffEnv (n : ℝ) (y : ℝ) : ℝ :=
   Real.exp (-min (y ^ 2 / n) |y|)
 
+set_option maxHeartbeats 400000 in
 /-- Lemma 2.2(i), specialised to `Geom(2)`: the local limit bound for the sum
 of `m` iid `Geom(2)` variables. The sum `a.sum` of a positive length-`m`
 tuple has mean `2m`; the probability it equals `L` is at most a constant
@@ -45,7 +46,1220 @@ theorem geomChernoffLocal :
         then (1 / 2 : ℝ) ^ a.sum
         else 0)
         ≤ C * chernoffEnv m (c * ((L : ℝ) - 2 * m)) / Real.sqrt m := by
-  sorry
+  -- Hockey-stick identity.
+  have loc_hockey (n k : ℕ) :
+      ∑ i ∈ Finset.range (n + 1), Nat.choose (i + k) k = Nat.choose (n + k + 1) (k + 1) := by
+    induction n with
+    | zero => simp
+    | succ n ih =>
+      rw [Finset.sum_range_succ, ih, show n + 1 + k = n + k + 1 by omega, Nat.choose_succ_succ]
+      exact add_comm _ _
+
+
+  -- A positive list's sum is at least its length.
+  have loc_sum_ge_len (a : List ℕ) (ha : ∀ x ∈ a, 1 ≤ x) : a.length ≤ a.sum := by
+    induction a with
+    | nil => simp
+    | cons x a ih =>
+      have hx : 1 ≤ x := ha x (by simp)
+      have ha' : ∀ y ∈ a, 1 ≤ y := fun y hy => ha y (by simp [hy])
+      simp only [List.length_cons, List.sum_cons]
+      have := ih ha'
+      omega
+
+
+  -- Log lower bound: `log(1+x) ≥ x/(1+x)` for `x ≥ 0`.
+  have loc_log_one_add_ge {x : ℝ} (hx : 0 ≤ x) : x / (1 + x) ≤ Real.log (1 + x) := by
+    have h1 : (0:ℝ) < 1 + x := by linarith
+    have hy : x / (1 + x) < 1 := by
+      rw [div_lt_one h1]
+      linarith
+    have h2 : (1:ℝ) - x / (1 + x) = 1 / (1 + x) := by
+      field_simp
+      ring
+    have h3 : Real.log (1 - x / (1 + x)) ≤ (1 - x / (1 + x)) - 1 :=
+      Real.log_le_sub_one_of_pos (by
+        rw [h2]
+        positivity)
+    rw [h2, Real.log_div (by norm_num) (ne_of_gt h1), Real.log_one] at h3
+    linarith
+
+
+  -- Central binomial bound by induction.
+  have loc_central (m : ℕ) :
+      (Nat.choose (2 * m) m : ℝ) ≤ 4 ^ m / Real.sqrt (3 * m + 1) := by
+    induction m with
+    | zero => simp
+    | succ m ih =>
+      have hpos1 : (0:ℝ) < Real.sqrt (3 * (m:ℝ) + 1) := Real.sqrt_pos.mpr (by positivity)
+      have hpos2 : (0:ℝ) < Real.sqrt (3 * ((m:ℝ) + 1) + 1) := Real.sqrt_pos.mpr (by positivity)
+      have hstep : (Nat.choose (2 * (m + 1)) (m + 1) : ℝ)
+          = (Nat.choose (2 * m) m : ℝ) * (2 * (2 * (m:ℝ) + 1) / ((m:ℝ) + 1)) := by
+        have e1 : (Nat.choose (2 * m + 1) (m + 1) : ℝ) = Nat.choose (2 * m + 1) m := by
+          have h := Nat.choose_symm (show m + 1 ≤ 2 * m + 1 by omega : m + 1 ≤ 2 * m + 1)
+          rw [show (2 * m + 1) - (m + 1) = m by omega] at h
+          exact_mod_cast h.symm
+        have e2 : (Nat.choose (2 * m) m : ℝ) * (2 * (m:ℝ) + 1)
+            = Nat.choose (2 * m + 1) m * ((m:ℝ) + 1) := by
+          have h := Nat.choose_mul_succ_eq (2 * m) m
+          have h2 : (2 * m + 1 : ℕ) - m = m + 1 := by omega
+          rw [h2] at h
+          exact_mod_cast h
+        have e3 : (Nat.choose (2 * m + 1) (m + 1) : ℝ) * (2 * (m:ℝ) + 2)
+            = Nat.choose (2 * (m + 1)) (m + 1) * ((m:ℝ) + 1) := by
+          have h := Nat.choose_mul_succ_eq (2 * m + 1) (m + 1)
+          have h2 : (2 * m + 1 + 1 : ℕ) - (m + 1) = m + 1 := by omega
+          have h3 : (2 * m + 1 + 1 : ℕ) = 2 * (m + 1) := by omega
+          rw [h2, h3] at h
+          exact_mod_cast h
+        have hne : ((m:ℝ) + 1) ≠ 0 := by positivity
+        field_simp
+        have hA : (Nat.choose (2 * (m + 1)) (m + 1) : ℝ) * ((m:ℝ) + 1) * ((m:ℝ) + 1)
+            = (Nat.choose (2 * m) m : ℝ) * (2 * (m:ℝ) + 1) * (2 * (m:ℝ) + 2) := by
+          have e3' := e3
+          rw [e1] at e3'
+          calc (Nat.choose (2 * (m + 1)) (m + 1) : ℝ) * ((m:ℝ) + 1) * ((m:ℝ) + 1)
+              = (Nat.choose (2 * m + 1) m : ℝ) * (2 * (m:ℝ) + 2) * ((m:ℝ) + 1) := by
+                rw [e3']
+            _ = (Nat.choose (2 * m + 1) m : ℝ) * ((m:ℝ) + 1) * (2 * (m:ℝ) + 2) := by ring
+            _ = (Nat.choose (2 * m) m : ℝ) * (2 * (m:ℝ) + 1) * (2 * (m:ℝ) + 2) := by
+                rw [e2]
+        have hA2 : (Nat.choose (2 * (m + 1)) (m + 1) : ℝ) * ((m:ℝ) + 1) * ((m:ℝ) + 1)
+            = (Nat.choose (2 * m) m : ℝ) * 2 * (2 * (m:ℝ) + 1) * ((m:ℝ) + 1) := by
+          rw [hA]; ring
+        exact mul_right_cancel₀ hne hA2
+      rw [hstep]
+      push_cast
+      have hsq : ((2 * (m:ℝ) + 1) * Real.sqrt (3 * ((m:ℝ) + 1) + 1)) ^ 2
+          ≤ (2 * ((m:ℝ) + 1) * Real.sqrt (3 * (m:ℝ) + 1)) ^ 2 := by
+        rw [mul_pow, mul_pow, Real.sq_sqrt (by positivity), Real.sq_sqrt (by positivity)]
+        have hpoly : (2 * (m:ℝ) + 1) ^ 2 * (3 * ((m:ℝ) + 1) + 1)
+            = (2 * ((m:ℝ) + 1)) ^ 2 * (3 * (m:ℝ) + 1) - (m:ℝ) := by ring
+        rw [hpoly]
+        have h0 : (0:ℝ) ≤ (m:ℝ) := by positivity
+        linarith
+      have hle := (sq_le_sq₀ (by positivity : (0:ℝ) ≤ (2 * (m:ℝ) + 1) * Real.sqrt (3 * ((m:ℝ) + 1) + 1))
+        (by positivity : (0:ℝ) ≤ 2 * ((m:ℝ) + 1) * Real.sqrt (3 * (m:ℝ) + 1))).mp hsq
+      have hkey : (2 * (2 * (m:ℝ) + 1) / ((m:ℝ) + 1)) * (4 ^ m / Real.sqrt (3 * (m:ℝ) + 1))
+          ≤ 4 ^ (m + 1) / Real.sqrt (3 * ((m:ℝ) + 1) + 1) := by
+        have h4 : (4:ℝ) ^ (m + 1) = 4 * 4 ^ m := by rw [pow_succ]; ring
+        rw [h4, le_div_iff₀ hpos2, div_mul_div_comm, div_mul_eq_mul_div,
+          div_le_iff₀ (by positivity : (0:ℝ) < ((m:ℝ) + 1) * Real.sqrt (3 * (m:ℝ) + 1))]
+        have hle2 : (2 * (2 * (m:ℝ) + 1)) * Real.sqrt (3 * ((m:ℝ) + 1) + 1)
+            ≤ 4 * ((m:ℝ) + 1) * Real.sqrt (3 * (m:ℝ) + 1) := by linarith [hle]
+        calc (2 * (2 * (m:ℝ) + 1) * 4 ^ m) * Real.sqrt (3 * ((m:ℝ) + 1) + 1)
+            = 4 ^ m * ((2 * (2 * (m:ℝ) + 1)) * Real.sqrt (3 * ((m:ℝ) + 1) + 1)) := by ring
+          _ ≤ 4 ^ m * (4 * ((m:ℝ) + 1) * Real.sqrt (3 * (m:ℝ) + 1)) :=
+              mul_le_mul_of_nonneg_left hle2 (by positivity)
+          _ = (4 * 4 ^ m) * (((m:ℝ) + 1) * Real.sqrt (3 * (m:ℝ) + 1)) := by ring
+      calc (Nat.choose (2 * m) m : ℝ) * (2 * (2 * (m:ℝ) + 1) / ((m:ℝ) + 1))
+          ≤ (4 ^ m / Real.sqrt (3 * (m:ℝ) + 1)) * (2 * (2 * (m:ℝ) + 1) / ((m:ℝ) + 1)) :=
+            mul_le_mul_of_nonneg_right ih (by positivity)
+        _ = (2 * (2 * (m:ℝ) + 1) / ((m:ℝ) + 1)) * (4 ^ m / Real.sqrt (3 * (m:ℝ) + 1)) := by ring
+        _ ≤ 4 ^ (m + 1) / Real.sqrt (3 * ((m:ℝ) + 1) + 1) := hkey
+
+
+
+  -- Closed form for the point mass: the `∑'` over positive length-`m` tuples
+  -- with sum `m + j` of `(1/2)^sum` is `C(m+j-1, m-1) * (1/2)^(m+j)`.
+  -- Shift an `Icc 1 (j+1)` sum to a `range (j+1)` sum.
+  have loc_sum_Icc_shift (f : ℕ → ℝ) : ∀ j : ℕ,
+      ∑ x ∈ Finset.Icc 1 (j + 1), f x = ∑ y ∈ Finset.range (j + 1), f (y + 1) := by
+    intro j
+    induction j with
+    | zero => simp
+    | succ j ih =>
+      rw [Finset.sum_Icc_succ_top (by omega : 1 ≤ j + 1 + 1), ih, Finset.sum_range_succ,
+        Finset.sum_range_succ, Finset.sum_range_succ]
+
+  -- Summability of the length-`m` geometric weight (the summability half of
+  -- `list_tsum_pow` at `r = 1/2`, proved here since `list_tsum_pow` is
+  -- defined later in this file).
+  have loc_summable : ∀ m : ℕ,
+      Summable (fun b : List ℕ => if b.length = m then (1/2:ℝ)^b.sum else 0) := by
+    intro m
+    induction m with
+    | zero =>
+      apply summable_of_ne_finset_zero (s := {[]})
+      intro b hb
+      simp only [Finset.mem_singleton] at hb
+      by_cases hbl : b.length = 0
+      · exact absurd (List.length_eq_zero_iff.mp hbl) hb
+      · simp [hbl]
+    | succ k ih =>
+      have hsumG : Summable (fun p : ℕ × List ℕ => (1/2:ℝ) ^ p.1 *
+          (if p.2.length = k then (1/2:ℝ) ^ p.2.sum else 0)) := by
+        apply summable_mul_of_summable_norm
+          (f := fun x : ℕ => (1/2:ℝ) ^ x)
+          (g := fun b : List ℕ => if b.length = k then (1/2:ℝ) ^ b.sum else 0)
+        · have heq : (fun x : ℕ => ‖(1/2:ℝ) ^ x‖) = (fun x : ℕ => (1/2:ℝ) ^ x) := by
+            funext x
+            rw [Real.norm_eq_abs, abs_of_nonneg (pow_nonneg (by norm_num) _)]
+          rw [heq]
+          exact summable_geometric_of_lt_one (by norm_num) (by norm_num)
+        · have heq : (fun b : List ℕ => ‖if b.length = k then (1/2:ℝ) ^ b.sum else 0‖)
+              = (fun b : List ℕ => if b.length = k then (1/2:ℝ) ^ b.sum else 0) := by
+            funext b
+            by_cases hb : b.length = k
+            · rw [ite_eq_left hb, Real.norm_eq_abs, abs_of_nonneg (pow_nonneg (by norm_num) _)]
+            · rw [ite_eq_right hb, norm_zero]
+          rw [heq]
+          exact ih
+      have hi : Function.Injective
+          (fun p : Function.support (fun p : ℕ × List ℕ => (1/2:ℝ) ^ p.1 *
+            (if p.2.length = k then (1/2:ℝ) ^ p.2.sum else 0)) => p.1.1 :: p.1.2) := by
+        intro ⟨p, hp⟩ ⟨q, hq⟩ h
+        dsimp only at h
+        injection h with h1 h2
+        exact Subtype.ext (Prod.ext h1 h2)
+      have hf : Function.support (fun a : List ℕ => if a.length = k + 1 then (1/2:ℝ) ^ a.sum else 0) ⊆
+          Set.range (fun p : Function.support (fun p : ℕ × List ℕ => (1/2:ℝ) ^ p.1 *
+            (if p.2.length = k then (1/2:ℝ) ^ p.2.sum else 0)) => p.1.1 :: p.1.2) := by
+        intro a ha
+        have hne : (if a.length = k + 1 then (1/2:ℝ) ^ a.sum else 0) ≠ 0 := ha
+        by_cases hlen : a.length = k + 1
+        · obtain ⟨x, b, rfl⟩ : ∃ x b, a = x :: b := by
+            cases a with
+            | nil => simp at hlen
+            | cons x b => exact ⟨x, b, rfl⟩
+          have hb : b.length = k := by
+            have h2 : (x :: b).length = k + 1 := hlen
+            simpa using h2
+          have hGne : (1/2:ℝ) ^ x *
+              (if b.length = k then (1/2:ℝ) ^ b.sum else 0) ≠ 0 := by
+            rw [ite_eq_left hb]
+            exact mul_ne_zero (pow_ne_zero _ (by norm_num)) (pow_ne_zero _ (by norm_num))
+          exact ⟨⟨(x, b), hGne⟩, rfl⟩
+        · exact absurd (ite_eq_right hlen) hne
+      have hfg : ∀ x : Function.support (fun p : ℕ × List ℕ => (1/2:ℝ) ^ p.1 *
+            (if p.2.length = k then (1/2:ℝ) ^ p.2.sum else 0)),
+          (if ((fun p : Function.support (fun p : ℕ × List ℕ => (1/2:ℝ) ^ p.1 *
+            (if p.2.length = k then (1/2:ℝ) ^ p.2.sum else 0)) => p.1.1 :: p.1.2) x).length = k + 1
+            then (1/2:ℝ) ^ ((fun p : Function.support (fun p : ℕ × List ℕ => (1/2:ℝ) ^ p.1 *
+            (if p.2.length = k then (1/2:ℝ) ^ p.2.sum else 0)) => p.1.1 :: p.1.2) x).sum else 0)
+          = (1/2:ℝ) ^ x.1.1 *
+            (if x.1.2.length = k then (1/2:ℝ) ^ x.1.2.sum else 0) := by
+        intro ⟨p, hp⟩
+        have hpne : (1/2:ℝ) ^ p.1 *
+            (if p.2.length = k then (1/2:ℝ) ^ p.2.sum else 0) ≠ 0 := hp
+        have hplen : p.2.length = k := by
+          by_contra hcon
+          apply hpne
+          rw [ite_eq_right hcon, mul_zero]
+        show (if (p.1 :: p.2).length = k + 1 then (1/2:ℝ) ^ (p.1 :: p.2).sum else 0) =
+          (1/2:ℝ) ^ p.1 * (if p.2.length = k then (1/2:ℝ) ^ p.2.sum else 0)
+        rw [ite_eq_left (by simp [hplen]), ite_eq_left hplen, List.sum_cons, pow_add]
+      obtain ⟨s, hs⟩ := hsumG
+      exact ⟨s, (hasSum_iff_hasSum_of_ne_zero_bij
+        (fun p : Function.support (fun p : ℕ × List ℕ => (1/2:ℝ) ^ p.1 *
+          (if p.2.length = k then (1/2:ℝ) ^ p.2.sum else 0)) => p.1.1 :: p.1.2) hi hf hfg).mpr hs⟩
+
+  have loc_closed : ∀ m : ℕ, 1 ≤ m → ∀ j : ℕ,
+      (∑' a : List ℕ, if a.length = m ∧ (∀ x ∈ a, 1 ≤ x) ∧ a.sum = m + j
+        then (1/2:ℝ)^a.sum else 0)
+        = (Nat.choose (m + j - 1) (m - 1) : ℝ) * (1/2:ℝ)^(m + j) := by
+    intro m hm
+    induction m, hm using Nat.le_induction with
+    | base =>
+      intro j
+      rw [tsum_eq_single [1 + j]]
+      · simp
+      · intro b hb
+        by_cases hc : b.length = 1 ∧ (∀ x ∈ b, 1 ≤ x) ∧ b.sum = 1 + j
+        · obtain ⟨x, rfl⟩ : ∃ x, b = [x] := by
+            cases b with
+            | nil => simp at hc
+            | cons x b' =>
+              cases b' with
+              | nil => exact ⟨x, rfl⟩
+              | cons y b'' => simp at hc
+          have hx : x = 1 + j := by simpa using hc.2.2
+          exact absurd (by rw [hx] : [x] = [1 + j]) hb
+        · rw [ite_eq_right hc]
+    | succ m hm ih =>
+      intro j
+      -- Step 1: cons decomposition.
+      have hGne : ∀ p : ℕ × List ℕ, (if 1 ≤ p.1 ∧ p.2.length = m ∧ (∀ x ∈ p.2, 1 ≤ x)
+            ∧ p.1 + p.2.sum = m + 1 + j then (1/2:ℝ)^(p.1 + p.2.sum) else 0) ≠ 0 →
+          1 ≤ p.1 ∧ p.2.length = m ∧ (∀ x ∈ p.2, 1 ≤ x) ∧ p.1 + p.2.sum = m + 1 + j := by
+        intro p hp
+        by_contra hcon
+        exact hp (ite_eq_right hcon)
+      have hi : Function.Injective (fun p : Function.support (fun p : ℕ × List ℕ =>
+          if 1 ≤ p.1 ∧ p.2.length = m ∧ (∀ x ∈ p.2, 1 ≤ x) ∧ p.1 + p.2.sum = m + 1 + j
+            then (1/2:ℝ)^(p.1 + p.2.sum) else 0) => p.1.1 :: p.1.2) := by
+        intro ⟨p, hp⟩ ⟨q, hq⟩ h
+        dsimp only at h
+        injection h with h1 h2
+        exact Subtype.ext (Prod.ext h1 h2)
+      have hf : Function.support (fun a : List ℕ => if a.length = m + 1 ∧ (∀ x ∈ a, 1 ≤ x)
+            ∧ a.sum = m + 1 + j then (1/2:ℝ)^a.sum else 0) ⊆
+          Set.range (fun p : Function.support (fun p : ℕ × List ℕ =>
+            if 1 ≤ p.1 ∧ p.2.length = m ∧ (∀ x ∈ p.2, 1 ≤ x) ∧ p.1 + p.2.sum = m + 1 + j
+              then (1/2:ℝ)^(p.1 + p.2.sum) else 0) => p.1.1 :: p.1.2) := by
+        intro a ha
+        have hne : (if a.length = m + 1 ∧ (∀ x ∈ a, 1 ≤ x) ∧ a.sum = m + 1 + j
+            then (1/2:ℝ)^a.sum else 0) ≠ 0 := ha
+        by_cases hPc : a.length = m + 1 ∧ (∀ x ∈ a, 1 ≤ x) ∧ a.sum = m + 1 + j
+        · obtain ⟨x, b, rfl⟩ : ∃ x b, a = x :: b := by
+            cases a with
+            | nil => simp at hPc
+            | cons x b => exact ⟨x, b, rfl⟩
+          have hb : b.length = m := by
+            have h2 : (x :: b).length = m + 1 := hPc.1
+            simpa using h2
+          have hx : 1 ≤ x := hPc.2.1 x (by simp)
+          have hpos : ∀ y ∈ b, 1 ≤ y := fun y hy => hPc.2.1 y (by simp [hy])
+          have hsum : x + b.sum = m + 1 + j := by
+            have h2 : (x :: b).sum = m + 1 + j := hPc.2.2
+            simpa using h2
+          have hGne' : (if 1 ≤ x ∧ b.length = m ∧ (∀ y ∈ b, 1 ≤ y) ∧ x + b.sum = m + 1 + j
+              then (1/2:ℝ)^(x + b.sum) else 0) ≠ 0 := by
+            rw [ite_eq_left ⟨hx, hb, hpos, hsum⟩]
+            positivity
+          exact ⟨⟨(x, b), hGne'⟩, rfl⟩
+        · exact absurd (ite_eq_right hPc) hne
+      have hfg : ∀ x : Function.support (fun p : ℕ × List ℕ =>
+          if 1 ≤ p.1 ∧ p.2.length = m ∧ (∀ x ∈ p.2, 1 ≤ x) ∧ p.1 + p.2.sum = m + 1 + j
+            then (1/2:ℝ)^(p.1 + p.2.sum) else 0),
+          (if (x.1.1 :: x.1.2).length = m + 1 ∧ (∀ y ∈ x.1.1 :: x.1.2, 1 ≤ y)
+            ∧ (x.1.1 :: x.1.2).sum = m + 1 + j then (1/2:ℝ)^(x.1.1 :: x.1.2).sum else 0)
+          = (if 1 ≤ x.1.1 ∧ x.1.2.length = m ∧ (∀ y ∈ x.1.2, 1 ≤ y)
+            ∧ x.1.1 + x.1.2.sum = m + 1 + j then (1/2:ℝ)^(x.1.1 + x.1.2.sum) else 0) := by
+        intro ⟨p, hp⟩
+        have hc := hGne p hp
+        have hcond : (p.1 :: p.2).length = m + 1 ∧ (∀ y ∈ p.1 :: p.2, 1 ≤ y)
+            ∧ (p.1 :: p.2).sum = m + 1 + j := by
+          refine ⟨by simp [hc.2.1], ?_, by simp [hc.2.2]⟩
+          intro y hy
+          simp only [List.mem_cons] at hy
+          rcases hy with rfl | hy
+          · exact hc.1
+          · exact hc.2.2.1 y hy
+        show (if (p.1 :: p.2).length = m + 1 ∧ (∀ y ∈ p.1 :: p.2, 1 ≤ y)
+            ∧ (p.1 :: p.2).sum = m + 1 + j then (1/2:ℝ)^(p.1 :: p.2).sum else 0)
+          = (if 1 ≤ p.1 ∧ p.2.length = m ∧ (∀ y ∈ p.2, 1 ≤ y)
+            ∧ p.1 + p.2.sum = m + 1 + j then (1/2:ℝ)^(p.1 + p.2.sum) else 0)
+        rw [ite_eq_left hcond, ite_eq_left hc]
+        simp [List.sum_cons]
+      have hval : (∑' a : List ℕ, (if a.length = m + 1 ∧ (∀ x ∈ a, 1 ≤ x)
+            ∧ a.sum = m + 1 + j then (1/2:ℝ)^a.sum else 0))
+          = ∑' p : ℕ × List ℕ, (if 1 ≤ p.1 ∧ p.2.length = m ∧ (∀ x ∈ p.2, 1 ≤ x)
+            ∧ p.1 + p.2.sum = m + 1 + j then (1/2:ℝ)^(p.1 + p.2.sum) else 0) :=
+        tsum_eq_tsum_of_ne_zero_bij (fun p : Function.support (fun p : ℕ × List ℕ =>
+          if 1 ≤ p.1 ∧ p.2.length = m ∧ (∀ x ∈ p.2, 1 ≤ x) ∧ p.1 + p.2.sum = m + 1 + j
+            then (1/2:ℝ)^(p.1 + p.2.sum) else 0) => p.1.1 :: p.1.2) hi hf hfg
+      -- Step 2: iterate the pair tsum.
+      have hGsumm : Summable (fun p : ℕ × List ℕ => if 1 ≤ p.1 ∧ p.2.length = m
+          ∧ (∀ x ∈ p.2, 1 ≤ x) ∧ p.1 + p.2.sum = m + 1 + j
+          then (1/2:ℝ)^(p.1 + p.2.sum) else 0) := by
+        apply Summable.of_nonneg_of_le
+          (f := fun p : ℕ × List ℕ => (1/2:ℝ)^p.1 * (if p.2.length = m then (1/2:ℝ)^p.2.sum else 0))
+          (fun p => by
+            by_cases h : 1 ≤ p.1 ∧ p.2.length = m ∧ (∀ x ∈ p.2, 1 ≤ x)
+                ∧ p.1 + p.2.sum = m + 1 + j
+            · rw [ite_eq_left h]; positivity
+            · rw [ite_eq_right h])
+          (fun p => by
+            by_cases h : 1 ≤ p.1 ∧ p.2.length = m ∧ (∀ x ∈ p.2, 1 ≤ x)
+                ∧ p.1 + p.2.sum = m + 1 + j
+            · rw [ite_eq_left h, pow_add, ite_eq_left h.2.1]
+            · rw [ite_eq_right h]
+              positivity)
+          (by
+            apply summable_mul_of_summable_norm
+              (f := fun x : ℕ => (1/2:ℝ)^x)
+              (g := fun b : List ℕ => if b.length = m then (1/2:ℝ)^b.sum else 0)
+            · have heq : (fun x : ℕ => ‖(1/2:ℝ)^x‖) = (fun x : ℕ => (1/2:ℝ)^x) := by
+                funext x
+                rw [Real.norm_eq_abs, abs_of_nonneg (pow_nonneg (by norm_num) _)]
+              rw [heq]
+              exact summable_geometric_of_lt_one (show (0:ℝ) ≤ 1/2 by norm_num)
+                (show (1/2:ℝ) < 1 by norm_num)
+            · have heq : (fun b : List ℕ => ‖if b.length = m then (1/2:ℝ)^b.sum else 0‖)
+                = (fun b : List ℕ => if b.length = m then (1/2:ℝ)^b.sum else 0) := by
+                funext b
+                by_cases hb : b.length = m
+                · rw [ite_eq_left hb, Real.norm_eq_abs, abs_of_nonneg (pow_nonneg (by norm_num) _)]
+                · rw [ite_eq_right hb, norm_zero]
+              rw [heq]
+              exact loc_summable m)
+      have hGinner : ∀ x : ℕ, Summable (fun b : List ℕ => if 1 ≤ x ∧ b.length = m
+          ∧ (∀ y ∈ b, 1 ≤ y) ∧ x + b.sum = m + 1 + j
+          then (1/2:ℝ)^(x + b.sum) else 0) := by
+        intro x
+        apply Summable.of_nonneg_of_le
+          (f := fun b : List ℕ => (1/2:ℝ)^x * (if b.length = m then (1/2:ℝ)^b.sum else 0))
+          (fun b => by
+            by_cases h : 1 ≤ x ∧ b.length = m ∧ (∀ y ∈ b, 1 ≤ y) ∧ x + b.sum = m + 1 + j
+            · rw [ite_eq_left h]; positivity
+            · rw [ite_eq_right h])
+          (fun b => by
+            by_cases h : 1 ≤ x ∧ b.length = m ∧ (∀ y ∈ b, 1 ≤ y) ∧ x + b.sum = m + 1 + j
+            · rw [ite_eq_left h, pow_add]
+              apply mul_le_mul_of_nonneg_left _ (by positivity)
+              rw [ite_eq_left h.2.1]
+            · rw [ite_eq_right h]
+              positivity)
+          (Summable.mul_left _ (loc_summable m))
+      have hprod : (∑' p : ℕ × List ℕ, (if 1 ≤ p.1 ∧ p.2.length = m ∧ (∀ x ∈ p.2, 1 ≤ x)
+            ∧ p.1 + p.2.sum = m + 1 + j then (1/2:ℝ)^(p.1 + p.2.sum) else 0))
+          = ∑' x : ℕ, ∑' b : List ℕ, (if 1 ≤ x ∧ b.length = m ∧ (∀ y ∈ b, 1 ≤ y)
+            ∧ x + b.sum = m + 1 + j then (1/2:ℝ)^(x + b.sum) else 0) :=
+        Summable.tsum_prod' hGsumm hGinner
+      -- Step 3: identify the inner sum.
+      have hinner : ∀ x : ℕ, (∑' b : List ℕ, (if 1 ≤ x ∧ b.length = m ∧ (∀ y ∈ b, 1 ≤ y)
+            ∧ x + b.sum = m + 1 + j then (1/2:ℝ)^(x + b.sum) else 0))
+          = if 1 ≤ x ∧ x ≤ j + 1 then (1/2:ℝ)^x *
+              (∑' a : List ℕ, if a.length = m ∧ (∀ y ∈ a, 1 ≤ y) ∧ a.sum = m + (j + 1 - x)
+                then (1/2:ℝ)^a.sum else 0) else 0 := by
+        intro x
+        by_cases hx : 1 ≤ x ∧ x ≤ j + 1
+        · rw [ite_eq_left hx]
+          have heq : (fun b : List ℕ => (if 1 ≤ x ∧ b.length = m ∧ (∀ y ∈ b, 1 ≤ y)
+                ∧ x + b.sum = m + 1 + j then (1/2:ℝ)^(x + b.sum) else 0))
+              = fun b => (1/2:ℝ)^x * (if b.length = m ∧ (∀ y ∈ b, 1 ≤ y)
+                  ∧ b.sum = m + (j + 1 - x) then (1/2:ℝ)^b.sum else 0) := by
+            funext b
+            by_cases hb : b.length = m ∧ (∀ y ∈ b, 1 ≤ y) ∧ b.sum = m + (j + 1 - x)
+            · have hb2 : 1 ≤ x ∧ b.length = m ∧ (∀ y ∈ b, 1 ≤ y) ∧ x + b.sum = m + 1 + j := by
+                refine ⟨hx.1, hb.1, hb.2.1, by omega⟩
+              rw [ite_eq_left hb2, ite_eq_left hb, pow_add]
+            · have hb2 : ¬ (1 ≤ x ∧ b.length = m ∧ (∀ y ∈ b, 1 ≤ y) ∧ x + b.sum = m + 1 + j) := by
+                intro h
+                apply hb
+                refine ⟨h.2.1, h.2.2.1, by omega⟩
+              rw [ite_eq_right hb2, ite_eq_right hb, mul_zero]
+          rw [heq, tsum_mul_left]
+        · rw [ite_eq_right hx]
+          have hz : ∀ b : List ℕ, (if 1 ≤ x ∧ b.length = m ∧ (∀ y ∈ b, 1 ≤ y)
+              ∧ x + b.sum = m + 1 + j then (1/2:ℝ)^(x + b.sum) else 0) = 0 := by
+            intro b
+            rw [ite_eq_right]
+            intro hb
+            apply hx
+            refine ⟨hb.1, ?_⟩
+            by_contra hle
+            push Not at hle
+            have hsum := loc_sum_ge_len b hb.2.2.1
+            rw [hb.2.1] at hsum
+            omega
+          rw [tsum_congr hz, tsum_zero]
+      rw [hval, hprod, tsum_congr hinner]
+      -- Step 4: outer sum is finite; substitute the induction hypothesis.
+      have hfin : (∑' x : ℕ, (if 1 ≤ x ∧ x ≤ j + 1 then (1/2:ℝ)^x *
+              (∑' a : List ℕ, if a.length = m ∧ (∀ y ∈ a, 1 ≤ y) ∧ a.sum = m + (j + 1 - x)
+                then (1/2:ℝ)^a.sum else 0) else 0))
+          = ∑ x ∈ Finset.Icc 1 (j + 1), (1/2:ℝ)^x *
+              (∑' a : List ℕ, if a.length = m ∧ (∀ y ∈ a, 1 ≤ y) ∧ a.sum = m + (j + 1 - x)
+                then (1/2:ℝ)^a.sum else 0) := by
+        have h1 : (∑' x : ℕ, (if 1 ≤ x ∧ x ≤ j + 1 then (1/2:ℝ)^x *
+                (∑' a : List ℕ, if a.length = m ∧ (∀ y ∈ a, 1 ≤ y) ∧ a.sum = m + (j + 1 - x)
+                  then (1/2:ℝ)^a.sum else 0) else 0))
+            = ∑ x ∈ Finset.Icc 1 (j + 1), (if 1 ≤ x ∧ x ≤ j + 1 then (1/2:ℝ)^x *
+                (∑' a : List ℕ, if a.length = m ∧ (∀ y ∈ a, 1 ≤ y) ∧ a.sum = m + (j + 1 - x)
+                  then (1/2:ℝ)^a.sum else 0) else 0) := by
+          apply tsum_eq_sum
+          intro x hx
+          by_cases hxc : 1 ≤ x ∧ x ≤ j + 1
+          · exfalso
+            apply hx
+            exact Finset.mem_Icc.mpr hxc
+          · rw [ite_eq_right hxc]
+        rw [h1]
+        apply Finset.sum_congr rfl
+        intro x hx
+        rw [Finset.mem_Icc] at hx
+        rw [ite_eq_left hx]
+      rw [hfin, loc_sum_Icc_shift]
+      have hsub : ∀ y : ℕ, y ∈ Finset.range (j + 1) →
+          (1/2:ℝ)^(y + 1) * (∑' a : List ℕ, if a.length = m ∧ (∀ z ∈ a, 1 ≤ z)
+              ∧ a.sum = m + (j + 1 - (y + 1)) then (1/2:ℝ)^a.sum else 0)
+            = (Nat.choose (m + (j - y) - 1) (m - 1) : ℝ) * (1/2:ℝ)^(m + 1 + j) := by
+        intro y hy
+        have hyj : y ≤ j := by
+          rw [Finset.mem_range] at hy
+          omega
+        have h1 : j + 1 - (y + 1) = j - y := by omega
+        rw [h1, ih (j - y)]
+        have h3 : (1/2:ℝ)^(y + 1) * ((1/2:ℝ)^(m + (j - y))) = (1/2:ℝ)^(m + 1 + j) := by
+          rw [← pow_add]
+          congr 1
+          omega
+        rw [mul_left_comm, h3]
+      rw [Finset.sum_congr rfl hsub]
+      rw [← Finset.sum_mul]
+      have hsum : ∑ y ∈ Finset.range (j + 1), (Nat.choose (m + (j - y) - 1) (m - 1) : ℝ)
+          = (Nat.choose (m + j) m : ℝ) := by
+        have h1 : ∑ y ∈ Finset.range (j + 1), (Nat.choose (m + (j - y) - 1) (m - 1) : ℝ)
+            = ∑ t ∈ Finset.range (j + 1), (Nat.choose (m + t - 1) (m - 1) : ℝ) := by
+          have h := Finset.sum_range_reflect (fun t => (Nat.choose (m + t - 1) (m - 1) : ℝ)) (j + 1)
+          rw [show j + 1 - 1 = j by omega] at h
+          exact h
+        rw [h1]
+        have h2 : ∀ t : ℕ, (Nat.choose (m + t - 1) (m - 1) : ℝ)
+            = (Nat.choose (t + (m - 1)) (m - 1) : ℝ) := by
+          intro t
+          congr 2
+          omega
+        rw [Finset.sum_congr rfl (fun t _ => h2 t), ← Nat.cast_sum, loc_hockey,
+          show j + (m - 1) + 1 = m + j by omega, show m - 1 + 1 = m by omega]
+      rw [hsum]
+      have hfin2 : (Nat.choose (m + j) m : ℝ) * (1/2:ℝ)^(m + 1 + j)
+          = (Nat.choose (m + 1 + j - 1) (m + 1 - 1) : ℝ) * (1/2:ℝ)^(m + 1 + j) := by
+        rw [show m + 1 + j - 1 = m + j by omega, show m + 1 - 1 = m by omega]
+      exact hfin2
+
+
+  -- Peak bound: the central mass `C(2m-1,m-1) * 2^{-(2m-1)} ≤ 1/√m`.
+  have loc_peak (m : ℕ) (hm : 1 ≤ m) :
+      (Nat.choose (2 * m - 1) (m - 1) : ℝ) * (1/2:ℝ)^(2 * m - 1) ≤ 1 / Real.sqrt m := by
+    have hC : (Nat.choose (2 * m) m : ℝ) = 2 * Nat.choose (2 * m - 1) (m - 1) := by
+      have h1 := Nat.choose_succ_succ (2 * m - 1) (m - 1)
+      rw [show (2 * m - 1).succ = 2 * m by omega, show (m - 1).succ = m by omega] at h1
+      have hsym := Nat.choose_symm (show m ≤ 2 * m - 1 by omega)
+      rw [show 2 * m - 1 - m = m - 1 by omega] at hsym
+      rw [← hsym] at h1
+      exact_mod_cast (by omega : Nat.choose (2 * m) m = 2 * Nat.choose (2 * m - 1) (m - 1))
+    have hpow : (1/2:ℝ)^(2 * m) = (1/2:ℝ)^(2 * m - 1) * (1/2) := by
+      conv_lhs => rw [show 2 * m = (2 * m - 1) + 1 by omega, pow_succ]
+    have hmass : (Nat.choose (2 * m - 1) (m - 1) : ℝ) * (1/2:ℝ)^(2 * m - 1)
+        = (Nat.choose (2 * m) m : ℝ) * (1/2:ℝ)^(2 * m) := by
+      rw [hC, hpow]
+      ring
+    rw [hmass]
+    have h4 : (1/2:ℝ)^(2 * m) = 1 / 4 ^ m := by
+      rw [div_pow, one_pow]
+      congr 1
+      rw [show (4:ℝ) = 2 ^ 2 by norm_num, ← pow_mul]
+    have h2 : (Nat.choose (2 * m) m : ℝ) * (1/2:ℝ)^(2 * m)
+        ≤ 1 / Real.sqrt (3 * (m:ℝ) + 1) := by
+      have h4ne : (4:ℝ)^m ≠ 0 := by positivity
+      have hsne : Real.sqrt (3 * (m:ℝ) + 1) ≠ 0 := by
+        apply ne_of_gt
+        apply Real.sqrt_pos.mpr
+        have hmp : (0:ℝ) < m := by exact_mod_cast hm
+        linarith
+      calc (Nat.choose (2 * m) m : ℝ) * (1/2:ℝ)^(2 * m)
+          ≤ (4 ^ m / Real.sqrt (3 * (m:ℝ) + 1)) * (1/2:ℝ)^(2 * m) :=
+            mul_le_mul_of_nonneg_right (loc_central m) (by positivity)
+        _ = 1 / Real.sqrt (3 * (m:ℝ) + 1) := by
+            rw [h4]
+            field_simp
+    calc (Nat.choose (2 * m) m : ℝ) * (1/2:ℝ)^(2 * m)
+        ≤ 1 / Real.sqrt (3 * (m:ℝ) + 1) := h2
+      _ ≤ 1 / Real.sqrt m := by
+          apply one_div_le_one_div_of_le
+          · exact Real.sqrt_pos.mpr (by exact_mod_cast hm)
+          · exact Real.sqrt_le_sqrt (by
+              have h0 : (0:ℝ) ≤ m := by exact_mod_cast Nat.zero_le m
+              linarith)
+
+
+  -- Single-step ratio between consecutive masses.
+  have loc_step (m k' : ℕ) (hm : 1 ≤ m) :
+      (Nat.choose (m + (k' + 1) - 1) (k' + 1) : ℝ) * (1/2:ℝ)^(m + (k' + 1))
+        = ((Nat.choose (m + k' - 1) k' : ℝ) * (1/2:ℝ)^(m + k'))
+          * (((m + k' : ℕ) : ℝ) / (2 * ((k' + 1 : ℕ) : ℝ))) := by
+    have key : Nat.choose (m + (k' + 1) - 1) (k' + 1) * (k' + 1)
+        = Nat.choose (m + k' - 1) k' * (m + k') := by
+      have s1 : Nat.choose (m + (k' + 1) - 1) (k' + 1)
+          = Nat.choose (m + (k' + 1) - 1) (m - 1) := by
+        rw [← Nat.choose_symm (show k' + 1 ≤ m + (k' + 1) - 1 by omega)]
+        congr 1
+        omega
+      have s2 : Nat.choose (m + k' - 1) k' = Nat.choose (m + k' - 1) (m - 1) := by
+        rw [← Nat.choose_symm (show k' ≤ m + k' - 1 by omega)]
+        congr 1
+        omega
+      rw [s1, s2]
+      have h := Nat.choose_mul_succ_eq (m + k' - 1) (m - 1)
+      rw [show m + k' - 1 + 1 = m + k' by omega,
+        show m + k' - (m - 1) = k' + 1 by omega] at h
+      exact h.symm
+    have keyR : (Nat.choose (m + (k' + 1) - 1) (k' + 1) : ℝ) * ((k':ℝ) + 1)
+        = (Nat.choose (m + k' - 1) k' : ℝ) * ((m:ℝ) + (k':ℝ)) := by exact_mod_cast key
+    have hpow : (1/2:ℝ)^(m + (k' + 1)) = (1/2:ℝ)^(m + k') * (1/2) := by
+      conv_lhs => rw [show m + (k' + 1) = (m + k') + 1 by omega, pow_succ]
+    have hC : (Nat.choose (m + (k' + 1) - 1) (k' + 1) : ℝ)
+        = (Nat.choose (m + k' - 1) k' : ℝ) * (((m + k' : ℕ) : ℝ) / ((k' + 1 : ℕ) : ℝ)) := by
+      have hk1 : ((k' + 1 : ℕ) : ℝ) ≠ 0 := by exact_mod_cast Nat.succ_ne_zero k'
+      rw [← mul_div_assoc, eq_div_iff hk1]
+      push_cast
+      exact keyR
+    rw [hpow, hC]
+    ring
+
+
+  -- Product identity: mass(b) = mass(a) * ∏ ratios, for a ≤ b.
+  have loc_prod_fwd (m : ℕ) (hm : 1 ≤ m) : ∀ b a : ℕ, a ≤ b →
+      (Nat.choose (m + b - 1) b : ℝ) * (1/2:ℝ)^(m + b)
+        = ((Nat.choose (m + a - 1) a : ℝ) * (1/2:ℝ)^(m + a))
+          * ∏ j ∈ Finset.Icc (a + 1) b, ((((m + j - 1 : ℕ) : ℝ)) / (2 * (j : ℝ))) := by
+    intro b
+    induction b with
+    | zero =>
+      intro a ha
+      have h0 : a = 0 := by omega
+      subst h0
+      rw [Finset.Icc_eq_empty (by omega : ¬ 1 ≤ 0)]
+      simp
+    | succ b ih =>
+      intro a ha
+      by_cases hab : a = b + 1
+      · subst hab
+        rw [Finset.Icc_eq_empty (by omega : ¬ b + 2 ≤ b + 1)]
+        simp
+      · have ha' : a ≤ b := by omega
+        have h1 := ih a ha'
+        rw [Finset.prod_Icc_succ_top (by omega : a + 1 ≤ b + 1)]
+        conv_lhs => rw [loc_step m b hm]
+        rw [show (m + (b + 1) - 1 : ℕ) = m + b by omega, h1]
+        ring
+
+
+  -- Arithmetic sum for the right-decay exponent: ∑_{j=m+1}^{k} (j - m + 1) = d(d+3)/2.
+  have loc_sumA (m : ℕ) : ∀ k : ℕ, m ≤ k →
+      ∑ j ∈ Finset.Icc (m + 1) k, ((j:ℝ) - (m:ℝ) + 1)
+        = (((k:ℝ) - (m:ℝ)) * (((k:ℝ) - (m:ℝ)) + 3)) / 2 := by
+    intro k hk
+    induction k, hk using Nat.le_induction with
+    | base =>
+      rw [Finset.Icc_eq_empty (by omega : ¬ m + 1 ≤ m)]
+      simp
+    | succ k hk ih =>
+      rw [Finset.sum_Icc_succ_top (by omega : m + 1 ≤ k + 1), ih]
+      have h1 : (((k + 1 : ℕ) : ℝ) - (m:ℝ) + 1) = (((k:ℝ) - (m:ℝ)) + 2) := by
+        push_cast; ring
+      have h2 : (((k + 1 : ℕ) : ℝ) - (m:ℝ)) = (((k:ℝ) - (m:ℝ)) + 1) := by
+        push_cast; ring
+      rw [h1, h2]
+      ring
+
+
+  -- Arithmetic sum for the left-decay exponent: ∑_{j=k+1}^{k+d} (m - j - 1) = (d-1)d/2
+  -- where m = k+1+d.
+  have loc_sumB : ∀ d k : ℕ,
+      ∑ j ∈ Finset.Icc (k + 1) (k + d), (((k + 1 + d : ℕ):ℝ) - (j:ℝ) - 1)
+        = (((d:ℝ) - 1) * (d:ℝ)) / 2 := by
+    intro d
+    induction d with
+    | zero =>
+      intro k
+      rw [Finset.Icc_eq_empty (by omega : ¬ k + 1 ≤ k + 0)]
+      simp
+    | succ d ih =>
+      intro k
+      rw [show k + (d + 1) = k + d + 1 by omega,
+        Finset.sum_Icc_succ_top (by omega : k + 1 ≤ k + d + 1)]
+      have htop : (((k + 1 + (d + 1) : ℕ):ℝ) - ((k + d + 1 : ℕ):ℝ) - 1) = 0 := by
+        push_cast; ring
+      rw [htop]
+      have hterm : ∀ j ∈ Finset.Icc (k + 1) (k + d),
+          (((k + 1 + (d + 1) : ℕ):ℝ) - (j:ℝ) - 1)
+            = (((k + 1 + d : ℕ):ℝ) - (j:ℝ) - 1) + 1 := by
+        intro j _
+        push_cast; ring
+      rw [Finset.sum_congr rfl hterm, Finset.sum_add_distrib, ih k,
+        Finset.sum_const, Nat.card_Icc]
+      rw [show k + d + 1 - (k + 1) = d by omega]
+      simp only [nsmul_eq_mul, mul_one, add_zero]
+      push_cast
+      ring
+
+
+  -- Right-decay product bound: ∏_{j=m+1}^{k} (m+j-1)/(2j) ≤ exp(-d(d+3)/(4k)), d = k-m.
+  have loc_prodR (m : ℕ) (hm : 1 ≤ m) : ∀ k : ℕ, m ≤ k →
+      ∏ j ∈ Finset.Icc (m + 1) k, ((((m + j - 1 : ℕ) : ℝ)) / (2 * (j : ℝ)))
+        ≤ Real.exp (-((((k:ℝ) - (m:ℝ)) * (((k:ℝ) - (m:ℝ)) + 3)) / (4 * k))) := by
+    intro k hk
+    have hkpos : (0:ℝ) < k := by exact_mod_cast (by omega : 1 ≤ k)
+    have hkne : (k:ℝ) ≠ 0 := ne_of_gt hkpos
+    have hk2 : (2:ℝ) * (k:ℝ) ≠ 0 := by positivity
+    have hk4 : (4:ℝ) * (k:ℝ) ≠ 0 := by positivity
+    calc ∏ j ∈ Finset.Icc (m + 1) k, ((((m + j - 1 : ℕ) : ℝ)) / (2 * (j : ℝ)))
+        ≤ ∏ j ∈ Finset.Icc (m + 1) k, Real.exp (-(((j:ℝ) - (m:ℝ) + 1) / (2 * k))) := by
+          apply Finset.prod_le_prod₀
+          · intro j hj
+            apply div_nonneg _ (by positivity)
+            positivity
+          · intro j hj
+            have hj1 : m + 1 ≤ j := (Finset.mem_Icc.mp hj).1
+            have hj2 : j ≤ k := (Finset.mem_Icc.mp hj).2
+            have hjpos : (0:ℝ) < (j:ℝ) := by exact_mod_cast (by omega : 1 ≤ j)
+            have h2j : (2:ℝ) * (j:ℝ) ≠ 0 := by positivity
+            have hfac : (((m + j - 1 : ℕ) : ℝ)) / (2 * (j : ℝ))
+                = 1 - ((j:ℝ) - (m:ℝ) + 1) / (2 * (j : ℝ)) := by
+              have e : ((m + j - 1 : ℕ) : ℝ) = (m:ℝ) + (j:ℝ) - 1 := by
+                rw [Nat.cast_sub (by omega : 1 ≤ m + j), Nat.cast_add, Nat.cast_one]
+              rw [e]
+              field_simp
+              ring
+            rw [hfac]
+            have h1 : (1:ℝ) - ((j:ℝ) - (m:ℝ) + 1) / (2 * (j : ℝ))
+                ≤ Real.exp (-(((j:ℝ) - (m:ℝ) + 1) / (2 * (j : ℝ)))) := by
+              have h := Real.add_one_le_exp (-(((j:ℝ) - (m:ℝ) + 1) / (2 * (j : ℝ))))
+              linarith
+            refine le_trans h1 (Real.exp_le_exp.mpr ?_)
+            have hnum : (0:ℝ) ≤ (j:ℝ) - (m:ℝ) + 1 := by
+              have hjm : (m:ℝ) ≤ (j:ℝ) := by exact_mod_cast (by omega : m ≤ j)
+              linarith
+            have hle : ((j:ℝ) - (m:ℝ) + 1) / (2 * k)
+                ≤ ((j:ℝ) - (m:ℝ) + 1) / (2 * (j : ℝ)) := by
+              apply div_le_div_of_nonneg_left hnum (by positivity : (0:ℝ) < 2 * (j:ℝ)) _
+              have hjk : (j:ℝ) ≤ (k:ℝ) := by exact_mod_cast hj2
+              linarith
+            linarith
+      _ = Real.exp (-(∑ j ∈ Finset.Icc (m + 1) k, ((j:ℝ) - (m:ℝ) + 1) / (2 * k))) := by
+          rw [← Real.exp_sum, Finset.sum_neg_distrib]
+      _ = Real.exp (-((((k:ℝ) - (m:ℝ)) * (((k:ℝ) - (m:ℝ)) + 3)) / (4 * k))) := by
+          rw [← Finset.sum_div, loc_sumA m k hk]
+          congr 1
+          field_simp
+          ring
+
+
+  -- Left-decay product bound: ∏_{j=k+1}^{m-1} (m+j-1)/(2j) ≥ exp(∑ (m-j-1)/(2m)).
+  have loc_prodL (m : ℕ) (hm : 1 ≤ m) : ∀ k : ℕ, k < m →
+      ∏ j ∈ Finset.Icc (k + 1) (m - 1), ((((m + j - 1 : ℕ) : ℝ)) / (2 * (j : ℝ)))
+        ≥ Real.exp (∑ j ∈ Finset.Icc (k + 1) (m - 1),
+            (((m:ℝ) - (j:ℝ) - 1) / (2 * m))) := by
+    intro k hk
+    rw [Real.exp_sum]
+    apply Finset.prod_le_prod₀
+    · intro j hj
+      positivity
+    · intro j hj
+      have hj1 : k + 1 ≤ j := (Finset.mem_Icc.mp hj).1
+      have hj2 : j ≤ m - 1 := (Finset.mem_Icc.mp hj).2
+      have hjpos : (0:ℝ) < (j:ℝ) := by exact_mod_cast (by omega : 1 ≤ j)
+      have hjm : (j:ℝ) ≤ (m:ℝ) - 1 := by exact_mod_cast hj2
+      have hmpos : (0:ℝ) < (m:ℝ) := by exact_mod_cast hm
+      have ecast : ((m + j - 1 : ℕ) : ℝ) = (m:ℝ) + (j:ℝ) - 1 := by
+        rw [Nat.cast_sub (by omega : 1 ≤ m + j), Nat.cast_add, Nat.cast_one]
+      have hfpos : (0:ℝ) < (((m + j - 1 : ℕ) : ℝ)) / (2 * (j : ℝ)) := by
+        apply div_pos _ (by positivity)
+        have h1 : (1:ℝ) ≤ ((m + j - 1 : ℕ) : ℝ) := by
+          have h : 1 ≤ m + j - 1 := by omega
+          exact_mod_cast h
+        linarith
+      have hlog : ((m:ℝ) - (j:ℝ) - 1) / (2 * m)
+          ≤ Real.log ((((m + j - 1 : ℕ) : ℝ)) / (2 * (j : ℝ))) := by
+        have hx : (0:ℝ) ≤ ((m:ℝ) - (j:ℝ) - 1) / (2 * (j:ℝ)) := by
+          apply div_nonneg _ (by positivity)
+          linarith
+        have h1 := loc_log_one_add_ge hx
+        have h2 : (1:ℝ) + ((m:ℝ) - (j:ℝ) - 1) / (2 * (j:ℝ))
+            = (((m + j - 1 : ℕ) : ℝ)) / (2 * (j : ℝ)) := by
+          have h2j : (2:ℝ) * (j:ℝ) ≠ 0 := by positivity
+          rw [ecast]
+          field_simp
+          ring
+        have h3 : (((m:ℝ) - (j:ℝ) - 1) / (2 * (j:ℝ)))
+              / ((((m + j - 1 : ℕ) : ℝ)) / (2 * (j : ℝ)))
+            = ((m:ℝ) - (j:ℝ) - 1) / (((m + j - 1 : ℕ) : ℝ)) := by
+          have h2j : (2:ℝ) * (j:ℝ) ≠ 0 := by positivity
+          have hmj : (((m + j - 1 : ℕ) : ℝ)) ≠ 0 := by
+            apply ne_of_gt
+            have h1 : (1:ℝ) ≤ ((m + j - 1 : ℕ) : ℝ) := by
+              have h : 1 ≤ m + j - 1 := by omega
+              exact_mod_cast h
+            linarith
+          rw [ecast]
+          field_simp
+        rw [h2] at h1
+        rw [h3] at h1
+        have h4 : ((m:ℝ) - (j:ℝ) - 1) / (2 * m)
+            ≤ ((m:ℝ) - (j:ℝ) - 1) / (((m + j - 1 : ℕ) : ℝ)) := by
+          apply div_le_div_of_nonneg_left _ _ _
+          · linarith
+          · have h1 : (1:ℝ) ≤ ((m + j - 1 : ℕ) : ℝ) := by
+              have h : 1 ≤ m + j - 1 := by omega
+              exact_mod_cast h
+            linarith
+          · linarith
+        exact le_trans h4 h1
+      calc Real.exp (((m:ℝ) - (j:ℝ) - 1) / (2 * m))
+          ≤ Real.exp (Real.log ((((m + j - 1 : ℕ) : ℝ)) / (2 * (j : ℝ)))) :=
+            Real.exp_le_exp.mpr hlog
+        _ = (((m + j - 1 : ℕ) : ℝ)) / (2 * (j : ℝ)) := Real.exp_log hfpos
+
+
+  -- Peak mass at k = m: C(2m-1,m) * 2^{-(2m)} ≤ 1/√m.
+  have loc_peak_mass (m : ℕ) (hm : 1 ≤ m) :
+      (Nat.choose (m + m - 1) m : ℝ) * (1/2:ℝ)^(m + m) ≤ 1 / Real.sqrt m := by
+    have hsym : Nat.choose (2 * m - 1) m = Nat.choose (2 * m - 1) (m - 1) := by
+      rw [← Nat.choose_symm (show m ≤ 2 * m - 1 by omega)]
+      congr 1
+      omega
+    have h1 : (Nat.choose (m + m - 1) m : ℝ) * (1/2:ℝ)^(m + m)
+        = (1/2) * ((Nat.choose (2 * m - 1) (m - 1) : ℝ) * (1/2:ℝ)^(2 * m - 1)) := by
+      rw [show m + m - 1 = 2 * m - 1 by omega, show m + m = 2 * m by omega, hsym]
+      have hpow : (1/2:ℝ)^(2 * m) = (1/2:ℝ)^(2 * m - 1) * (1/2) := by
+        conv_lhs => rw [show 2 * m = (2 * m - 1) + 1 by omega, pow_succ]
+      rw [hpow]
+      ring
+    rw [h1]
+    calc (1/2) * ((Nat.choose (2 * m - 1) (m - 1) : ℝ) * (1/2:ℝ)^(2 * m - 1))
+        ≤ (1/2) * (1 / Real.sqrt m) := by
+          apply mul_le_mul_of_nonneg_left (loc_peak m hm) (by norm_num)
+      _ ≤ 1 / Real.sqrt m := by
+          have hpos : (0:ℝ) ≤ 1 / Real.sqrt m := by positivity
+          linarith
+
+
+  -- The mass bound: C(m+k-1,k) * 2^{-(m+k)} ≤ 4 * exp(-min((k-m)²/(100m), |k-m|/10)) / √m.
+  have loc_mass_bound_right (m : ℕ) (hm : 1 ≤ m) (k : ℕ) (hkm : m ≤ k) :
+      (Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k)
+        ≤ 4 * Real.exp (-min ((((k:ℝ) - (m:ℝ)) ^ 2) / (100 * m)) (|(k:ℝ) - (m:ℝ)| / 10))
+          / Real.sqrt m := by
+    have hmpos : (0:ℝ) < (m:ℝ) := by exact_mod_cast hm
+    have hm1 : (1:ℝ) ≤ (m:ℝ) := by exact_mod_cast hm
+    have hsqrtpos : (0:ℝ) < Real.sqrt m := Real.sqrt_pos.mpr hmpos
+    have hmass_nn : ∀ t : ℕ, 0 ≤ (Nat.choose (m + t - 1) t : ℝ) * (1/2:ℝ)^(m + t) := by
+      intro t
+      positivity
+    have hkpos : (0:ℝ) < (k:ℝ) := by exact_mod_cast (by omega : 1 ≤ k)
+    have hd0 : (0:ℝ) ≤ (k:ℝ) - (m:ℝ) := by
+      have h : (m:ℝ) ≤ (k:ℝ) := by exact_mod_cast hkm
+      linarith
+    have hprod := loc_prod_fwd m hm k m hkm
+    have hprodR := loc_prodR m hm k hkm
+    have hpeak := loc_peak_mass m hm
+    have hmk_le : (Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k)
+        ≤ (1 / Real.sqrt m)
+          * Real.exp (-((((k:ℝ) - (m:ℝ)) * (((k:ℝ) - (m:ℝ)) + 3)) / (4 * k))) := by
+      rw [hprod]
+      apply mul_le_mul hpeak hprodR _ _
+      · apply Finset.prod_nonneg
+        intro j _
+        apply div_nonneg _ (by positivity)
+        positivity
+      · positivity
+    have hminS : min ((((k:ℝ) - (m:ℝ)) ^ 2) / (100 * m)) (|(k:ℝ) - (m:ℝ)| / 10)
+        ≤ (((k:ℝ) - (m:ℝ)) * (((k:ℝ) - (m:ℝ)) + 3)) / (4 * k) := by
+      have h1 : ((k:ℝ) - (m:ℝ))^2 / (4 * k)
+          ≤ ((k:ℝ) - (m:ℝ)) * (((k:ℝ) - (m:ℝ)) + 3) / (4 * k) := by
+        rw [div_eq_mul_inv, div_eq_mul_inv]
+        apply mul_le_mul_of_nonneg_right _ (by positivity)
+        have h3 : (0:ℝ) ≤ 3 * ((k:ℝ) - (m:ℝ)) := by positivity
+        nlinarith [h3]
+      have habs : |(k:ℝ) - (m:ℝ)| = (k:ℝ) - (m:ℝ) := abs_of_nonneg hd0
+      by_cases hd : (k:ℝ) - (m:ℝ) ≤ 10 * m
+      · rw [habs, min_eq_left]
+        · have h2 : ((k:ℝ) - (m:ℝ))^2 / (100 * m) ≤ ((k:ℝ) - (m:ℝ))^2 / (4 * k) := by
+            apply div_le_div_of_nonneg_left (by positivity) (by positivity : (0:ℝ) < 4 * k) _
+            have hkk : (k:ℝ) ≤ 11 * m := by
+              have e : (k:ℝ) = (m:ℝ) + ((k:ℝ) - (m:ℝ)) := by ring
+              linarith [hd]
+            linarith [hkk]
+          exact le_trans h2 h1
+        · rw [div_le_iff₀ (by positivity : (0:ℝ) < 100 * m)]
+          have h10 : (0:ℝ) ≤ (10 * m - ((k:ℝ) - (m:ℝ))) := by linarith [hd]
+          nlinarith [mul_nonneg hd0 h10]
+      · push Not at hd
+        rw [habs, min_eq_right]
+        · have h3 : ((k:ℝ) - (m:ℝ)) / 10 ≤ ((k:ℝ) - (m:ℝ))^2 / (4 * k) := by
+            have hdpos : (0:ℝ) < (k:ℝ) - (m:ℝ) := by linarith [hd]
+            have e : ((k:ℝ) - (m:ℝ)) / 10
+                = ((k:ℝ) - (m:ℝ))^2 / (10 * ((k:ℝ) - (m:ℝ))) := by
+              have hdne : (k:ℝ) - (m:ℝ) ≠ 0 := ne_of_gt hdpos
+              have h10d : (10:ℝ) * ((k:ℝ) - (m:ℝ)) ≠ 0 := by positivity
+              field_simp
+            rw [e]
+            apply div_le_div_of_nonneg_left (by positivity) (by positivity : (0:ℝ) < 4 * k) _
+            have e2 : (k:ℝ) = (m:ℝ) + ((k:ℝ) - (m:ℝ)) := by ring
+            linarith [hd]
+          exact le_trans h3 h1
+        · have hdpos : (0:ℝ) < (k:ℝ) - (m:ℝ) := by linarith [hd]
+          have e : ((k:ℝ) - (m:ℝ)) / 10
+              = ((k:ℝ) - (m:ℝ))^2 / (10 * ((k:ℝ) - (m:ℝ))) := by
+            have hdne : (k:ℝ) - (m:ℝ) ≠ 0 := ne_of_gt hdpos
+            have h10d : (10:ℝ) * ((k:ℝ) - (m:ℝ)) ≠ 0 := by positivity
+            field_simp
+          rw [e]
+          apply div_le_div_of_nonneg_left (by positivity) (by positivity : (0:ℝ) < 100 * m) _
+          linarith [hd]
+    have hexp : Real.exp (-((((k:ℝ) - (m:ℝ)) * (((k:ℝ) - (m:ℝ)) + 3)) / (4 * k)))
+        ≤ 4 * Real.exp (-min ((((k:ℝ) - (m:ℝ)) ^ 2) / (100 * m))
+            (|(k:ℝ) - (m:ℝ)| / 10)) := by
+      have hlog4 : (0:ℝ) ≤ Real.log 4 := Real.log_nonneg (by norm_num)
+      have e4 : (4:ℝ) = Real.exp (Real.log 4) := (Real.exp_log (by norm_num)).symm
+      conv_rhs => rw [e4, ← Real.exp_add]
+      apply Real.exp_le_exp.mpr
+      linarith [hminS, hlog4]
+    calc (Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k)
+        ≤ (1 / Real.sqrt m)
+          * Real.exp (-((((k:ℝ) - (m:ℝ)) * (((k:ℝ) - (m:ℝ)) + 3)) / (4 * k))) := hmk_le
+      _ ≤ (1 / Real.sqrt m) * (4 * Real.exp (-min ((((k:ℝ) - (m:ℝ)) ^ 2) / (100 * m))
+            (|(k:ℝ) - (m:ℝ)| / 10))) :=
+          mul_le_mul_of_nonneg_left hexp (by positivity)
+      _ = 4 * Real.exp (-min ((((k:ℝ) - (m:ℝ)) ^ 2) / (100 * m))
+            (|(k:ℝ) - (m:ℝ)| / 10)) / Real.sqrt m := by ring
+
+  have loc_mass_bound_left (m : ℕ) (hm : 1 ≤ m) (k : ℕ) (hkm : k < m) :
+      (Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k)
+        ≤ 4 * Real.exp (-min ((((k:ℝ) - (m:ℝ)) ^ 2) / (100 * m)) (|(k:ℝ) - (m:ℝ)| / 10))
+          / Real.sqrt m := by
+    have hmpos : (0:ℝ) < (m:ℝ) := by exact_mod_cast hm
+    have hm1 : (1:ℝ) ≤ (m:ℝ) := by exact_mod_cast hm
+    have hsqrtpos : (0:ℝ) < Real.sqrt m := Real.sqrt_pos.mpr hmpos
+    have hmass_nn : ∀ t : ℕ, 0 ≤ (Nat.choose (m + t - 1) t : ℝ) * (1/2:ℝ)^(m + t) := by
+      intro t
+      positivity
+    have hdk : 1 ≤ m - k := by omega
+    have hD : ((m - k : ℕ) : ℝ) = (m:ℝ) - (k:ℝ) := by
+      rw [Nat.cast_sub (by omega : k ≤ m)]
+    have hprod := loc_prod_fwd m hm m k (by omega : k ≤ m)
+    have hIcc : Finset.Icc (k + 1) m = Finset.Icc (k + 1) ((m - 1) + 1) := by
+      congr 1
+      omega
+    rw [hIcc] at hprod
+    have hfacm : ((((m + ((m - 1) + 1) - 1 : ℕ) : ℝ)) / (2 * (((m - 1) + 1 : ℕ) : ℝ)))
+        = ((2 * (m:ℝ) - 1)) / (2 * m) := by
+      have e1 : ((m + ((m - 1) + 1) - 1 : ℕ) : ℝ) = 2 * (m:ℝ) - 1 := by
+        rw [show m + ((m - 1) + 1) - 1 = 2 * m - 1 by omega,
+          Nat.cast_sub (by omega : 1 ≤ 2 * m)]
+        push_cast
+        ring
+      have e2 : (((m - 1) + 1 : ℕ) : ℝ) = (m:ℝ) := by
+        rw [show (m - 1) + 1 = m by omega]
+      rw [e1, e2]
+    have hsplit : ∏ j ∈ Finset.Icc (k + 1) ((m - 1) + 1),
+          ((((m + j - 1 : ℕ) : ℝ)) / (2 * (j : ℝ)))
+        = (∏ j ∈ Finset.Icc (k + 1) (m - 1), ((((m + j - 1 : ℕ) : ℝ)) / (2 * (j : ℝ))))
+          * (((2 * (m:ℝ) - 1)) / (2 * m)) := by
+      rw [Finset.prod_Icc_succ_top (by omega : k + 1 ≤ m - 1 + 1)]
+      rw [hfacm]
+    rw [hsplit] at hprod
+    have h2m1 : (0:ℝ) < 2 * (m:ℝ) - 1 := by linarith [hm1]
+    have h2m1nn : (0:ℝ) ≤ 2 * (m:ℝ) - 1 := h2m1.le
+    have hr : ((2 * (m:ℝ) - 1) / (2 * (m:ℝ))) * ((2 * (m:ℝ)) / (2 * (m:ℝ) - 1)) = 1 := by
+      rw [div_mul_div_comm, div_eq_one_iff_eq]
+      · ring
+      · exact mul_ne_zero (by positivity : (2:ℝ) * (m:ℝ) ≠ 0) (ne_of_gt h2m1)
+    have hmk2 : (Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k)
+          * ∏ j ∈ Finset.Icc (k + 1) (m - 1), ((((m + j - 1 : ℕ) : ℝ)) / (2 * (j : ℝ)))
+        = ((Nat.choose (m + m - 1) m : ℝ) * (1/2:ℝ)^(m + m))
+          * ((2 * (m:ℝ)) / (2 * (m:ℝ) - 1)) := by
+      calc (Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k)
+            * ∏ j ∈ Finset.Icc (k + 1) (m - 1), ((((m + j - 1 : ℕ) : ℝ)) / (2 * (j : ℝ)))
+          = ((Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k)
+            * ∏ j ∈ Finset.Icc (k + 1) (m - 1), ((((m + j - 1 : ℕ) : ℝ)) / (2 * (j : ℝ)))) * 1 := by
+            rw [mul_one]
+        _ = ((Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k)
+            * ∏ j ∈ Finset.Icc (k + 1) (m - 1), ((((m + j - 1 : ℕ) : ℝ)) / (2 * (j : ℝ))))
+            * ((((2 * (m:ℝ) - 1) / (2 * (m:ℝ)))) * ((2 * (m:ℝ)) / (2 * (m:ℝ) - 1))) := by
+            rw [hr]
+        _ = ((Nat.choose (m + m - 1) m : ℝ) * (1/2:ℝ)^(m + m))
+            * ((2 * (m:ℝ)) / (2 * (m:ℝ) - 1)) := by
+            rw [hprod]
+            ring
+    have hsumB : ∑ j ∈ Finset.Icc (k + 1) (m - 1), (((m:ℝ) - (j:ℝ) - 1) / (2 * m))
+        = ((((m:ℝ) - (k:ℝ) - 2) * ((m:ℝ) - (k:ℝ) - 1)) / (4 * m)) := by
+      rw [← Finset.sum_div]
+      have hsum := loc_sumB (m - k - 1) k
+      have hIcc2 : Finset.Icc (k + 1) (m - 1) = Finset.Icc (k + 1) (k + (m - k - 1)) := by
+        congr 1
+        omega
+      have hsum2 : ∀ j ∈ Finset.Icc (k + 1) (m - 1),
+          ((m:ℝ) - (j:ℝ) - 1) = (((k + 1 + (m - k - 1) : ℕ):ℝ) - (j:ℝ) - 1) := by
+        intro j _
+        have e : ((k + 1 + (m - k - 1) : ℕ):ℝ) = (m:ℝ) := by
+          rw [show k + 1 + (m - k - 1) = m by omega]
+        rw [e]
+      rw [Finset.sum_congr rfl hsum2, hIcc2, hsum]
+      have eD : ((m - k - 1 : ℕ) : ℝ) = (m:ℝ) - (k:ℝ) - 1 := by
+        rw [Nat.cast_sub (by omega : 1 ≤ m - k), Nat.cast_sub (by omega : k ≤ m)]
+        push_cast
+        ring
+      rw [eD]
+      have h2m : (2:ℝ) * (m:ℝ) ≠ 0 := by positivity
+      have h4m : (4:ℝ) * (m:ℝ) ≠ 0 := by positivity
+      field_simp
+      ring
+    have hprodL := loc_prodL m hm k hkm
+    have hpeak := loc_peak_mass m hm
+    have hkey : (Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k)
+          * Real.exp ((((m:ℝ) - (k:ℝ) - 2) * ((m:ℝ) - (k:ℝ) - 1)) / (4 * m))
+        ≤ 2 / Real.sqrt m := by
+      calc (Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k)
+            * Real.exp ((((m:ℝ) - (k:ℝ) - 2) * ((m:ℝ) - (k:ℝ) - 1)) / (4 * m))
+          ≤ (Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k)
+            * ∏ j ∈ Finset.Icc (k + 1) (m - 1), ((((m + j - 1 : ℕ) : ℝ)) / (2 * (j : ℝ))) := by
+            apply mul_le_mul_of_nonneg_left _ (hmass_nn k)
+            rw [← hsumB]
+            exact hprodL
+        _ = ((Nat.choose (m + m - 1) m : ℝ) * (1/2:ℝ)^(m + m))
+            * ((2 * (m:ℝ)) / (2 * (m:ℝ) - 1)) := hmk2
+        _ ≤ (1 / Real.sqrt m) * 2 := by
+            apply mul_le_mul hpeak _ _ _
+            · rw [div_le_iff₀ h2m1]
+              linarith [hm1]
+            · exact div_nonneg (by positivity) h2m1nn
+            · positivity
+        _ = 2 / Real.sqrt m := by ring
+    have hmkL : (Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k)
+        ≤ (2 / Real.sqrt m)
+          * Real.exp (-((((m:ℝ) - (k:ℝ) - 2) * ((m:ℝ) - (k:ℝ) - 1)) / (4 * m))) := by
+      have h1 : (Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k)
+            * Real.exp ((((m:ℝ) - (k:ℝ) - 2) * ((m:ℝ) - (k:ℝ) - 1)) / (4 * m))
+            * Real.exp (-((((m:ℝ) - (k:ℝ) - 2) * ((m:ℝ) - (k:ℝ) - 1)) / (4 * m)))
+          ≤ (2 / Real.sqrt m)
+            * Real.exp (-((((m:ℝ) - (k:ℝ) - 2) * ((m:ℝ) - (k:ℝ) - 1)) / (4 * m))) :=
+        mul_le_mul_of_nonneg_right hkey (Real.exp_pos _).le
+      rw [mul_assoc, ← Real.exp_add, add_neg_cancel, Real.exp_zero, mul_one] at h1
+      exact h1
+    by_cases hD3 : (m:ℝ) - (k:ℝ) ≤ 3
+    · -- crude case: mass k ≤ 2/√m and min ≤ log 2
+      have hS'nn : (0:ℝ) ≤ ((((m:ℝ) - (k:ℝ) - 2) * ((m:ℝ) - (k:ℝ) - 1)) / (4 * m)) := by
+        rw [← hD]
+        have hdn1 : 1 ≤ m - k := hdk
+        have hdn3 : m - k ≤ 3 := by
+          have h : ((m - k : ℕ) : ℝ) ≤ 3 := by rw [hD]; linarith [hD3]
+          exact_mod_cast h
+        interval_cases m - k <;> positivity
+      have hexp1 : (1:ℝ) ≤ Real.exp ((((m:ℝ) - (k:ℝ) - 2) * ((m:ℝ) - (k:ℝ) - 1)) / (4 * m)) :=
+        Real.one_le_exp_iff.mpr hS'nn
+      have hmass2 : (Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k) ≤ 2 / Real.sqrt m := by
+        calc (Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k)
+            = (Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k) * 1 := by rw [mul_one]
+          _ ≤ (Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k)
+              * Real.exp ((((m:ℝ) - (k:ℝ) - 2) * ((m:ℝ) - (k:ℝ) - 1)) / (4 * m)) := by
+              apply mul_le_mul_of_nonneg_left hexp1 (hmass_nn k)
+          _ ≤ 2 / Real.sqrt m := hkey
+      have hlog2 : (1/2:ℝ) ≤ Real.log 2 := by
+        have h := loc_log_one_add_ge (show (0:ℝ) ≤ 1 by norm_num)
+        norm_num at h
+        exact h
+      have hminlog : min ((((k:ℝ) - (m:ℝ)) ^ 2) / (100 * m)) (|(k:ℝ) - (m:ℝ)| / 10)
+          ≤ Real.log 2 := by
+        apply le_trans (min_le_left _ _)
+        have hDnn : (0:ℝ) ≤ (m:ℝ) - (k:ℝ) := by
+          have h : (k:ℝ) < (m:ℝ) := by exact_mod_cast hkm
+          linarith
+        have hDsq : ((k:ℝ) - (m:ℝ))^2 ≤ 9 := by
+          have h1 : ((k:ℝ) - (m:ℝ))^2 = ((m:ℝ) - (k:ℝ))^2 := by ring
+          rw [h1]
+          nlinarith [mul_nonneg (show (0:ℝ) ≤ 3 - ((m:ℝ) - (k:ℝ)) by linarith [hD3])
+            (show (0:ℝ) ≤ 3 + ((m:ℝ) - (k:ℝ)) by linarith [hDnn])]
+        have h1 : ((k:ℝ) - (m:ℝ))^2 / (100 * m) ≤ 9 / (100 * m) := by
+          rw [div_eq_mul_inv, div_eq_mul_inv]
+          apply mul_le_mul_of_nonneg_right hDsq (by positivity)
+        have h2 : (9:ℝ) / (100 * m) ≤ 9 / 100 := by
+          apply div_le_div_of_nonneg_left (by norm_num) (by norm_num : (0:ℝ) < 100) _
+          linarith [hm1]
+        have h3 : (9:ℝ) / 100 ≤ 1 / 2 := by norm_num
+        linarith [h1, h2, h3, hlog2]
+      have hexp2 : (2:ℝ) ≤ 4 * Real.exp (-min ((((k:ℝ) - (m:ℝ)) ^ 2) / (100 * m))
+          (|(k:ℝ) - (m:ℝ)| / 10)) := by
+        have h : (1/2:ℝ) ≤ Real.exp (-min ((((k:ℝ) - (m:ℝ)) ^ 2) / (100 * m))
+            (|(k:ℝ) - (m:ℝ)| / 10)) := by
+          have e : (1/2:ℝ) = Real.exp (-Real.log 2) := by
+            rw [Real.exp_neg, Real.exp_log (by norm_num : (0:ℝ) < 2), one_div]
+          rw [e]
+          apply Real.exp_le_exp.mpr
+          linarith [hminlog]
+        linarith [h]
+      calc (Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k)
+          ≤ 2 / Real.sqrt m := hmass2
+        _ = (1 / Real.sqrt m) * 2 := by ring
+        _ ≤ (1 / Real.sqrt m) * (4 * Real.exp (-min ((((k:ℝ) - (m:ℝ)) ^ 2) / (100 * m))
+              (|(k:ℝ) - (m:ℝ)| / 10))) :=
+            mul_le_mul_of_nonneg_left hexp2 (by positivity)
+        _ = 4 * Real.exp (-min ((((k:ℝ) - (m:ℝ)) ^ 2) / (100 * m))
+              (|(k:ℝ) - (m:ℝ)| / 10)) / Real.sqrt m := by ring
+    · -- D ≥ 4: min ≤ S'
+      push Not at hD3
+      have hD4 : (4:ℝ) ≤ (m:ℝ) - (k:ℝ) := by
+        have h : ((m - k : ℕ) : ℝ) > 3 := by rw [hD]; linarith [hD3]
+        have h2 : 3 < m - k := by
+          have h3 : ((3:ℕ):ℝ) < ((m - k : ℕ) : ℝ) := by
+            push_cast
+            exact h
+          exact_mod_cast h3
+        have h' : (4:ℝ) ≤ ((m - k : ℕ) : ℝ) := by
+          have h4 : 4 ≤ m - k := by omega
+          exact_mod_cast h4
+        rw [hD] at h'
+        exact h'
+      have hsq : (4:ℝ) ≤ ((m:ℝ) - (k:ℝ) - 2)^2 := by
+        have h : (2:ℝ)^2 ≤ ((m:ℝ) - (k:ℝ) - 2)^2 :=
+          pow_le_pow_left₀ (by norm_num) (by linarith : (2:ℝ) ≤ (m:ℝ) - (k:ℝ) - 2) 2
+        norm_num at h
+        linarith [h]
+      have hkey2 : ((m:ℝ) - (k:ℝ))^2 / 4
+          ≤ ((m:ℝ) - (k:ℝ) - 2) * ((m:ℝ) - (k:ℝ) - 1) := by
+        have hpoly : ((m:ℝ) - (k:ℝ) - 2) * ((m:ℝ) - (k:ℝ) - 1) - ((m:ℝ) - (k:ℝ))^2 / 4
+            = (3 * ((m:ℝ) - (k:ℝ) - 2)^2 - 4) / 4 := by ring
+        linarith [hsq]
+      have hminS' : min ((((k:ℝ) - (m:ℝ)) ^ 2) / (100 * m)) (|(k:ℝ) - (m:ℝ)| / 10)
+          ≤ ((((m:ℝ) - (k:ℝ) - 2) * ((m:ℝ) - (k:ℝ) - 1)) / (4 * m)) := by
+        have hS'1 : ((m:ℝ) - (k:ℝ))^2 / (16 * m)
+            ≤ ((m:ℝ) - (k:ℝ) - 2) * ((m:ℝ) - (k:ℝ) - 1) / (4 * m) := by
+          have e : ((m:ℝ) - (k:ℝ))^2 / (16 * m)
+              = (((m:ℝ) - (k:ℝ))^2 / 4) / (4 * m) := by
+            rw [div_div]
+            congr 1
+            ring
+          rw [e]
+          rw [div_eq_mul_inv, div_eq_mul_inv]
+          apply mul_le_mul_of_nonneg_right hkey2 (by positivity)
+        have habs : |(k:ℝ) - (m:ℝ)| = (m:ℝ) - (k:ℝ) := by
+          rw [abs_sub_comm]
+          exact abs_of_nonneg (by
+            have h : (k:ℝ) < (m:ℝ) := by exact_mod_cast hkm
+            linarith)
+        by_cases hd : (m:ℝ) - (k:ℝ) ≤ 10 * m
+        · rw [habs, min_eq_left]
+          · have h2 : ((k:ℝ) - (m:ℝ))^2 / (100 * m) ≤ ((m:ℝ) - (k:ℝ))^2 / (16 * m) := by
+              have e : ((k:ℝ) - (m:ℝ))^2 = ((m:ℝ) - (k:ℝ))^2 := by ring
+              rw [e]
+              apply div_le_div_of_nonneg_left (by positivity) (by positivity : (0:ℝ) < 16 * m) _
+              linarith [hm1]
+            exact le_trans h2 hS'1
+          · have e : ((k:ℝ) - (m:ℝ))^2 = ((m:ℝ) - (k:ℝ))^2 := by ring
+            rw [e, div_le_iff₀ (by positivity : (0:ℝ) < 100 * m)]
+            have hDnn : (0:ℝ) ≤ (m:ℝ) - (k:ℝ) := by
+              have h : (k:ℝ) < (m:ℝ) := by exact_mod_cast hkm
+              linarith
+            nlinarith [mul_nonneg hDnn (show (0:ℝ) ≤ 10 * m - ((m:ℝ) - (k:ℝ)) by linarith [hd])]
+        · push Not at hd
+          rw [habs, min_eq_right]
+          · have h2 : ((m:ℝ) - (k:ℝ)) / 10 ≤ ((m:ℝ) - (k:ℝ))^2 / (16 * m) := by
+              have hDpos : (0:ℝ) < (m:ℝ) - (k:ℝ) := by
+                have h : (k:ℝ) < (m:ℝ) := by exact_mod_cast hkm
+                linarith
+              have e : ((m:ℝ) - (k:ℝ)) / 10
+                  = ((m:ℝ) - (k:ℝ))^2 / (10 * ((m:ℝ) - (k:ℝ))) := by
+                have hDne : (m:ℝ) - (k:ℝ) ≠ 0 := ne_of_gt hDpos
+                have h10D : (10:ℝ) * ((m:ℝ) - (k:ℝ)) ≠ 0 := by positivity
+                field_simp
+              rw [e]
+              apply div_le_div_of_nonneg_left (by positivity) (by positivity : (0:ℝ) < 16 * m) _
+              linarith [hd]
+            exact le_trans h2 hS'1
+          · have e : ((k:ℝ) - (m:ℝ))^2 = ((m:ℝ) - (k:ℝ))^2 := by ring
+            rw [e]
+            have hDpos : (0:ℝ) < (m:ℝ) - (k:ℝ) := by
+              have h : (k:ℝ) < (m:ℝ) := by exact_mod_cast hkm
+              linarith
+            have e2 : ((m:ℝ) - (k:ℝ)) / 10
+                = ((m:ℝ) - (k:ℝ))^2 / (10 * ((m:ℝ) - (k:ℝ))) := by
+              have hDne : (m:ℝ) - (k:ℝ) ≠ 0 := ne_of_gt hDpos
+              have h10D : (10:ℝ) * ((m:ℝ) - (k:ℝ)) ≠ 0 := by positivity
+              field_simp
+            rw [e2]
+            apply div_le_div_of_nonneg_left (by positivity) (by positivity : (0:ℝ) < 100 * m) _
+            linarith [hd]
+      calc (Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k)
+          ≤ (2 / Real.sqrt m)
+            * Real.exp (-((((m:ℝ) - (k:ℝ) - 2) * ((m:ℝ) - (k:ℝ) - 1)) / (4 * m))) := hmkL
+        _ ≤ (2 / Real.sqrt m) * Real.exp (-min ((((k:ℝ) - (m:ℝ)) ^ 2) / (100 * m))
+              (|(k:ℝ) - (m:ℝ)| / 10)) := by
+            apply mul_le_mul_of_nonneg_left _ (by positivity)
+            apply Real.exp_le_exp.mpr
+            linarith [hminS']
+        _ = (1 / Real.sqrt m) * (2 * Real.exp (-min ((((k:ℝ) - (m:ℝ)) ^ 2) / (100 * m))
+              (|(k:ℝ) - (m:ℝ)| / 10))) := by ring
+        _ ≤ (1 / Real.sqrt m) * (4 * Real.exp (-min ((((k:ℝ) - (m:ℝ)) ^ 2) / (100 * m))
+              (|(k:ℝ) - (m:ℝ)| / 10))) := by
+            apply mul_le_mul_of_nonneg_left _ (by positivity)
+            have hpos : (0:ℝ) ≤ Real.exp (-min ((((k:ℝ) - (m:ℝ)) ^ 2) / (100 * m))
+                (|(k:ℝ) - (m:ℝ)| / 10)) := (Real.exp_pos _).le
+            linarith [hpos]
+        _ = 4 * Real.exp (-min ((((k:ℝ) - (m:ℝ)) ^ 2) / (100 * m))
+              (|(k:ℝ) - (m:ℝ)| / 10)) / Real.sqrt m := by ring
+
+
+  have loc_mass_bound (m : ℕ) (hm : 1 ≤ m) (k : ℕ) :
+      (Nat.choose (m + k - 1) k : ℝ) * (1/2:ℝ)^(m + k)
+        ≤ 4 * Real.exp (-min ((((k:ℝ) - (m:ℝ)) ^ 2) / (100 * m)) (|(k:ℝ) - (m:ℝ)| / 10))
+          / Real.sqrt m := by
+    by_cases hkm : m ≤ k
+    · exact loc_mass_bound_right m hm k hkm
+    · exact loc_mass_bound_left m hm k (by omega)
+
+
+  refine ⟨4, 1 / 10, by norm_num, by norm_num, ?_⟩
+  intro m hm L
+  have hmpos : (0 : ℝ) < (m : ℝ) := by exact_mod_cast hm
+  have hmne : (m : ℝ) ≠ 0 := ne_of_gt hmpos
+  have hsqrtpos : (0 : ℝ) < Real.sqrt m := Real.sqrt_pos.mpr hmpos
+  by_cases hL : L < (m : ℤ)
+  · have hzero : (∑' a : List ℕ,
+        if a.length = m ∧ (∀ x ∈ a, 1 ≤ x) ∧ (a.sum : ℤ) = L
+        then (1 / 2 : ℝ) ^ a.sum
+        else 0) = 0 := by
+      have hterm : ∀ a : List ℕ, (if a.length = m ∧ (∀ x ∈ a, 1 ≤ x) ∧ (a.sum : ℤ) = L
+          then (1 / 2 : ℝ) ^ a.sum else 0) = 0 := by
+        intro a
+        by_cases ha : a.length = m ∧ (∀ x ∈ a, 1 ≤ x) ∧ (a.sum : ℤ) = L
+        · obtain ⟨h1, h2, h3⟩ := ha
+          have hge : m ≤ a.sum := by
+            have hle := loc_sum_ge_len a h2
+            omega
+          have hgeZ : (m : ℤ) ≤ (a.sum : ℤ) := by exact_mod_cast hge
+          rw [h3] at hgeZ
+          omega
+        · rw [ite_eq_right ha]
+      rw [tsum_congr (fun a => hterm a), tsum_zero]
+    rw [hzero]
+    have henv_nn : 0 ≤ chernoffEnv (m : ℝ) ((1 / 10 : ℝ) * ((L : ℝ) - 2 * (m : ℝ))) := by
+      unfold chernoffEnv
+      exact (Real.exp_pos _).le
+    exact div_nonneg (mul_nonneg (by norm_num) henv_nn) hsqrtpos.le
+  · push Not at hL
+    obtain ⟨k, hk⟩ : ∃ k : ℕ, L = (m : ℤ) + (k : ℤ) := ⟨(L - (m : ℤ)).toNat, by omega⟩
+    rw [hk]
+    have hiff : ∀ a : List ℕ,
+        (a.length = m ∧ (∀ x ∈ a, 1 ≤ x) ∧ (a.sum : ℤ) = (m : ℤ) + (k : ℤ))
+          ↔ (a.length = m ∧ (∀ x ∈ a, 1 ≤ x) ∧ a.sum = m + k) := by
+      intro a
+      constructor
+      · intro h
+        refine ⟨h.1, h.2.1, ?_⟩
+        have hcast : (a.sum : ℤ) = ((m + k : ℕ) : ℤ) := by
+          rw [Nat.cast_add]
+          exact h.2.2
+        exact_mod_cast hcast
+      · intro h
+        refine ⟨h.1, h.2.1, ?_⟩
+        rw [← Nat.cast_add]
+        exact_mod_cast h.2.2
+    have hcong : (∑' a : List ℕ,
+        if a.length = m ∧ (∀ x ∈ a, 1 ≤ x) ∧ (a.sum : ℤ) = (m : ℤ) + (k : ℤ)
+        then (1 / 2 : ℝ) ^ a.sum else 0)
+        = (∑' a : List ℕ,
+          if a.length = m ∧ (∀ x ∈ a, 1 ≤ x) ∧ a.sum = m + k
+          then (1 / 2 : ℝ) ^ a.sum else 0) := by
+      apply tsum_congr
+      intro a
+      simp only [hiff a]
+    rw [hcong, loc_closed m hm k]
+    have hchoose : Nat.choose (m + k - 1) k = Nat.choose (m + k - 1) (m - 1) := by
+      rw [← Nat.choose_symm (show k ≤ m + k - 1 by omega)]
+      congr 1
+      omega
+    have henv : chernoffEnv (m : ℝ) ((1 / 10 : ℝ) * (((((m : ℤ) + (k : ℤ)) : ℤ) : ℝ) - 2 * (m : ℝ)))
+        = Real.exp (-min ((((k : ℝ) - (m : ℝ)) ^ 2) / (100 * (m : ℝ)))
+          (|(k : ℝ) - (m : ℝ)| / 10)) := by
+      unfold chernoffEnv
+      have h1 : (1 / 10 : ℝ) * (((((m : ℤ) + (k : ℤ)) : ℤ) : ℝ) - 2 * (m : ℝ))
+          = ((k : ℝ) - (m : ℝ)) / 10 := by
+        push_cast
+        ring
+      rw [h1]
+      have hA : (((k : ℝ) - (m : ℝ)) / 10) ^ 2 / (m : ℝ)
+          = ((k : ℝ) - (m : ℝ)) ^ 2 / (100 * (m : ℝ)) := by
+        rw [div_pow, div_div]
+        congr 1
+        ring
+      have hB : |((k : ℝ) - (m : ℝ)) / 10| = |(k : ℝ) - (m : ℝ)| / 10 := by
+        rw [abs_div, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ (10 : ℝ))]
+      rw [hA, hB]
+    rw [← hchoose, henv]
+    exact loc_mass_bound m hm k
 
 lemma exp_taylor_bound (x : ℝ) (hx : |x| ≤ 1) : |Real.exp x - 1 - x| ≤ x ^ 2 := by
   have h := Complex.norm_exp_sub_one_sub_id_le (x := (x : ℂ)) (by
