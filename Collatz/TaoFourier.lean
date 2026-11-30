@@ -1,6 +1,7 @@
 import Collatz.TaoMixing
 import Collatz.TaoChernoff
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds
+import Mathlib.Analysis.Complex.ExponentialBounds
 
 open Classical
 open Collatz.TaoSyracuse
@@ -333,18 +334,6 @@ noncomputable def Q (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) : ℝ :=
 instance for `Hold`, via Lemma 7.6): `exp(-min((x²+y²)/n, √(x²+y²)))`. -/
 noncomputable def chernoffEnv2 (n : ℝ) (x y : ℝ) : ℝ :=
   Real.exp (-min ((x ^ 2 + y ^ 2) / n) (Real.sqrt (x ^ 2 + y ^ 2)))
-
-/-- Lemma 2.2(i) for `Hold` (used by Lemma 7.7): the local limit bound for
-the sum of `k` iid copies of `Hold`, whose mean is `(4, 16)`. -/
-theorem holdChernoff :
-    ∃ C : ℝ, ∃ c : ℝ, 0 < C ∧ 0 < c ∧ ∀ k : ℕ, 1 ≤ k → ∀ j l : ℕ,
-      (∑' vs : List (ℕ × ℕ),
-        if vs.length = k ∧ vs.sum = (j, l)
-        then ((vs.map (fun v => holdProb v.1 v.2)).prod)
-        else 0)
-        ≤ C * chernoffEnv2 k (c * ((j : ℝ) - 4 * k)) (c * ((l : ℝ) - 16 * k))
-          / (k + 1) := by
-  sorry
 
 /-! ### Helpers for `lemma_7_6` (total mass, means, exponential tail) -/
 
@@ -2266,6 +2255,8204 @@ noncomputable def firstPassProb (s : ℕ) (j l : ℕ) : ℝ :=
     if firstPassLoc s vs = some (j, l)
     then ((vs.map (fun v => holdProb v.1 v.2)).prod)
     else 0
+
+/-! ### Helpers for `holdChernoff` (transplanted 2026-11-29)
+
+The transitive dependency closure of the `holdChernoff` proof from
+`~/workspace/scratch_holdchernoff.lean` (258 declarations, proved on the
+standard axioms with `C = 10^11`, `c = 1/10^7`). `holdChernoff` itself was
+moved here from its sketched position above: its proof needs the `g76` /
+`holdProb` helpers defined in the `lemma_7_6` section above, so the closure
+and the theorem live here, immediately before their consumer `lemma_7_7`. -/
+
+/-- The conditioned-Pascal PMF: `B' ~ Pascal(2, 1/2) | B' ≠ 3`. -/
+noncomputable def muB (b : ℕ) : ℝ := (4 / 3) * g76 b
+
+/-- The two-atom smoothing law: uniform on `{4, 5}`. -/
+noncomputable def nuB (b : ℕ) : ℝ :=
+  (1 / 2) * (if b = 4 then 1 else 0) + (1 / 2) * (if b = 5 then 1 else 0)
+
+/-- The remainder law in the mixture `muB = (1/3) * nuB + (2/3) * tauB`. -/
+noncomputable def tauB (b : ℕ) : ℝ :=
+  (muB b - (1 / 6) * (if b = 4 then 1 else 0) - (1 / 6) * (if b = 5 then 1 else 0)) * (3 / 2)
+
+lemma muB_apply (b : ℕ) : muB b = (4 / 3) * g76 b := rfl
+
+lemma muB_nonneg (b : ℕ) : 0 ≤ muB b := by
+  rw [muB_apply]
+  exact mul_nonneg (by norm_num) (g76_nonneg b)
+
+lemma muB_four : muB 4 = 1 / 4 := by
+  norm_num [muB, g76, pascalProb]
+
+lemma muB_five : muB 5 = 1 / 6 := by
+  norm_num [muB, g76, pascalProb]
+
+lemma summable_muB : Summable muB := by
+  have h : muB = fun b => (4 / 3 : ℝ) * g76 b := rfl
+  rw [h]
+  exact summable_g76.mul_left (4 / 3)
+
+lemma tsum_muB : (∑' b : ℕ, muB b) = 1 := by
+  have h : (∑' b : ℕ, muB b) = (4 / 3 : ℝ) * ∑' b : ℕ, g76 b := by
+    rw [show (fun b : ℕ => muB b) = (fun b : ℕ => (4 / 3 : ℝ) * g76 b) from rfl]
+    exact Summable.tsum_mul_left (4 / 3 : ℝ) summable_g76
+  rw [h, tsum_g76]
+  norm_num
+
+lemma nuB_nonneg (b : ℕ) : 0 ≤ nuB b := by
+  unfold nuB
+  positivity
+
+/-- Summability of a single-point indicator. -/
+lemma summable_ite_single (c : ℕ) :
+    Summable (fun b : ℕ => (if b = c then (1:ℝ) else 0)) :=
+  summable_of_ne_finset_zero (s := {c}) (by
+    intro b hb
+    rw [Finset.mem_singleton] at hb
+    rw [if_neg hb])
+
+lemma tauB_nonneg (b : ℕ) : 0 ≤ tauB b := by
+  have h : 0 ≤ muB b - (1 / 6) * (if b = 4 then (1:ℝ) else 0)
+      - (1 / 6) * (if b = 5 then (1:ℝ) else 0) := by
+    by_cases h4 : b = 4
+    · rw [h4]
+      norm_num [muB_four]
+    · by_cases h5 : b = 5
+      · rw [h5]
+        norm_num [muB_five]
+      · rw [if_neg h4, if_neg h5]
+        have h0 := muB_nonneg b
+        linarith
+  unfold tauB
+  exact mul_nonneg h (by norm_num)
+
+lemma tsum_tauB : (∑' b : ℕ, tauB b) = 1 := by
+  have h4 : (∑' b : ℕ, (if b = 4 then (1:ℝ) else 0)) = 1 := by
+    rw [tsum_eq_single 4 (by intro b hb; rw [ite_eq_right]; exact fun h => hb (by omega))]
+    simp
+  have h5 : (∑' b : ℕ, (if b = 5 then (1:ℝ) else 0)) = 1 := by
+    rw [tsum_eq_single 5 (by intro b hb; rw [ite_eq_right]; exact fun h => hb (by omega))]
+    simp
+  have hsum : Summable (fun b : ℕ => muB b - (1 / 6 : ℝ) * (if b = 4 then (1:ℝ) else 0)
+      - (1 / 6 : ℝ) * (if b = 5 then (1:ℝ) else 0)) :=
+    Summable.sub
+      (Summable.sub summable_muB (Summable.mul_left (1 / 6 : ℝ) (summable_ite_single 4)))
+      (Summable.mul_left (1 / 6 : ℝ) (summable_ite_single 5))
+  have hval : (∑' b : ℕ, tauB b) = (∑' b : ℕ, (muB b - (1 / 6 : ℝ) * (if b = 4 then (1:ℝ) else 0)
+      - (1 / 6 : ℝ) * (if b = 5 then (1:ℝ) else 0))) * (3 / 2 : ℝ) := by
+    rw [← hsum.tsum_mul_right]
+    apply tsum_congr
+    intro b
+    rfl
+  have hinner : (∑' b : ℕ, (muB b - (1 / 6 : ℝ) * (if b = 4 then (1:ℝ) else 0)
+      - (1 / 6 : ℝ) * (if b = 5 then (1:ℝ) else 0))) = 1 - 1 / 6 - 1 / 6 := by
+    have hs1 : Summable (fun b : ℕ => muB b - (1 / 6 : ℝ) * (if b = 4 then (1:ℝ) else 0)) :=
+      Summable.sub summable_muB (Summable.mul_left (1 / 6 : ℝ) (summable_ite_single 4))
+    rw [Summable.tsum_sub hs1 (Summable.mul_left (1 / 6 : ℝ) (summable_ite_single 5)),
+      Summable.tsum_sub summable_muB (Summable.mul_left (1 / 6 : ℝ) (summable_ite_single 4)),
+      (summable_ite_single 4).tsum_mul_left, (summable_ite_single 5).tsum_mul_left,
+      tsum_muB, h4, h5]
+    norm_num
+  rw [hval, hinner]
+  norm_num
+
+/-- The mixture identity: `muB = (1/3) * nuB + (2/3) * tauB`. -/
+lemma muB_mixture (b : ℕ) : muB b = (1 / 3) * nuB b + (2 / 3) * tauB b := by
+  unfold tauB nuB
+  by_cases h4 : b = 4
+  · rw [h4]
+    norm_num [muB_four]
+  · by_cases h5 : b = 5
+    · rw [h5]
+      norm_num [muB_five]
+    · rw [if_neg h4, if_neg h5]
+      ring
+
+/-- Central binomial bound (even case), as in `geomChernoffLocal`'s `loc_central`. -/
+lemma central_even (m : ℕ) :
+    (Nat.choose (2 * m) m : ℝ) ≤ 4 ^ m / Real.sqrt (3 * (m:ℝ) + 1) := by
+  induction m with
+  | zero => simp
+  | succ m ih =>
+    have hpos1 : (0:ℝ) < Real.sqrt (3 * (m:ℝ) + 1) := Real.sqrt_pos.mpr (by positivity)
+    have hpos2 : (0:ℝ) < Real.sqrt (3 * ((m:ℝ) + 1) + 1) := Real.sqrt_pos.mpr (by positivity)
+    have hstep : (Nat.choose (2 * (m + 1)) (m + 1) : ℝ)
+        = (Nat.choose (2 * m) m : ℝ) * (2 * (2 * (m:ℝ) + 1) / ((m:ℝ) + 1)) := by
+      have e1 : (Nat.choose (2 * m + 1) (m + 1) : ℝ) = Nat.choose (2 * m + 1) m := by
+        have h := Nat.choose_symm (show m + 1 ≤ 2 * m + 1 by omega : m + 1 ≤ 2 * m + 1)
+        rw [show (2 * m + 1) - (m + 1) = m by omega] at h
+        exact_mod_cast h.symm
+      have e2 : (Nat.choose (2 * m) m : ℝ) * (2 * (m:ℝ) + 1)
+          = Nat.choose (2 * m + 1) m * ((m:ℝ) + 1) := by
+        have h := Nat.choose_mul_succ_eq (2 * m) m
+        have h2 : (2 * m + 1 : ℕ) - m = m + 1 := by omega
+        rw [h2] at h
+        exact_mod_cast h
+      have e3 : (Nat.choose (2 * m + 1) (m + 1) : ℝ) * (2 * (m:ℝ) + 2)
+          = Nat.choose (2 * (m + 1)) (m + 1) * ((m:ℝ) + 1) := by
+        have h := Nat.choose_mul_succ_eq (2 * m + 1) (m + 1)
+        have h2 : (2 * m + 1 + 1 : ℕ) - (m + 1) = m + 1 := by omega
+        have h3 : (2 * m + 1 + 1 : ℕ) = 2 * (m + 1) := by omega
+        rw [h2, h3] at h
+        exact_mod_cast h
+      have hne : ((m:ℝ) + 1) ≠ 0 := by positivity
+      field_simp
+      have hA : (Nat.choose (2 * (m + 1)) (m + 1) : ℝ) * ((m:ℝ) + 1) * ((m:ℝ) + 1)
+          = (Nat.choose (2 * m) m : ℝ) * (2 * (m:ℝ) + 1) * (2 * (m:ℝ) + 2) := by
+        have e3' := e3
+        rw [e1] at e3'
+        calc (Nat.choose (2 * (m + 1)) (m + 1) : ℝ) * ((m:ℝ) + 1) * ((m:ℝ) + 1)
+            = (Nat.choose (2 * m + 1) m : ℝ) * (2 * (m:ℝ) + 2) * ((m:ℝ) + 1) := by
+              rw [e3']
+          _ = (Nat.choose (2 * m + 1) m : ℝ) * ((m:ℝ) + 1) * (2 * (m:ℝ) + 2) := by ring
+          _ = (Nat.choose (2 * m) m : ℝ) * (2 * (m:ℝ) + 1) * (2 * (m:ℝ) + 2) := by
+              rw [e2]
+      have hA2 : (Nat.choose (2 * (m + 1)) (m + 1) : ℝ) * ((m:ℝ) + 1) * ((m:ℝ) + 1)
+          = (Nat.choose (2 * m) m : ℝ) * 2 * (2 * (m:ℝ) + 1) * ((m:ℝ) + 1) := by
+        rw [hA]; ring
+      exact mul_right_cancel₀ hne hA2
+    rw [hstep]
+    push_cast
+    have hsq : ((2 * (m:ℝ) + 1) * Real.sqrt (3 * ((m:ℝ) + 1) + 1)) ^ 2
+        ≤ (2 * ((m:ℝ) + 1) * Real.sqrt (3 * (m:ℝ) + 1)) ^ 2 := by
+      rw [mul_pow, mul_pow, Real.sq_sqrt (by positivity), Real.sq_sqrt (by positivity)]
+      have hpoly : (2 * (m:ℝ) + 1) ^ 2 * (3 * ((m:ℝ) + 1) + 1)
+          = (2 * ((m:ℝ) + 1)) ^ 2 * (3 * (m:ℝ) + 1) - (m:ℝ) := by ring
+      rw [hpoly]
+      have h0 : (0:ℝ) ≤ (m:ℝ) := by positivity
+      linarith
+    have hle := (sq_le_sq₀ (by positivity : (0:ℝ) ≤ (2 * (m:ℝ) + 1) * Real.sqrt (3 * ((m:ℝ) + 1) + 1))
+      (by positivity : (0:ℝ) ≤ 2 * ((m:ℝ) + 1) * Real.sqrt (3 * (m:ℝ) + 1))).mp hsq
+    have hkey : (2 * (2 * (m:ℝ) + 1) / ((m:ℝ) + 1)) * (4 ^ m / Real.sqrt (3 * (m:ℝ) + 1))
+        ≤ 4 ^ (m + 1) / Real.sqrt (3 * ((m:ℝ) + 1) + 1) := by
+      have h4 : (4:ℝ) ^ (m + 1) = 4 * 4 ^ m := by rw [pow_succ]; ring
+      rw [h4, le_div_iff₀ hpos2, div_mul_div_comm, div_mul_eq_mul_div,
+        div_le_iff₀ (by positivity : (0:ℝ) < ((m:ℝ) + 1) * Real.sqrt (3 * (m:ℝ) + 1))]
+      have hle2 : (2 * (2 * (m:ℝ) + 1)) * Real.sqrt (3 * ((m:ℝ) + 1) + 1)
+          ≤ 4 * ((m:ℝ) + 1) * Real.sqrt (3 * (m:ℝ) + 1) := by linarith [hle]
+      calc (2 * (2 * (m:ℝ) + 1) * 4 ^ m) * Real.sqrt (3 * ((m:ℝ) + 1) + 1)
+          = 4 ^ m * ((2 * (2 * (m:ℝ) + 1)) * Real.sqrt (3 * ((m:ℝ) + 1) + 1)) := by ring
+        _ ≤ 4 ^ m * (4 * ((m:ℝ) + 1) * Real.sqrt (3 * (m:ℝ) + 1)) :=
+            mul_le_mul_of_nonneg_left hle2 (by positivity)
+        _ = (4 * 4 ^ m) * (((m:ℝ) + 1) * Real.sqrt (3 * (m:ℝ) + 1)) := by ring
+    calc (Nat.choose (2 * m) m : ℝ) * (2 * (2 * (m:ℝ) + 1) / ((m:ℝ) + 1))
+        ≤ (4 ^ m / Real.sqrt (3 * (m:ℝ) + 1)) * (2 * (2 * (m:ℝ) + 1) / ((m:ℝ) + 1)) :=
+          mul_le_mul_of_nonneg_right ih (by positivity)
+      _ = (2 * (2 * (m:ℝ) + 1) / ((m:ℝ) + 1)) * (4 ^ m / Real.sqrt (3 * (m:ℝ) + 1)) := by ring
+      _ ≤ 4 ^ (m + 1) / Real.sqrt (3 * ((m:ℝ) + 1) + 1) := hkey
+
+/-- Central binomial bound (odd case), from the even case. -/
+lemma central_odd (m : ℕ) :
+    (Nat.choose (2 * m + 1) m : ℝ) ≤ 2 ^ (2 * m + 1) / Real.sqrt (2 * (m:ℝ) + 2) := by
+  have hpos1 : (0:ℝ) < Real.sqrt (3 * (m:ℝ) + 1) := Real.sqrt_pos.mpr (by positivity)
+  have hpos2 : (0:ℝ) < Real.sqrt (2 * (m:ℝ) + 2) := Real.sqrt_pos.mpr (by positivity)
+  have hstep : (Nat.choose (2 * m + 1) m : ℝ)
+      = (Nat.choose (2 * m) m : ℝ) * ((2 * (m:ℝ) + 1) / ((m:ℝ) + 1)) := by
+    have h := Nat.choose_mul_succ_eq (2 * m) m
+    have h2 : (2 * m + 1 : ℕ) - m = m + 1 := by omega
+    rw [h2] at h
+    have h' : (Nat.choose (2 * m + 1) m : ℝ) * ((m:ℝ) + 1)
+        = (Nat.choose (2 * m) m : ℝ) * (2 * (m:ℝ) + 1) := by exact_mod_cast h.symm
+    have hne : ((m:ℝ) + 1) ≠ 0 := by positivity
+    rw [← mul_div_assoc, eq_div_iff hne]
+    exact h'
+  have hkey : (2 * (m:ℝ) + 1) * Real.sqrt (2 * (m:ℝ) + 2)
+      ≤ 2 * ((m:ℝ) + 1) * Real.sqrt (3 * (m:ℝ) + 1) := by
+    have hsq : ((2 * (m:ℝ) + 1) * Real.sqrt (2 * (m:ℝ) + 2)) ^ 2
+        ≤ (2 * ((m:ℝ) + 1) * Real.sqrt (3 * (m:ℝ) + 1)) ^ 2 := by
+      rw [mul_pow, mul_pow, Real.sq_sqrt (by positivity), Real.sq_sqrt (by positivity)]
+      have hpoly : (2 * (m:ℝ) + 1) ^ 2 * (2 * (m:ℝ) + 2)
+          = (2 * ((m:ℝ) + 1)) ^ 2 * (3 * (m:ℝ) + 1)
+            - (4 * (m:ℝ) ^ 3 + 12 * (m:ℝ) ^ 2 + 10 * (m:ℝ) + 2) := by ring
+      rw [hpoly]
+      have h0 : (0:ℝ) ≤ 4 * (m:ℝ) ^ 3 + 12 * (m:ℝ) ^ 2 + 10 * (m:ℝ) + 2 := by positivity
+      linarith
+    exact (sq_le_sq₀ (by positivity : (0:ℝ) ≤ (2 * (m:ℝ) + 1) * Real.sqrt (2 * (m:ℝ) + 2))
+      (by positivity : (0:ℝ) ≤ 2 * ((m:ℝ) + 1) * Real.sqrt (3 * (m:ℝ) + 1))).mp hsq
+  have hmul : (4:ℝ)^m * (2 * (m:ℝ) + 1) * Real.sqrt (2 * (m:ℝ) + 2)
+      ≤ (2 * 4 ^ m) * (((m:ℝ) + 1) * Real.sqrt (3 * (m:ℝ) + 1)) := by
+    have h4' : (0:ℝ) < (4:ℝ)^m := by positivity
+    calc (4:ℝ)^m * (2 * (m:ℝ) + 1) * Real.sqrt (2 * (m:ℝ) + 2)
+        = (4:ℝ)^m * ((2 * (m:ℝ) + 1) * Real.sqrt (2 * (m:ℝ) + 2)) := by ring
+      _ ≤ (4:ℝ)^m * (2 * ((m:ℝ) + 1) * Real.sqrt (3 * (m:ℝ) + 1)) :=
+          mul_le_mul_of_nonneg_left hkey (le_of_lt h4')
+      _ = (2 * 4 ^ m) * (((m:ℝ) + 1) * Real.sqrt (3 * (m:ℝ) + 1)) := by ring
+  rw [hstep]
+  have h2m : (2:ℝ) ^ (2 * m + 1) = 2 * 4 ^ m := by
+    rw [pow_succ, pow_mul, show (2:ℝ)^2 = 4 by norm_num, mul_comm]
+  rw [h2m]
+  have hle : (Nat.choose (2 * m) m : ℝ) * ((2 * (m:ℝ) + 1) / ((m:ℝ) + 1))
+      ≤ (4 ^ m / Real.sqrt (3 * (m:ℝ) + 1)) * ((2 * (m:ℝ) + 1) / ((m:ℝ) + 1)) :=
+    mul_le_mul_of_nonneg_right (central_even m) (by positivity)
+  refine le_trans hle ?_
+  rw [le_div_iff₀ hpos2, div_mul_eq_mul_div, div_mul_eq_mul_div, div_le_iff₀ hpos1,
+    mul_div_assoc', div_mul_eq_mul_div,
+    div_le_iff₀ (by positivity : (0:ℝ) < (m:ℝ) + 1)]
+  calc (4:ℝ)^m * (2 * (m:ℝ) + 1) * Real.sqrt (2 * (m:ℝ) + 2)
+      ≤ (2 * 4 ^ m) * (((m:ℝ) + 1) * Real.sqrt (3 * (m:ℝ) + 1)) := hmul
+    _ = (2 * 4 ^ m) * Real.sqrt (3 * (m:ℝ) + 1) * ((m:ℝ) + 1) := by ring
+
+/-- The binomial point-mass bound: `C(g,b) / 2^g ≤ 1/√(g+1)`. -/
+lemma binom_peak (g b : ℕ) : (Nat.choose g b : ℝ) / 2 ^ g ≤ 1 / Real.sqrt (g + 1) := by
+  rcases Nat.even_or_odd g with ⟨m, hm⟩ | ⟨m, hm⟩
+  · subst hm
+    rw [← two_mul m]
+    have hmid : (Nat.choose (2 * m) b : ℝ) ≤ (Nat.choose (2 * m) m : ℝ) := by
+      have h := Nat.choose_le_middle b (2 * m)
+      have hdiv : (2 * m) / 2 = m := by omega
+      rw [hdiv] at h
+      exact_mod_cast h
+    have h2 : (2:ℝ) ^ (2 * m) = 4 ^ m := by
+      rw [pow_mul]; norm_num
+    rw [h2, div_le_iff₀ (by positivity : (0:ℝ) < (4:ℝ)^m), one_div, inv_mul_eq_div]
+    push_cast
+    have hpos : (0:ℝ) < Real.sqrt (2 * (m:ℝ) + 1) := Real.sqrt_pos.mpr (by positivity)
+    have h3 : (4:ℝ)^m / Real.sqrt (3 * (m:ℝ) + 1) ≤ 4 ^ m / Real.sqrt (2 * (m:ℝ) + 1) := by
+      apply div_le_div_of_nonneg_left (by positivity) hpos
+      exact Real.sqrt_le_sqrt (by linarith [Nat.cast_nonneg (α := ℝ) m])
+    exact le_trans (le_trans hmid (central_even m)) h3
+  · subst hm
+    have hmid : (Nat.choose (2 * m + 1) b : ℝ) ≤ (Nat.choose (2 * m + 1) m : ℝ) := by
+      have h := Nat.choose_le_middle b (2 * m + 1)
+      have hdiv : (2 * m + 1) / 2 = m := by omega
+      rw [hdiv] at h
+      exact_mod_cast h
+    rw [div_le_iff₀ (by positivity : (0:ℝ) < (2:ℝ)^(2 * m + 1)), one_div, inv_mul_eq_div]
+    push_cast
+    have hpos : (0:ℝ) < Real.sqrt (2 * (m:ℝ) + 1 + 1) := Real.sqrt_pos.mpr (by positivity)
+    have h3 : (2:ℝ)^(2 * m + 1) / Real.sqrt (2 * (m:ℝ) + 2)
+        ≤ 2 ^ (2 * m + 1) / Real.sqrt (2 * (m:ℝ) + 1 + 1) := by
+      apply div_le_div_of_nonneg_left (by positivity) hpos
+      apply Real.sqrt_le_sqrt
+      linarith [Nat.cast_nonneg (α := ℝ) m]
+    exact le_trans (le_trans hmid (central_odd m)) h3
+
+/-- The fiber tsum: total weight of length-`m` lists with sum `s` under weight `f`. -/
+noncomputable def fiberT (f : ℕ → ℝ) (m s : ℕ) : ℝ :=
+  ∑' bs : List ℕ, if bs.length = m ∧ bs.sum = s then (bs.map f).prod else 0
+
+/-- General cons decomposition for tsums over lists with a length and sum condition. -/
+lemma tsum_list_cons (Φ : List ℕ → ℝ) (m s : ℕ)
+    (hsum : Summable (fun p : ℕ × List ℕ =>
+      if p.2.length = m ∧ p.1 + p.2.sum = s then Φ (p.1 :: p.2) else 0))
+    (hsum_fib : ∀ b : ℕ, Summable (fun bs : List ℕ =>
+      if bs.length = m ∧ b + bs.sum = s then Φ (b :: bs) else 0)) :
+    (∑' bs : List ℕ, if bs.length = m + 1 ∧ bs.sum = s then Φ bs else 0)
+      = ∑' b : ℕ, ∑' bs : List ℕ,
+        if bs.length = m ∧ b + bs.sum = s then Φ (b :: bs) else 0 := by
+  have hi : Function.Injective
+      (fun p : Function.support (fun p : ℕ × List ℕ =>
+        if p.2.length = m ∧ p.1 + p.2.sum = s then Φ (p.1 :: p.2) else 0) => p.1.1 :: p.1.2) := by
+    intro ⟨p, hp⟩ ⟨q, hq⟩ h
+    dsimp only at h
+    injection h with h1 h2
+    exact Subtype.ext (Prod.ext h1 h2)
+  have hf : Function.support (fun a : List ℕ => if a.length = m + 1 ∧ a.sum = s then Φ a else 0) ⊆
+      Set.range (fun p : Function.support (fun p : ℕ × List ℕ =>
+        if p.2.length = m ∧ p.1 + p.2.sum = s then Φ (p.1 :: p.2) else 0) => p.1.1 :: p.1.2) := by
+    intro a ha
+    have hne : (if a.length = m + 1 ∧ a.sum = s then Φ a else 0) ≠ 0 := ha
+    by_cases hPc : a.length = m + 1 ∧ a.sum = s
+    · obtain ⟨x, b, rfl⟩ : ∃ x b, a = x :: b := by
+        cases a with
+        | nil => simp at hPc
+        | cons x b => exact ⟨x, b, rfl⟩
+      have hb : b.length = m := by
+        have h2 : (x :: b).length = m + 1 := hPc.1
+        simpa using h2
+      have hsum : x + b.sum = s := by
+        have h2 : (x :: b).sum = s := hPc.2
+        simpa using h2
+      have hΦ : Φ (x :: b) ≠ 0 := by
+        have hPc' : (x :: b).length = m + 1 ∧ (x :: b).sum = s := ⟨by simp [hb], by simp [hsum]⟩
+        rw [ite_eq_left hPc'] at hne
+        exact hne
+      have hGne : (if b.length = m ∧ x + b.sum = s then Φ (x :: b) else 0) ≠ 0 := by
+        rw [ite_eq_left ⟨hb, hsum⟩]
+        exact hΦ
+      exact ⟨⟨(x, b), hGne⟩, rfl⟩
+    · exact absurd (ite_eq_right hPc) hne
+  have hfg : ∀ x : Function.support (fun p : ℕ × List ℕ =>
+      if p.2.length = m ∧ p.1 + p.2.sum = s then Φ (p.1 :: p.2) else 0),
+      (if (x.1.1 :: x.1.2).length = m + 1 ∧ (x.1.1 :: x.1.2).sum = s then Φ (x.1.1 :: x.1.2) else 0)
+      = (if x.1.2.length = m ∧ x.1.1 + x.1.2.sum = s then Φ (x.1.1 :: x.1.2) else 0) := by
+    intro ⟨p, hp⟩
+    have hplen : p.2.length = m := by
+      by_contra hcon
+      apply hp
+      show (if p.2.length = m ∧ p.1 + p.2.sum = s then Φ (p.1 :: p.2) else 0) = 0
+      rw [ite_eq_right (fun h => hcon h.1)]
+    have hpsum : p.1 + p.2.sum = s := by
+      by_contra hcon
+      apply hp
+      show (if p.2.length = m ∧ p.1 + p.2.sum = s then Φ (p.1 :: p.2) else 0) = 0
+      rw [ite_eq_right (fun h => hcon h.2)]
+    have hcond : (p.1 :: p.2).length = m + 1 ∧ (p.1 :: p.2).sum = s := by
+      refine ⟨by simp [hplen], by simp [hpsum]⟩
+    rw [ite_eq_left hcond, ite_eq_left ⟨hplen, hpsum⟩]
+  have hval : (∑' bs : List ℕ, if bs.length = m + 1 ∧ bs.sum = s then Φ bs else 0)
+      = ∑' p : ℕ × List ℕ, (if p.2.length = m ∧ p.1 + p.2.sum = s then Φ (p.1 :: p.2) else 0) :=
+    tsum_eq_tsum_of_ne_zero_bij (fun p : Function.support (fun p : ℕ × List ℕ =>
+      if p.2.length = m ∧ p.1 + p.2.sum = s then Φ (p.1 :: p.2) else 0) => p.1.1 :: p.1.2) hi hf hfg
+  rw [hval, hsum.tsum_prod' hsum_fib]
+
+/-- The cons step for `fiberT`, in the `b + sum = s` form. -/
+lemma fiberT_cons (f : ℕ → ℝ) (hf : Summable f) (hfn : ∀ b, 0 ≤ f b) (m s : ℕ) :
+    fiberT f (m + 1) s
+      = ∑' b : ℕ, f b * (∑' bs : List ℕ,
+          if bs.length = m ∧ b + bs.sum = s then (bs.map f).prod else 0) := by
+  have hprod_nonneg : ∀ bs : List ℕ, 0 ≤ (bs.map f).prod := fun bs =>
+    List.prod_nonneg (fun x hx => by
+      simp only [List.mem_map] at hx
+      obtain ⟨y, _, rfl⟩ := hx
+      exact hfn y)
+  have hsum : Summable (fun p : ℕ × List ℕ =>
+      if p.2.length = m ∧ p.1 + p.2.sum = s then ((p.1 :: p.2).map f).prod else 0) := by
+    apply Summable.of_nonneg_of_le
+      (f := fun p : ℕ × List ℕ => f p.1 * (if p.2.length = m then (p.2.map f).prod else 0))
+    · intro p
+      by_cases h : p.2.length = m ∧ p.1 + p.2.sum = s
+      · rw [ite_eq_left h, List.map_cons, List.prod_cons]
+        exact mul_nonneg (hfn p.1) (hprod_nonneg p.2)
+      · rw [ite_eq_right h]
+    · intro p
+      by_cases h : p.2.length = m ∧ p.1 + p.2.sum = s
+      · rw [ite_eq_left h, ite_eq_left h.1, List.map_cons, List.prod_cons]
+      · rw [ite_eq_right h]
+        apply mul_nonneg (hfn p.1)
+        by_cases h2 : p.2.length = m
+        · rw [ite_eq_left h2]
+          exact hprod_nonneg p.2
+        · rw [ite_eq_right h2]
+    · apply summable_mul_of_summable_norm
+        (f := fun x : ℕ => f x)
+        (g := fun bs : List ℕ => if bs.length = m then (bs.map f).prod else 0)
+      · have heq : (fun x : ℕ => ‖f x‖) = f := by
+          funext x
+          rw [Real.norm_eq_abs, abs_of_nonneg (hfn x)]
+        rw [heq]
+        exact hf
+      · have heq : (fun bs : List ℕ => ‖if bs.length = m then (bs.map f).prod else 0‖)
+            = (fun bs : List ℕ => if bs.length = m then (bs.map f).prod else 0) := by
+          funext bs
+          by_cases hb : bs.length = m
+          · rw [ite_eq_left hb, Real.norm_eq_abs, abs_of_nonneg (hprod_nonneg bs)]
+          · rw [ite_eq_right hb, norm_zero]
+        rw [heq]
+        exact (list_tsum_prod f hfn hf m).1
+  have hinner : ∀ b : ℕ, Summable (fun bs : List ℕ =>
+      if bs.length = m ∧ b + bs.sum = s then ((b :: bs).map f).prod else 0) := by
+    intro b
+    have hinner' : Summable (fun bs : List ℕ =>
+        if bs.length = m ∧ b + bs.sum = s then (bs.map f).prod else 0) := by
+      apply Summable.of_nonneg_of_le (f := fun bs : List ℕ =>
+        if bs.length = m then (bs.map f).prod else 0)
+      · intro bs
+        by_cases hcond : bs.length = m ∧ b + bs.sum = s
+        · rw [ite_eq_left hcond]
+          exact hprod_nonneg bs
+        · rw [ite_eq_right hcond]
+      · intro bs
+        by_cases hcond : bs.length = m ∧ b + bs.sum = s
+        · rw [ite_eq_left hcond, ite_eq_left hcond.1]
+        · rw [ite_eq_right hcond]
+          by_cases h2 : bs.length = m
+          · rw [ite_eq_left h2]
+            exact hprod_nonneg bs
+          · rw [ite_eq_right h2]
+      · exact (list_tsum_prod f hfn hf m).1
+    have heq : (fun bs : List ℕ => if bs.length = m ∧ b + bs.sum = s then ((b :: bs).map f).prod else 0)
+        = (fun bs : List ℕ => f b * (if bs.length = m ∧ b + bs.sum = s then (bs.map f).prod else 0)) := by
+      funext bs
+      by_cases hcond : bs.length = m ∧ b + bs.sum = s
+      · rw [ite_eq_left hcond, ite_eq_left hcond, List.map_cons, List.prod_cons]
+      · rw [ite_eq_right hcond, ite_eq_right hcond, mul_zero]
+    rw [heq]
+    exact hinner'.mul_left (f b)
+  have h := tsum_list_cons (fun bs : List ℕ => (bs.map f).prod) m s hsum hinner
+  show (∑' bs : List ℕ, if bs.length = m + 1 ∧ bs.sum = s then (bs.map f).prod else 0) = _
+  rw [h]
+  apply tsum_congr
+  intro b
+  have hinner2 : Summable (fun bs : List ℕ =>
+      if bs.length = m ∧ b + bs.sum = s then (bs.map f).prod else 0) := by
+    apply Summable.of_nonneg_of_le (f := fun bs : List ℕ =>
+      if bs.length = m then (bs.map f).prod else 0)
+    · intro bs
+      by_cases hcond : bs.length = m ∧ b + bs.sum = s
+      · rw [ite_eq_left hcond]
+        exact hprod_nonneg bs
+      · rw [ite_eq_right hcond]
+    · intro bs
+      by_cases hcond : bs.length = m ∧ b + bs.sum = s
+      · rw [ite_eq_left hcond, ite_eq_left hcond.1]
+      · rw [ite_eq_right hcond]
+        by_cases h2 : bs.length = m
+        · rw [ite_eq_left h2]
+          exact hprod_nonneg bs
+        · rw [ite_eq_right h2]
+    · exact (list_tsum_prod f hfn hf m).1
+  rw [← hinner2.tsum_mul_left]
+  apply tsum_congr
+  intro bs
+  by_cases hcond : bs.length = m ∧ b + bs.sum = s
+  · rw [ite_eq_left hcond, ite_eq_left hcond, List.map_cons, List.prod_cons]
+  · rw [ite_eq_right hcond, ite_eq_right hcond, mul_zero]
+
+/-- Conversion: the `b + sum = s` inner tsum equals `fiberT f m (s - b)` when `f 0 = 0` and `m ≥ 1`. -/
+lemma fiberT_shift (f : ℕ → ℝ) (hf0 : f 0 = 0) {m : ℕ} (hm : 1 ≤ m) (s b : ℕ) :
+    (∑' bs : List ℕ, if bs.length = m ∧ b + bs.sum = s then (bs.map f).prod else 0)
+      = fiberT f m (s - b) := by
+  by_cases hle : b ≤ s
+  · apply tsum_congr
+    intro bs
+    by_cases hcond : bs.length = m ∧ b + bs.sum = s
+    · have hcond' : bs.length = m ∧ bs.sum = s - b := ⟨hcond.1, by omega⟩
+      rw [ite_eq_left hcond, ite_eq_left hcond']
+    · have hcond' : ¬(bs.length = m ∧ bs.sum = s - b) := by
+        intro h
+        apply hcond
+        exact ⟨h.1, by omega⟩
+      rw [ite_eq_right hcond, ite_eq_right hcond']
+  · have hL : (∑' bs : List ℕ, if bs.length = m ∧ b + bs.sum = s then (bs.map f).prod else 0) = 0 := by
+      have hfun : (fun bs : List ℕ => if bs.length = m ∧ b + bs.sum = s then (bs.map f).prod else 0)
+          = fun _ => 0 := by
+        funext bs
+        by_cases hcond : bs.length = m ∧ b + bs.sum = s
+        · exfalso
+          omega
+        · rw [ite_eq_right hcond]
+      rw [hfun, tsum_zero]
+    have hR : fiberT f m (s - b) = 0 := by
+      have hsb : s - b = 0 := by omega
+      rw [hsb]
+      show (∑' bs : List ℕ, if bs.length = m ∧ bs.sum = 0 then (bs.map f).prod else 0) = 0
+      have hfun : (fun bs : List ℕ => if bs.length = m ∧ bs.sum = 0 then (bs.map f).prod else 0)
+          = fun _ => 0 := by
+        funext bs
+        by_cases hcond : bs.length = m ∧ bs.sum = 0
+        · have hall : ∀ x ∈ bs, x = 0 := List.sum_eq_zero_iff.mp hcond.2
+          obtain ⟨y, ys, rfl⟩ : ∃ y ys, bs = y :: ys := by
+            cases bs with
+            | nil => simp only [List.length_nil] at hcond; omega
+            | cons y ys => exact ⟨y, ys, rfl⟩
+          have hy : y = 0 := hall y (by simp)
+          have h0mem : (0:ℝ) ∈ (y :: ys).map f := by
+            rw [List.mem_map]
+            exact ⟨y, by simp, by rw [hy]; exact hf0⟩
+          have hprod0 : ((y :: ys).map f).prod = 0 := List.prod_eq_zero_iff.mpr h0mem
+          rw [ite_eq_left hcond, hprod0]
+        · rw [ite_eq_right hcond]
+      rw [hfun, tsum_zero]
+    rw [hL, hR]
+
+/-- The cons step for `fiberT` in subtraction form (needs `f 0 = 0`, `m ≥ 1`). -/
+lemma fiberT_cons_sub (f : ℕ → ℝ) (hf : Summable f) (hfn : ∀ b, 0 ≤ f b) (hf0 : f 0 = 0)
+    {m : ℕ} (hm : 1 ≤ m) (s : ℕ) :
+    fiberT f (m + 1) s = ∑' b : ℕ, f b * fiberT f m (s - b) := by
+  rw [fiberT_cons f hf hfn m s]
+  apply tsum_congr
+  intro b
+  rw [fiberT_shift f hf0 hm s b]
+
+/-- The length-1 fiber is the weight itself. -/
+lemma fiberT_one (f : ℕ → ℝ) (s : ℕ) : fiberT f 1 s = f s := by
+  show (∑' bs : List ℕ, if bs.length = 1 ∧ bs.sum = s then (bs.map f).prod else 0) = f s
+  rw [tsum_eq_single [s]]
+  · simp
+  · intro bs hbs
+    by_cases hcond : bs.length = 1 ∧ bs.sum = s
+    · exfalso
+      apply hbs
+      obtain ⟨x, rfl⟩ : ∃ x, bs = [x] := by
+        cases bs with
+        | nil => simp at hcond
+        | cons x xs =>
+          cases xs with
+          | nil => exact ⟨x, rfl⟩
+          | cons y ys => simp at hcond
+      have hx : x = s := by simpa using hcond.2
+      rw [hx]
+    · rw [ite_eq_right hcond]
+
+/-- Fibers are nonnegative. -/
+lemma fiberT_nonneg (f : ℕ → ℝ) (hfn : ∀ b, 0 ≤ f b) (m s : ℕ) : 0 ≤ fiberT f m s := by
+  unfold fiberT
+  apply tsum_nonneg
+  intro bs
+  by_cases hcond : bs.length = m ∧ bs.sum = s
+  · rw [ite_eq_left hcond]
+    exact List.prod_nonneg (fun x hx => by
+      simp only [List.mem_map] at hx
+      obtain ⟨y, _, rfl⟩ := hx
+      exact hfn y)
+  · rw [ite_eq_right hcond]
+
+/-- A fiber is at most the total mass, which is 1 for a probability weight. -/
+lemma fiberT_le_one (f : ℕ → ℝ) (hfn : ∀ b, 0 ≤ f b) (hf : Summable f)
+    (htsum : ∑' b, f b = 1) (m s : ℕ) : fiberT f m s ≤ 1 := by
+  have hprod_nonneg : ∀ bs : List ℕ, 0 ≤ (bs.map f).prod := fun bs =>
+    List.prod_nonneg (fun x hx => by
+      simp only [List.mem_map] at hx
+      obtain ⟨y, _, rfl⟩ := hx
+      exact hfn y)
+  have hle : fiberT f m s ≤ ∑' bs : List ℕ, (if bs.length = m then (bs.map f).prod else 0) := by
+    unfold fiberT
+    apply Summable.tsum_le_tsum
+    · intro bs
+      by_cases hcond : bs.length = m ∧ bs.sum = s
+      · rw [ite_eq_left hcond, ite_eq_left hcond.1]
+      · rw [ite_eq_right hcond]
+        by_cases h2 : bs.length = m
+        · rw [ite_eq_left h2]
+          exact hprod_nonneg bs
+        · rw [ite_eq_right h2]
+    · apply Summable.of_nonneg_of_le (f := fun bs : List ℕ =>
+        if bs.length = m then (bs.map f).prod else 0)
+      · intro bs
+        by_cases hcond : bs.length = m ∧ bs.sum = s
+        · rw [ite_eq_left hcond]
+          exact hprod_nonneg bs
+        · rw [ite_eq_right hcond]
+      · intro bs
+        by_cases hcond : bs.length = m ∧ bs.sum = s
+        · rw [ite_eq_left hcond, ite_eq_left hcond.1]
+        · rw [ite_eq_right hcond]
+          by_cases h2 : bs.length = m
+          · rw [ite_eq_left h2]
+            exact hprod_nonneg bs
+          · rw [ite_eq_right h2]
+      · exact (list_tsum_prod f hfn hf m).1
+    · exact (list_tsum_prod f hfn hf m).1
+  calc fiberT f m s ≤ ∑' bs : List ℕ, (if bs.length = m then (bs.map f).prod else 0) := hle
+    _ = (∑' b : ℕ, f b) ^ m := (list_tsum_prod f hfn hf m).2
+    _ = 1 := by rw [htsum]; simp
+
+/-- Single-step ratio for the fair-binomial mass `C(g, e) / 2^g`. -/
+lemma binom_step (g e : ℕ) (he : e < g) :
+    (Nat.choose g (e + 1) : ℝ) * (1 / 2 : ℝ) ^ g
+      = ((Nat.choose g e : ℝ) * (1 / 2 : ℝ) ^ g)
+        * (((g - e : ℕ) : ℝ) / ((e + 1 : ℕ) : ℝ)) := by
+  have keyR : (Nat.choose g (e + 1) : ℝ) * ((e : ℝ) + 1)
+      = (Nat.choose g e : ℝ) * ((g : ℝ) - e) := by
+    have h2 := congrArg (fun n : ℕ => (n : ℝ)) (Nat.choose_succ_right_eq g e)
+    push_cast at h2
+    rwa [Nat.cast_sub (le_of_lt he)] at h2
+  have hne : ((e : ℝ) + 1) ≠ 0 := by positivity
+  have hC : (Nat.choose g (e + 1) : ℝ)
+      = (Nat.choose g e : ℝ) * (((g : ℝ) - e) / ((e : ℝ) + 1)) := by
+    rw [← mul_div_assoc, eq_div_iff hne]
+    exact keyR
+  have hge : ((g - e : ℕ) : ℝ) = (g : ℝ) - e := by
+    rw [Nat.cast_sub (le_of_lt he)]
+  have he1 : ((e + 1 : ℕ) : ℝ) = (e : ℝ) + 1 := by push_cast; ring
+  rw [hC, hge, he1]
+  ring
+
+/-- Envelope conversion: the Gaussian factor from the peak distance `d`
+dominates the Chernoff envelope in the deviation `D`, when `|D - d| ≤ 1/2`. -/
+lemma binom_conv (g : ℕ) (hg : 1 ≤ g) (d D : ℝ) (hd : 0 ≤ d) (hD : 0 ≤ D)
+    (hclose : |D - d| ≤ 1 / 2) :
+    Real.exp (-(d ^ 2 / ((g : ℝ) + 1)))
+      ≤ 2 * Real.exp (-min (D ^ 2 / (64 * (g : ℝ))) (D / 8)) := by
+  have hg1 : (1 : ℝ) ≤ (g : ℝ) := by exact_mod_cast hg
+  have hlog2 : (1 / 8 : ℝ) ≤ Real.log 2 := by
+    have key : Real.log (1 / (1 + 1 : ℝ)) ≤ (1 / (1 + 1 : ℝ)) - 1 :=
+      Real.log_le_sub_one_of_pos (by norm_num)
+    rw [Real.log_div (by norm_num) (by norm_num), Real.log_one] at key
+    have h2 : (1 : ℝ) + 1 = 2 := by norm_num
+    rw [h2] at key
+    norm_num at key
+    linarith
+  have hmin : min (D ^ 2 / (64 * (g : ℝ))) (D / 8)
+      ≤ d ^ 2 / ((g : ℝ) + 1) + Real.log 2 := by
+    by_cases hD1 : D ≤ 1
+    · calc min (D ^ 2 / (64 * (g : ℝ))) (D / 8) ≤ D / 8 := min_le_right _ _
+        _ ≤ 1 / 8 := by linarith
+        _ ≤ Real.log 2 := hlog2
+        _ ≤ d ^ 2 / ((g : ℝ) + 1) + Real.log 2 := by
+            have hnn : (0 : ℝ) ≤ d ^ 2 / ((g : ℝ) + 1) := by positivity
+            linarith
+    · have hdD : D / 2 ≤ d := by
+        have h := abs_le.mp hclose
+        linarith
+      have h1 : D ^ 2 / (64 * (g : ℝ)) ≤ d ^ 2 / ((g : ℝ) + 1) := by
+        have h2 : D ^ 2 / 4 ≤ d ^ 2 := by
+          have h3 : (D / 2) ^ 2 ≤ d ^ 2 := pow_le_pow_left₀ (by linarith) hdD 2
+          rwa [div_pow, show (2 : ℝ) ^ 2 = 4 by norm_num] at h3
+        calc D ^ 2 / (64 * (g : ℝ)) ≤ D ^ 2 / (4 * ((g : ℝ) + 1)) := by
+              apply div_le_div_of_nonneg_left (by positivity : (0 : ℝ) ≤ D ^ 2)
+                (by positivity : (0 : ℝ) < 4 * ((g : ℝ) + 1)) _
+              nlinarith [hg1]
+          _ = (D ^ 2 / 4) / ((g : ℝ) + 1) := by
+              rw [div_div]
+          _ ≤ d ^ 2 / ((g : ℝ) + 1) := by
+              apply div_le_div_of_nonneg_right h2 (by positivity)
+      have hlognn : (0 : ℝ) ≤ Real.log 2 := Real.log_nonneg (by norm_num)
+      exact (le_trans (min_le_left _ _) h1).trans (le_add_of_nonneg_right hlognn)
+  rw [show (2 : ℝ) = Real.exp (Real.log 2) by rw [Real.exp_log (by norm_num)],
+    ← Real.exp_add]
+  apply Real.exp_le_exp.mpr
+  linarith [hmin]
+
+/-- Local bound for the fair-binomial mass `C(g, e) / 2^g`: peak `1/√(g+1)`
+times a Chernoff envelope in the deviation from `g/2`. -/
+lemma binom_half_local (g e : ℕ) :
+    (Nat.choose g e : ℝ) * (1 / 2 : ℝ) ^ g
+      ≤ 2 * chernoffEnv (g : ℝ) ((1 / 8 : ℝ) * ((e : ℝ) - (g : ℝ) / 2))
+        / Real.sqrt (g + 1) := by
+  by_cases heg : e ≤ g
+  swap
+  · have h0 : Nat.choose g e = 0 := Nat.choose_eq_zero_of_lt (by omega)
+    rw [h0]
+    simp only [Nat.cast_zero, zero_mul]
+    apply div_nonneg _ (Real.sqrt_nonneg _)
+    apply mul_nonneg (by norm_num : (0 : ℝ) ≤ 2)
+    exact Real.exp_nonneg _
+  by_cases hg0 : g = 0
+  · subst hg0
+    have he0 : e = 0 := by omega
+    subst he0
+    simp [chernoffEnv]
+  -- Peak index `a = ⌈g/2⌉`.
+  set a : ℕ := (g + 1) / 2 with ha
+  have ha1 : g ≤ 2 * a := by omega
+  have ha2 : 2 * a ≤ g + 1 := by omega
+  have hag : (g : ℝ) / 2 ≤ (a : ℝ) := by
+    have h : (g : ℝ) ≤ 2 * (a : ℝ) := by exact_mod_cast ha1
+    linarith
+  have hag2 : (a : ℝ) ≤ (g : ℝ) / 2 + 1 / 2 := by
+    have h : 2 * (a : ℝ) ≤ (g : ℝ) + 1 := by exact_mod_cast ha2
+    linarith
+  have hg1 : 1 ≤ g := by omega
+  -- Product identity from the peak.
+  have prod_id : ∀ e : ℕ, a ≤ e → e ≤ g →
+      (Nat.choose g e : ℝ) * (1 / 2 : ℝ) ^ g
+        = ((Nat.choose g a : ℝ) * (1 / 2 : ℝ) ^ g)
+          * ∏ j ∈ Finset.Icc (a + 1) e,
+              (((g - (j - 1) : ℕ) : ℝ) / ((j : ℕ) : ℝ)) := by
+    intro e hae heg
+    induction e, hae using Nat.le_induction with
+    | base =>
+      rw [Finset.Icc_eq_empty (by omega : ¬ a + 1 ≤ a)]
+      simp
+    | succ e he ih =>
+      rw [Finset.prod_Icc_succ_top (by omega : a + 1 ≤ e + 1)]
+      rw [binom_step g e (by omega), ih (by omega)]
+      have h1 : ((g - (e + 1 - 1) : ℕ) : ℝ) = ((g - e : ℕ) : ℝ) := by
+        rw [Nat.add_sub_cancel]
+      rw [h1]
+      ring
+  -- Arithmetic sum for the Gaussian exponent.
+  have hsum : ∀ e : ℕ, a ≤ e →
+      ∑ j ∈ Finset.Icc (a + 1) e, (2 * (j : ℝ) - (g : ℝ) - 1)
+        ≥ (((e - a : ℕ) : ℝ)) ^ 2 := by
+    intro e hae
+    induction e, hae using Nat.le_induction with
+    | base =>
+      rw [Finset.Icc_eq_empty (by omega : ¬ a + 1 ≤ a)]
+      simp
+    | succ e he ih =>
+      rw [Finset.sum_Icc_succ_top (by omega : a + 1 ≤ e + 1)]
+      have h2a : (g : ℝ) ≤ 2 * (a : ℝ) := by exact_mod_cast ha1
+      have hnn : (0 : ℝ) ≤ (e : ℝ) - (a : ℝ) := by
+        have h : (a : ℝ) ≤ (e : ℝ) := by exact_mod_cast he
+        linarith
+      have hcast : ((e - a : ℕ) : ℝ) = (e : ℝ) - (a : ℝ) := by
+        rw [Nat.cast_sub (by omega : a ≤ e)]
+      have hea : ((e + 1 - a : ℕ) : ℝ) = ((e : ℝ) - (a : ℝ)) + 1 := by
+        rw [Nat.cast_sub (by omega : a ≤ e + 1)]
+        push_cast
+        ring
+      rw [hea]
+      have htop : (2 : ℝ) * ((e + 1 : ℕ) : ℝ) - (g : ℝ) - 1
+          = 2 * ((e : ℝ) - (a : ℝ)) + (2 * (a : ℝ) - (g : ℝ)) + 1 := by
+        push_cast
+        ring
+      rw [htop]
+      have hstep : ((e - a : ℕ) : ℝ) ^ 2
+            + (2 * ((e : ℝ) - (a : ℝ)) + (2 * (a : ℝ) - (g : ℝ)) + 1)
+          ≥ (((e : ℝ) - (a : ℝ)) + 1) ^ 2 := by
+        rw [hcast]
+        have hexp : (((e : ℝ) - (a : ℝ)) + 1) ^ 2
+            = ((e : ℝ) - (a : ℝ)) ^ 2 + 2 * ((e : ℝ) - (a : ℝ)) + 1 := by ring
+        rw [hexp]
+        linarith [h2a]
+      exact (by linarith [ih, hstep])
+  -- Gaussian product bound.
+  have prod_gauss : ∀ e : ℕ, a ≤ e → e ≤ g →
+      ∏ j ∈ Finset.Icc (a + 1) e, (((g - (j - 1) : ℕ) : ℝ) / ((j : ℕ) : ℝ))
+        ≤ Real.exp (-((((e - a : ℕ) : ℝ)) ^ 2 / ((g : ℝ) + 1))) := by
+    intro e he heg
+    calc ∏ j ∈ Finset.Icc (a + 1) e, (((g - (j - 1) : ℕ) : ℝ) / ((j : ℕ) : ℝ))
+        ≤ ∏ j ∈ Finset.Icc (a + 1) e,
+            Real.exp (-((2 * (j : ℝ) - (g : ℝ) - 1) / ((g : ℝ) + 1))) := by
+          apply Finset.prod_le_prod₀
+          · intro j hj
+            apply div_nonneg _ (by positivity)
+            exact_mod_cast Nat.zero_le _
+          · intro j hj
+            have hj1 : a + 1 ≤ j := (Finset.mem_Icc.mp hj).1
+            have hj2 : j ≤ e := (Finset.mem_Icc.mp hj).2
+            have hjg : j ≤ g := by omega
+            have hfac : (((g - (j - 1) : ℕ) : ℝ) / ((j : ℕ) : ℝ))
+                = 1 - ((2 * (j : ℝ) - (g : ℝ) - 1) / ((j : ℝ))) := by
+              have e1 : ((g - (j - 1) : ℕ) : ℝ) = (g : ℝ) - ((j : ℝ) - 1) := by
+                rw [Nat.cast_sub (by omega : j - 1 ≤ g),
+                  Nat.cast_sub (by omega : 1 ≤ j)]
+                push_cast
+                ring
+              rw [e1]
+              have hjpos : (j : ℝ) ≠ 0 := by
+                have : 1 ≤ j := by omega
+                exact_mod_cast (by omega : j ≠ 0)
+              field_simp
+              ring
+            rw [hfac]
+            have h1 : (1 : ℝ) - ((2 * (j : ℝ) - (g : ℝ) - 1) / ((j : ℝ)))
+                ≤ Real.exp (-((2 * (j : ℝ) - (g : ℝ) - 1) / ((j : ℝ)))) := by
+              have h := Real.add_one_le_exp
+                (-((2 * (j : ℝ) - (g : ℝ) - 1) / ((j : ℝ))))
+              linarith
+            refine le_trans h1 (Real.exp_le_exp.mpr ?_)
+            have hnum : (0 : ℝ) ≤ 2 * (j : ℝ) - (g : ℝ) - 1 := by
+              have h2a : (g : ℝ) ≤ 2 * (a : ℝ) := by exact_mod_cast ha1
+              have haj : (a : ℝ) + 1 ≤ (j : ℝ) := by exact_mod_cast hj1
+              linarith
+            have hle : ((2 * (j : ℝ) - (g : ℝ) - 1) / ((g : ℝ) + 1))
+                ≤ ((2 * (j : ℝ) - (g : ℝ) - 1) / ((j : ℝ))) := by
+              have hjpos : (0 : ℝ) < (j : ℝ) := by
+                have hj1' : (1 : ℕ) ≤ j := by omega
+                exact_mod_cast hj1'
+              apply div_le_div_of_nonneg_left hnum hjpos _
+              have hjg2 : (j : ℝ) ≤ (g : ℝ) := by exact_mod_cast hjg
+              linarith
+            linarith
+      _ = Real.exp (-(∑ j ∈ Finset.Icc (a + 1) e,
+            ((2 * (j : ℝ) - (g : ℝ) - 1) / ((g : ℝ) + 1)))) := by
+          rw [← Real.exp_sum, Finset.sum_neg_distrib]
+      _ ≤ Real.exp (-((((e - a : ℕ) : ℝ)) ^ 2 / ((g : ℝ) + 1))) := by
+          apply Real.exp_le_exp.mpr
+          have hs := hsum e he
+          have hdiv : ∑ j ∈ Finset.Icc (a + 1) e,
+                ((2 * (j : ℝ) - (g : ℝ) - 1) / ((g : ℝ) + 1))
+              = (∑ j ∈ Finset.Icc (a + 1) e, (2 * (j : ℝ) - (g : ℝ) - 1))
+                / ((g : ℝ) + 1) := by
+            rw [Finset.sum_div]
+          rw [hdiv]
+          apply neg_le_neg
+          exact div_le_div_of_nonneg_right hs (by positivity)
+  -- Right side as a standalone claim, for `e' ≥ a`.
+  have right : ∀ e' : ℕ, a ≤ e' → e' ≤ g →
+      (Nat.choose g e' : ℝ) * (1 / 2 : ℝ) ^ g
+        ≤ 2 * chernoffEnv (g : ℝ) ((1 / 8 : ℝ) * ((e' : ℝ) - (g : ℝ) / 2))
+          / Real.sqrt (g + 1) := by
+    intro e' he' heg'
+    have hprod := prod_gauss e' he' heg'
+    have hid := prod_id e' he' heg'
+    have hpeak : (Nat.choose g a : ℝ) * (1 / 2 : ℝ) ^ g ≤ 1 / Real.sqrt (g + 1) := by
+      have h := binom_peak g a
+      have heq : (Nat.choose g a : ℝ) * (1 / 2 : ℝ) ^ g
+          = (Nat.choose g a : ℝ) / 2 ^ g := by
+        rw [div_pow, one_pow, mul_one_div]
+      rwa [heq]
+    have hle : (Nat.choose g e' : ℝ) * (1 / 2 : ℝ) ^ g
+        ≤ (1 / Real.sqrt (g + 1))
+          * Real.exp (-((((e' - a : ℕ) : ℝ)) ^ 2 / ((g : ℝ) + 1))) := by
+      rw [hid]
+      calc ((Nat.choose g a : ℝ) * (1 / 2 : ℝ) ^ g)
+            * ∏ j ∈ Finset.Icc (a + 1) e',
+                (((g - (j - 1) : ℕ) : ℝ) / ((j : ℕ) : ℝ))
+          ≤ (1 / Real.sqrt (g + 1))
+            * ∏ j ∈ Finset.Icc (a + 1) e',
+                (((g - (j - 1) : ℕ) : ℝ) / ((j : ℕ) : ℝ)) := by
+            apply mul_le_mul_of_nonneg_right hpeak
+            apply Finset.prod_nonneg
+            intro j _
+            apply div_nonneg _ (by positivity)
+            exact_mod_cast Nat.zero_le _
+        _ ≤ (1 / Real.sqrt (g + 1))
+            * Real.exp (-((((e' - a : ℕ) : ℝ)) ^ 2 / ((g : ℝ) + 1))) :=
+            mul_le_mul_of_nonneg_left hprod (by positivity)
+    -- Convert `d = e' - a` to `D = |e' - g/2|` via `binom_conv`.
+    have hD : |(e' : ℝ) - (g : ℝ) / 2| ≤ ((e' - a : ℕ) : ℝ) + 1 / 2 := by
+      have h1 : (e' : ℝ) - (g : ℝ) / 2 ≤ ((e' - a : ℕ) : ℝ) + 1 / 2 := by
+        have hc : ((e' - a : ℕ) : ℝ) = (e' : ℝ) - (a : ℝ) := by
+          rw [Nat.cast_sub he']
+        rw [hc]
+        linarith [hag2]
+      have h2 : -(((e' - a : ℕ) : ℝ) + 1 / 2) ≤ (e' : ℝ) - (g : ℝ) / 2 := by
+        have hc : ((e' - a : ℕ) : ℝ) = (e' : ℝ) - (a : ℝ) := by
+          rw [Nat.cast_sub he']
+        rw [hc]
+        linarith [hag]
+      exact abs_le.mpr ⟨h2, h1⟩
+    have hclose : |(|(e' : ℝ) - (g : ℝ) / 2|) - ((e' - a : ℕ) : ℝ)| ≤ 1 / 2 := by
+      have hdle : ((e' - a : ℕ) : ℝ) ≤ |(e' : ℝ) - (g : ℝ) / 2| := by
+        have hc : ((e' - a : ℕ) : ℝ) = (e' : ℝ) - (a : ℝ) := by
+          rw [Nat.cast_sub he']
+        rw [hc]
+        have h1 : (e' : ℝ) - (a : ℝ) ≤ (e' : ℝ) - (g : ℝ) / 2 := by linarith [hag]
+        exact le_trans h1 (le_abs_self _)
+      have hnn : (0 : ℝ) ≤ |(e' : ℝ) - (g : ℝ) / 2| - ((e' - a : ℕ) : ℝ) := by linarith
+      rw [abs_of_nonneg hnn]
+      linarith [hD]
+    have henv : Real.exp (-((((e' - a : ℕ) : ℝ)) ^ 2 / ((g : ℝ) + 1)))
+        ≤ 2 * chernoffEnv (g : ℝ) ((1 / 8 : ℝ) * ((e' : ℝ) - (g : ℝ) / 2)) := by
+      have hc := binom_conv g hg1 (((e' - a : ℕ) : ℝ)) (|(e' : ℝ) - (g : ℝ) / 2|)
+        (by positivity) (abs_nonneg _) hclose
+      have heq : chernoffEnv (g : ℝ) ((1 / 8 : ℝ) * ((e' : ℝ) - (g : ℝ) / 2))
+          = Real.exp (-min ((|(e' : ℝ) - (g : ℝ) / 2|) ^ 2 / (64 * (g : ℝ)))
+              (|(e' : ℝ) - (g : ℝ) / 2| / 8)) := by
+        unfold chernoffEnv
+        have hsq : ((1 / 8 : ℝ) * ((e' : ℝ) - (g : ℝ) / 2)) ^ 2 / (g : ℝ)
+            = (|(e' : ℝ) - (g : ℝ) / 2|) ^ 2 / (64 * (g : ℝ)) := by
+          have h1 : ((1 / 8 : ℝ) * ((e' : ℝ) - (g : ℝ) / 2)) ^ 2
+              = (|(e' : ℝ) - (g : ℝ) / 2|) ^ 2 / 64 := by
+            rw [sq_abs]
+            ring
+          rw [h1, div_div]
+        have habs : |(1 / 8 : ℝ) * ((e' : ℝ) - (g : ℝ) / 2)|
+            = |(e' : ℝ) - (g : ℝ) / 2| / 8 := by
+          rw [abs_mul, abs_of_nonneg (show (0 : ℝ) ≤ 1 / 8 by norm_num)]
+          ring
+        rw [hsq, habs]
+      rw [heq]
+      exact hc
+    calc (Nat.choose g e' : ℝ) * (1 / 2 : ℝ) ^ g
+        ≤ (1 / Real.sqrt (g + 1))
+          * Real.exp (-((((e' - a : ℕ) : ℝ)) ^ 2 / ((g : ℝ) + 1))) := hle
+      _ ≤ (1 / Real.sqrt (g + 1)) * (2 * chernoffEnv (g : ℝ)
+            ((1 / 8 : ℝ) * ((e' : ℝ) - (g : ℝ) / 2))) := by
+          apply mul_le_mul_of_nonneg_left henv (by positivity)
+      _ = 2 * chernoffEnv (g : ℝ) ((1 / 8 : ℝ) * ((e' : ℝ) - (g : ℝ) / 2))
+            / Real.sqrt (g + 1) := by ring
+  by_cases hea : a ≤ e
+  · exact right e hea heg
+  · -- Left side: `e < a`; use symmetry `C(g, e) = C(g, g - e)`.
+    have he2 : a ≤ g - e := by omega
+    have hge2 : g - e ≤ g := by omega
+    have hsym : Nat.choose g e = Nat.choose g (g - e) :=
+      (Nat.choose_symm (by omega : e ≤ g)).symm
+    have henv_eq : chernoffEnv (g : ℝ) ((1 / 8 : ℝ) * (((g - e : ℕ) : ℝ) - (g : ℝ) / 2))
+        = chernoffEnv (g : ℝ) ((1 / 8 : ℝ) * ((e : ℝ) - (g : ℝ) / 2)) := by
+      unfold chernoffEnv
+      rw [Nat.cast_sub heg]
+      have hneg : ((1 / 8 : ℝ) * (((g : ℝ) - (e : ℝ)) - (g : ℝ) / 2))
+          = -((1 / 8 : ℝ) * ((e : ℝ) - (g : ℝ) / 2)) := by ring
+      rw [hneg, neg_sq, abs_neg]
+    have hright := right (g - e) he2 hge2
+    rw [← hsym, henv_eq] at hright
+    exact hright
+
+/-- `tauB` as a linear combination of `g76` and two point masses. -/
+lemma tauB_eq (b : ℕ) :
+    tauB b = 2 * g76 b - (1 / 4) * (if b = 4 then (1:ℝ) else 0)
+      - (1 / 4) * (if b = 5 then (1:ℝ) else 0) := by
+  unfold tauB muB
+  by_cases h4 : b = 4
+  · rw [h4]
+    norm_num [g76, pascalProb]
+  · by_cases h5 : b = 5
+    · rw [h5]
+      norm_num [g76, pascalProb]
+    · rw [if_neg h4, if_neg h5]
+      ring
+
+/-- Summability of the τB MGF. -/
+lemma summable_tauB_r (r : ℝ) (hr0 : 0 < r) (hr1 : r < 2) :
+    Summable (fun b : ℕ => tauB b * r ^ b) := by
+  have heq : (fun b : ℕ => tauB b * r ^ b)
+      = (fun b : ℕ => 2 * (g76 b * r ^ b) - (1 / 4) * ((if b = 4 then (1:ℝ) else 0) * r ^ b)
+          - (1 / 4) * ((if b = 5 then (1:ℝ) else 0) * r ^ b)) := by
+    funext b
+    rw [tauB_eq]
+    ring
+  rw [heq]
+  apply Summable.sub
+  · apply Summable.sub
+    · exact (summable_g76_r r hr0 hr1).mul_left 2
+    · exact ((summable_ite_single 4).mul_right (r ^ 4)).mul_left (1 / 4) |>.congr
+        (fun b => by by_cases h : b = 4 <;> simp [h])
+  · exact ((summable_ite_single 5).mul_right (r ^ 5)).mul_left (1 / 4) |>.congr
+      (fun b => by by_cases h : b = 5 <;> simp [h])
+
+/-- Exact MGF of τB: `∑' b, tauB b * r^b`. -/
+lemma tsum_tauB_r (r : ℝ) (hr0 : 0 < r) (hr1 : r < 2) :
+    (∑' b : ℕ, tauB b * r ^ b)
+      = 2 * ((r / 2) ^ 2 / (1 - r / 2) ^ 2 - r ^ 3 / 4) - (r ^ 4 + r ^ 5) / 4 := by
+  have h4 : (∑' b : ℕ, (if b = 4 then (1:ℝ) else 0) * r ^ b) = r ^ 4 := by
+    rw [tsum_eq_single 4 (by intro b hb; simp [hb])]
+    simp
+  have h5 : (∑' b : ℕ, (if b = 5 then (1:ℝ) else 0) * r ^ b) = r ^ 5 := by
+    rw [tsum_eq_single 5 (by intro b hb; simp [hb])]
+    simp
+  have heq : (fun b : ℕ => tauB b * r ^ b)
+      = (fun b : ℕ => 2 * (g76 b * r ^ b) - (1 / 4) * ((if b = 4 then (1:ℝ) else 0) * r ^ b)
+          - (1 / 4) * ((if b = 5 then (1:ℝ) else 0) * r ^ b)) := by
+    funext b
+    rw [tauB_eq]
+    ring
+  rw [heq]
+  rw [Summable.tsum_sub
+    (Summable.sub ((summable_g76_r r hr0 hr1).mul_left 2)
+      (((summable_ite_single 4).mul_right (r ^ 4)).mul_left (1 / 4) |>.congr
+        (fun b => by by_cases h : b = 4 <;> simp [h])))
+    (((summable_ite_single 5).mul_right (r ^ 5)).mul_left (1 / 4) |>.congr
+      (fun b => by by_cases h : b = 5 <;> simp [h])),
+    Summable.tsum_sub ((summable_g76_r r hr0 hr1).mul_left 2)
+      (((summable_ite_single 4).mul_right (r ^ 4)).mul_left (1 / 4) |>.congr
+        (fun b => by by_cases h : b = 4 <;> simp [h])),
+    (summable_g76_r r hr0 hr1).tsum_mul_left, tsum_g76_r r hr0 hr1]
+  have h4' : (∑' b : ℕ, (1 / 4 : ℝ) * ((if b = 4 then (1:ℝ) else 0) * r ^ b)) = (1 / 4) * r ^ 4 := by
+    rw [tsum_eq_single 4 (by intro b hb; simp [hb])]
+    simp
+  have h5' : (∑' b : ℕ, (1 / 4 : ℝ) * ((if b = 5 then (1:ℝ) else 0) * r ^ b)) = (1 / 4) * r ^ 5 := by
+    rw [tsum_eq_single 5 (by intro b hb; simp [hb])]
+    simp
+  rw [h4', h5']
+  ring
+
+/-- The τB mean is `17/4`. -/
+lemma tsum_b_tauB : (∑' b : ℕ, (b : ℝ) * tauB b) = 17 / 4 := by
+  have h4 : (∑' b : ℕ, (b : ℝ) * ((if b = 4 then (1:ℝ) else 0))) = 4 := by
+    rw [tsum_eq_single 4 (by intro b hb; simp [hb])]
+    simp
+  have h5 : (∑' b : ℕ, (b : ℝ) * ((if b = 5 then (1:ℝ) else 0))) = 5 := by
+    rw [tsum_eq_single 5 (by intro b hb; simp [hb])]
+    simp
+  have heq : (fun b : ℕ => (b : ℝ) * tauB b)
+      = (fun b : ℕ => 2 * ((b : ℝ) * g76 b) - (1 / 4) * ((b : ℝ) * (if b = 4 then (1:ℝ) else 0))
+          - (1 / 4) * ((b : ℝ) * (if b = 5 then (1:ℝ) else 0))) := by
+    funext b
+    rw [tauB_eq]
+    ring
+  rw [heq]
+  have hs1 : Summable (fun b : ℕ => 2 * ((b : ℝ) * g76 b)) := summable_b_g76.mul_left 2
+  have hs2 : Summable (fun b : ℕ => (1 / 4 : ℝ) * ((b : ℝ) * (if b = 4 then (1:ℝ) else 0))) :=
+    ((summable_ite_single 4).mul_left (4 : ℝ)).mul_left (1 / 4) |>.congr
+      (fun b => by by_cases h : b = 4 <;> simp [h])
+  have hs3 : Summable (fun b : ℕ => (1 / 4 : ℝ) * ((b : ℝ) * (if b = 5 then (1:ℝ) else 0))) :=
+    ((summable_ite_single 5).mul_left (5 : ℝ)).mul_left (1 / 4) |>.congr
+      (fun b => by by_cases h : b = 5 <;> simp [h])
+  rw [Summable.tsum_sub (Summable.sub hs1 hs2) hs3, Summable.tsum_sub hs1 hs2,
+    summable_b_g76.tsum_mul_left 2, tsum_b_g76]
+  have h4'' : (∑' b : ℕ, (1 / 4 : ℝ) * ((b : ℝ) * (if b = 4 then (1:ℝ) else 0))) = (1 / 4) * 4 := by
+    have hmul : (fun b : ℕ => (1 / 4 : ℝ) * ((b : ℝ) * (if b = 4 then (1:ℝ) else 0)))
+        = (fun b : ℕ => (1 / 4 : ℝ) * (4 : ℝ) * (if b = 4 then (1:ℝ) else 0)) := by
+      funext b
+      by_cases h : b = 4 <;> simp [h]
+    rw [hmul, Summable.tsum_mul_left _ (summable_ite_single 4)]
+    simp
+  have h5'' : (∑' b : ℕ, (1 / 4 : ℝ) * ((b : ℝ) * (if b = 5 then (1:ℝ) else 0))) = (1 / 4) * 5 := by
+    have hmul : (fun b : ℕ => (1 / 4 : ℝ) * ((b : ℝ) * (if b = 5 then (1:ℝ) else 0)))
+        = (fun b : ℕ => (1 / 4 : ℝ) * (5 : ℝ) * (if b = 5 then (1:ℝ) else 0)) := by
+      funext b
+      by_cases h : b = 5 <;> simp [h]
+    rw [hmul, Summable.tsum_mul_left _ (summable_ite_single 5)]
+    simp
+  rw [h4'', h5'']
+  norm_num
+
+/-- Atom values of τB. -/
+lemma tauB_two : tauB 2 = 1 / 2 := by norm_num [tauB_eq, g76, pascalProb]
+lemma tauB_four : tauB 4 = 1 / 8 := by norm_num [tauB_eq, g76, pascalProb]
+lemma tauB_zero : tauB 0 = 0 := by norm_num [tauB_eq, g76, pascalProb]
+/-- `6 * C(n+3, 3) = (n+3)(n+2)(n+1)` over ℝ. -/
+lemma six_mul_choose_three (n : ℕ) :
+    6 * ((n + 3).choose 3 : ℝ) = ((n : ℝ) + 3) * ((n : ℝ) + 2) * ((n : ℝ) + 1) := by
+  induction n with
+  | zero => norm_num
+  | succ n ih =>
+    have hstep : ((n + 1 + 3).choose 3 : ℝ)
+        = ((n + 3).choose 3 : ℝ) + ((n + 3).choose 2 : ℝ) := by
+      have hstepN : (n + 1 + 3).choose 3 = (n + 3).choose 3 + (n + 3).choose 2 := by
+        have h := Nat.choose_succ_succ (n + 3) 2
+        have e1 : n + 1 + 3 = (n + 3).succ := by omega
+        rw [e1]
+        rw [add_comm ((n + 3).choose 3) ((n + 3).choose 2)]
+        exact h
+      rw [← Nat.cast_add, hstepN]
+    have h2 : ((n + 3).choose 2 : ℝ) = ((n : ℝ) + 3) * ((n : ℝ) + 2) / 2 := by
+      have h := two_mul_choose_two (n + 1)
+      have h1 : n + 1 + 2 = n + 3 := by omega
+      rw [h1] at h
+      push_cast at h
+      field_simp
+      linarith [h]
+    rw [hstep]
+    have hcast : ((n + 1 : ℕ) : ℝ) = (n : ℝ) + 1 := by push_cast; ring
+    rw [hcast]
+    have h3 : (6 : ℝ) * (((n + 3).choose 3 : ℝ) + ((n + 3).choose 2 : ℝ))
+        = (((n : ℝ) + 1) + 3) * (((n : ℝ) + 1) + 2) * (((n : ℝ) + 1) + 1) := by
+      rw [h2]
+      have h4 : (6 : ℝ) * ((n + 3).choose 3 : ℝ)
+          = ((n : ℝ) + 3) * ((n : ℝ) + 2) * ((n : ℝ) + 1) := ih
+      nlinarith [h4]
+    exact h3
+
+/-- Shifted series: `∑_{b≥3} b(b-1)(b-2) x^b = 6x^3/(1-x)^4` for `0 < x < 1`. -/
+lemma tsum_shift_three (x : ℝ) (hx0 : 0 < x) (hx1 : x < 1) :
+    (∑' b : ℕ, if 3 ≤ b then (b : ℝ) * ((b : ℝ) - 1) * ((b : ℝ) - 2) * x ^ b else 0)
+      = 6 * x ^ 3 / (1 - x) ^ 4 := by
+  have hnorm : ‖x‖ < 1 := by rw [Real.norm_eq_abs, abs_of_pos hx0]; exact hx1
+  have hchoose : (∑' n : ℕ, ((n : ℝ) + 3) * ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ n)
+      = 6 / (1 - x) ^ 4 := by
+    have h := tsum_choose_mul_geometric_of_norm_lt_one (𝕜 := ℝ) 3 hnorm
+    have h2 : (∑' n : ℕ, ((n : ℝ) + 3) * ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ n)
+        = 6 * ∑' n : ℕ, ((n + 3 : ℕ).choose 3 : ℝ) * x ^ n := by
+      rw [← tsum_mul_left]
+      apply tsum_congr
+      intro n
+      rw [← six_mul_choose_three n]
+      ring
+    rw [h2, h]
+    ring
+  have hshift : (∑' b : ℕ, if 3 ≤ b then (b : ℝ) * ((b : ℝ) - 1) * ((b : ℝ) - 2) * x ^ b else 0)
+      = ∑' n : ℕ, ((n : ℝ) + 3) * ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ (n + 3) := by
+    apply tsum_eq_tsum_of_ne_zero_bij
+      (fun p : Function.support (fun n : ℕ => ((n : ℝ) + 3) * ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ (n + 3)) => (p : ℕ) + 3)
+    · intro ⟨a, _⟩ ⟨b, _⟩ h
+      have h2 : a + 3 = b + 3 := h
+      have hab : a = b := by omega
+      exact Subtype.ext hab
+    · intro b hb
+      have hb3 : 3 ≤ b := by
+        by_contra hcon
+        exact hb (by simp [hcon])
+      refine ⟨⟨b - 3, ?_⟩, Nat.sub_add_cancel hb3⟩
+      have hx : x ^ (b - 3 + 3) ≠ 0 := pow_ne_zero _ hx0.ne'
+      have h1 : ((b - 3 : ℕ) : ℝ) + 3 ≠ 0 := by positivity
+      have h2 : ((b - 3 : ℕ) : ℝ) + 2 ≠ 0 := by positivity
+      have h3 : ((b - 3 : ℕ) : ℝ) + 1 ≠ 0 := by positivity
+      exact mul_ne_zero (mul_ne_zero (mul_ne_zero h1 h2) h3) hx
+    · intro ⟨n, _⟩
+      show (if 3 ≤ n + 3 then ((n + 3 : ℕ) : ℝ) * (((n + 3 : ℕ) : ℝ) - 1) * (((n + 3 : ℕ) : ℝ) - 2) * x ^ (n + 3) else 0)
+        = ((n : ℝ) + 3) * ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ (n + 3)
+      rw [ite_eq_left (by omega : 3 ≤ n + 3)]
+      congr 1
+      push_cast
+      ring
+  rw [hshift]
+  have hmul : (∑' n : ℕ, ((n : ℝ) + 3) * ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ (n + 3))
+      = x ^ 3 * ∑' n : ℕ, ((n : ℝ) + 3) * ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ n := by
+    calc (∑' n : ℕ, ((n : ℝ) + 3) * ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ (n + 3))
+        = ∑' n : ℕ, x ^ 3 * (((n : ℝ) + 3) * ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ n) := by
+          apply tsum_congr; intro n; rw [pow_add]; ring
+      _ = x ^ 3 * ∑' n : ℕ, ((n : ℝ) + 3) * ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ n := tsum_mul_left
+  rw [hmul, hchoose]
+  ring
+
+/-- The `if`-guarded cubic polynomial series equals the plain polynomial series
+(the polynomial vanishes at `b = 0, 1, 2`). -/
+lemma shift_three_eq (x : ℝ) :
+    (fun b : ℕ => if 3 ≤ b then (b : ℝ) * ((b : ℝ) - 1) * ((b : ℝ) - 2) * x ^ b else 0)
+      = fun b : ℕ => (b : ℝ) * ((b : ℝ) - 1) * ((b : ℝ) - 2) * x ^ b := by
+  funext b
+  by_cases h : 3 ≤ b
+  · rw [ite_eq_left h]
+  · have hb : b ≤ 2 := by omega
+    rw [ite_eq_right h]
+    interval_cases b <;> norm_num
+
+/-- The `if`-guarded quadratic polynomial series equals the plain polynomial
+series (the polynomial vanishes at `b = 0, 1`). -/
+lemma shift_two_eq (x : ℝ) :
+    (fun b : ℕ => if 2 ≤ b then (b : ℝ) * ((b : ℝ) - 1) * x ^ b else 0)
+      = fun b : ℕ => (b : ℝ) * ((b : ℝ) - 1) * x ^ b := by
+  funext b
+  by_cases h : 2 ≤ b
+  · rw [ite_eq_left h]
+  · have hb : b ≤ 1 := by omega
+    rw [ite_eq_right h]
+    interval_cases b <;> norm_num
+
+/-- Pointwise decomposition of `b^2 * g76 b` into shifted polynomial series
+plus the `b = 3` correction. -/
+lemma b2_g76_eq : (fun b : ℕ => (b : ℝ) ^ 2 * g76 b)
+    = (fun b : ℕ => (if 3 ≤ b then (b : ℝ) * ((b : ℝ) - 1) * ((b : ℝ) - 2) * (1 / 2 : ℝ) ^ b else 0)
+      + 2 * (if 2 ≤ b then (b : ℝ) * ((b : ℝ) - 1) * (1 / 2 : ℝ) ^ b else 0)
+      - (if b = 3 then (9 / 4 : ℝ) else 0)) := by
+  funext b
+  unfold g76 pascalProb
+  by_cases h2 : 2 ≤ b
+  · by_cases h3 : b = 3
+    · rw [h3]
+      norm_num
+    · by_cases h3b : 3 ≤ b
+      · have h23 : 2 ≤ b ∧ b ≠ 3 := ⟨h2, h3⟩
+        rw [ite_eq_left h23, ite_eq_left h2, ite_eq_left h2, ite_eq_left h3b, if_neg h3]
+        have hdecomp : (b : ℝ) ^ 2 * (((b : ℝ) - 1) / 2 ^ b)
+            = (b : ℝ) * ((b : ℝ) - 1) * ((b : ℝ) - 2) * (1 / 2 : ℝ) ^ b
+              + 2 * ((b : ℝ) * ((b : ℝ) - 1) * (1 / 2 : ℝ) ^ b) := by
+          rw [div_pow, one_pow]
+          field_simp
+          ring
+        rw [hdecomp]
+        ring
+      · have hb2 : b = 2 := by omega
+        rw [hb2]
+        norm_num
+  · rw [if_neg (by omega : ¬ (2 ≤ b ∧ b ≠ 3)), if_neg h2, if_neg (by omega : ¬ 3 ≤ b),
+      if_neg (by omega : ¬ b = 3)]
+    ring
+
+/-- The τB moment-generating function, in closed form (from `tsum_tauB_r`). -/
+noncomputable def tauB_mgf (θ : ℝ) : ℝ :=
+  2 * ((Real.exp θ / 2) ^ 2 / (1 - Real.exp θ / 2) ^ 2 - (Real.exp θ) ^ 3 / 4)
+    - ((Real.exp θ) ^ 4 + (Real.exp θ) ^ 5) / 4
+
+lemma tauB_mgf_eq (θ : ℝ) (hθ : θ < Real.log 2) :
+    (∑' b : ℕ, tauB b * (Real.exp θ) ^ b) = tauB_mgf θ := by
+  have hexp : 0 < Real.exp θ := Real.exp_pos θ
+  have hexp2 : Real.exp θ < 2 := by
+    rw [← Real.exp_log (show (0:ℝ) < 2 by norm_num)]
+    exact Real.exp_lt_exp.mpr hθ
+  exact tsum_tauB_r (Real.exp θ) hexp hexp2
+
+lemma tauB_mgf_pos (θ : ℝ) (hθ : θ < Real.log 2) : 0 < tauB_mgf θ := by
+  rw [← tauB_mgf_eq θ hθ]
+  have hexp2 : Real.exp θ < 2 := by
+    rw [← Real.exp_log (show (0:ℝ) < 2 by norm_num)]
+    exact Real.exp_lt_exp.mpr hθ
+  have hsum := summable_tauB_r (Real.exp θ) (Real.exp_pos θ) hexp2
+  have h2 : tauB 2 * (Real.exp θ) ^ 2 ≤ ∑' b : ℕ, tauB b * (Real.exp θ) ^ b := by
+    apply hsum.le_tsum 2
+    intro j _
+    exact mul_nonneg (tauB_nonneg j) (by positivity)
+  have h2pos : 0 < tauB 2 * (Real.exp θ) ^ 2 := by
+    rw [tauB_two]
+    positivity
+  linarith [h2, h2pos]
+
+/-- The exponentially tilted τB. -/
+noncomputable def tauB_tilt (θ : ℝ) (b : ℕ) : ℝ :=
+  tauB b * Real.exp (θ * (b : ℝ)) / tauB_mgf θ
+
+lemma tauB_tilt_nonneg (θ : ℝ) (hθ : θ < Real.log 2) (b : ℕ) : 0 ≤ tauB_tilt θ b := by
+  unfold tauB_tilt
+  apply div_nonneg _ (le_of_lt (tauB_mgf_pos θ hθ))
+  exact mul_nonneg (tauB_nonneg b) (Real.exp_nonneg _)
+
+lemma tauB_tilt_zero (θ : ℝ) (hθ : θ < Real.log 2) : tauB_tilt θ 0 = 0 := by
+  unfold tauB_tilt
+  rw [tauB_zero]
+  simp
+
+lemma summable_tauB : Summable tauB := by
+  have h := summable_tauB_r 1 (by norm_num) (by norm_num)
+  have heq : (fun b : ℕ => tauB b * (1:ℝ)^b) = tauB := by
+    funext b; simp
+  rw [heq] at h
+  exact h
+
+lemma summable_tauB_tilt (θ : ℝ) (hθ : θ < Real.log 2) : Summable (tauB_tilt θ) := by
+  have hexp2 : Real.exp θ < 2 := by
+    rw [← Real.exp_log (show (0:ℝ) < 2 by norm_num)]
+    exact Real.exp_lt_exp.mpr hθ
+  have hsum : Summable (fun b : ℕ => tauB b * (Real.exp θ) ^ b) :=
+    summable_tauB_r (Real.exp θ) (Real.exp_pos θ) hexp2
+  have heq : tauB_tilt θ = fun b : ℕ => (tauB b * (Real.exp θ) ^ b) / tauB_mgf θ := by
+    funext b
+    unfold tauB_tilt
+    rw [mul_comm θ (b:ℝ), Real.exp_nat_mul]
+  rw [heq]
+  exact hsum.div_const _
+
+lemma tsum_tauB_tilt (θ : ℝ) (hθ : θ < Real.log 2) : (∑' b : ℕ, tauB_tilt θ b) = 1 := by
+  have hM : tauB_mgf θ ≠ 0 := ne_of_gt (tauB_mgf_pos θ hθ)
+  have hexp2 : Real.exp θ < 2 := by
+    rw [← Real.exp_log (show (0:ℝ) < 2 by norm_num)]
+    exact Real.exp_lt_exp.mpr hθ
+  have hsum : Summable (fun b : ℕ => tauB b * (Real.exp θ) ^ b) :=
+    summable_tauB_r (Real.exp θ) (Real.exp_pos θ) hexp2
+  have heq : tauB_tilt θ = fun b : ℕ => (tauB b * (Real.exp θ) ^ b) / tauB_mgf θ := by
+    funext b
+    unfold tauB_tilt
+    rw [mul_comm θ (b:ℝ), Real.exp_nat_mul]
+  have heq2 : (fun b : ℕ => tauB b * (Real.exp θ) ^ b / tauB_mgf θ)
+      = fun b : ℕ => (tauB_mgf θ)⁻¹ * (tauB b * (Real.exp θ) ^ b) := by
+    funext b; rw [div_eq_inv_mul]
+  rw [heq, heq2, hsum.tsum_mul_left, tauB_mgf_eq θ hθ, inv_mul_cancel₀ hM]
+
+/-- The length-0 fiber is the point mass at 0. -/
+lemma fiberT_zero (f : ℕ → ℝ) (u : ℕ) : fiberT f 0 u = if u = 0 then 1 else 0 := by
+  show (∑' bs : List ℕ, if bs.length = 0 ∧ bs.sum = u then (bs.map f).prod else 0) = _
+  rw [tsum_eq_single []]
+  · by_cases h : u = 0 <;> simp [h, eq_comm]
+  · intro bs hbs
+    by_cases hcond : bs.length = 0 ∧ bs.sum = u
+    · exfalso
+      apply hbs
+      cases bs with
+      | nil => rfl
+      | cons y ys => simp at hcond
+    · rw [ite_eq_right hcond]
+
+/-- A fiber of total 0 with positive length vanishes when `f 0 = 0`
+(every entry of a sum-0 list is 0). -/
+lemma fiberT_zero_sum (f : ℕ → ℝ) (hf0 : f 0 = 0) {m : ℕ} (hm : 1 ≤ m) :
+    fiberT f m 0 = 0 := by
+  show (∑' bs : List ℕ, if bs.length = m ∧ bs.sum = 0 then (bs.map f).prod else 0) = 0
+  have hfun : (fun bs : List ℕ => if bs.length = m ∧ bs.sum = 0 then (bs.map f).prod else 0)
+      = fun _ => 0 := by
+    funext bs
+    by_cases hcond : bs.length = m ∧ bs.sum = 0
+    · have hall : ∀ x ∈ bs, x = 0 := List.sum_eq_zero_iff.mp hcond.2
+      obtain ⟨y, ys, rfl⟩ : ∃ y ys, bs = y :: ys := by
+        cases bs with
+        | nil => simp only [List.length_nil] at hcond; omega
+        | cons y ys => exact ⟨y, ys, rfl⟩
+      have hy : y = 0 := hall y (by simp)
+      have h0mem : (0:ℝ) ∈ (y :: ys).map f := by
+        rw [List.mem_map]
+        exact ⟨y, by simp, by rw [hy]; exact hf0⟩
+      have hprod0 : ((y :: ys).map f).prod = 0 := List.prod_eq_zero_iff.mpr h0mem
+      rw [ite_eq_left hcond, hprod0]
+    · rw [ite_eq_right hcond]
+  rw [hfun, tsum_zero]
+
+/-- Exponential tilting identity for τB fibers. -/
+lemma tilt_identity (θ : ℝ) (hθ : θ < Real.log 2) :
+    ∀ n : ℕ, 1 ≤ n → ∀ u : ℕ,
+      fiberT tauB n u = Real.exp (-θ * (u:ℝ)) * (tauB_mgf θ) ^ n * fiberT (tauB_tilt θ) n u := by
+  have hM : tauB_mgf θ ≠ 0 := ne_of_gt (tauB_mgf_pos θ hθ)
+  intro n hn
+  induction n, hn using Nat.le_induction with
+  | base =>
+    intro u
+    rw [fiberT_one, fiberT_one]
+    show tauB u = Real.exp (-θ * (u:ℝ)) * (tauB_mgf θ) ^ 1 * tauB_tilt θ u
+    have hexp : Real.exp (-θ * (u:ℝ)) * Real.exp (θ * (u:ℝ)) = 1 := by
+      rw [← Real.exp_add]
+      simp
+    rw [pow_one]
+    calc tauB u = Real.exp (-θ * (u:ℝ)) * Real.exp (θ * (u:ℝ)) * tauB u := by
+            rw [hexp]; simp
+      _ = Real.exp (-θ * (u:ℝ)) * (tauB_mgf θ) * tauB_tilt θ u := by
+            unfold tauB_tilt
+            rw [mul_assoc (Real.exp (-θ * (u:ℝ))) (tauB_mgf θ)
+              (tauB u * Real.exp (θ * (u:ℝ)) / tauB_mgf θ), mul_div_cancel₀ _ hM]
+            ring
+  | succ n hn ih =>
+    intro u
+    rw [fiberT_cons_sub tauB summable_tauB tauB_nonneg tauB_zero hn u,
+      fiberT_cons_sub (tauB_tilt θ) (summable_tauB_tilt θ hθ) (tauB_tilt_nonneg θ hθ)
+        (tauB_tilt_zero θ hθ) hn u]
+    have hsum1 : Summable (fun b : ℕ => tauB b * fiberT tauB n (u - b)) := by
+      apply Summable.of_nonneg_of_le (f := tauB)
+      · intro b
+        exact mul_nonneg (tauB_nonneg b) (fiberT_nonneg tauB tauB_nonneg n (u - b))
+      · intro b
+        calc tauB b * fiberT tauB n (u - b) ≤ tauB b * 1 :=
+              mul_le_mul_of_nonneg_left
+                (fiberT_le_one tauB tauB_nonneg summable_tauB tsum_tauB n (u - b)) (tauB_nonneg b)
+          _ = tauB b := mul_one _
+      · exact summable_tauB
+    have hsum2 : Summable (fun b : ℕ => tauB_tilt θ b * fiberT (tauB_tilt θ) n (u - b)) := by
+      apply Summable.of_nonneg_of_le (f := tauB_tilt θ)
+      · intro b
+        exact mul_nonneg (tauB_tilt_nonneg θ hθ b)
+          (fiberT_nonneg (tauB_tilt θ) (tauB_tilt_nonneg θ hθ) n (u - b))
+      · intro b
+        calc tauB_tilt θ b * fiberT (tauB_tilt θ) n (u - b) ≤ tauB_tilt θ b * 1 :=
+              mul_le_mul_of_nonneg_left
+                (fiberT_le_one (tauB_tilt θ) (tauB_tilt_nonneg θ hθ)
+                  (summable_tauB_tilt θ hθ) (tsum_tauB_tilt θ hθ) n (u - b))
+                (tauB_tilt_nonneg θ hθ b)
+          _ = tauB_tilt θ b := mul_one _
+      · exact summable_tauB_tilt θ hθ
+    have hpt : ∀ b : ℕ, tauB b * fiberT tauB n (u - b)
+        = Real.exp (-θ * (u:ℝ)) * (tauB_mgf θ) ^ (n + 1)
+          * (tauB_tilt θ b * fiberT (tauB_tilt θ) n (u - b)) := by
+      intro b
+      by_cases hle : b ≤ u
+      · have hcast : ((u - b : ℕ) : ℝ) = (u:ℝ) - (b:ℝ) := Nat.cast_sub hle
+        have hih := ih (u - b)
+        rw [hcast] at hih
+        have hexp1 : Real.exp (-θ * ((u:ℝ) - (b:ℝ)))
+            = Real.exp (-θ * (u:ℝ)) * Real.exp (θ * (b:ℝ)) := by
+          rw [← Real.exp_add]
+          congr 1
+          ring
+        have htilt : tauB b * Real.exp (θ * (b:ℝ)) = tauB_mgf θ * tauB_tilt θ b := by
+          unfold tauB_tilt
+          rw [mul_div_cancel₀ _ hM]
+        calc tauB b * fiberT tauB n (u - b)
+            = tauB b * (Real.exp (-θ * ((u:ℝ) - (b:ℝ))) * (tauB_mgf θ) ^ n
+                * fiberT (tauB_tilt θ) n (u - b)) := by rw [hih]
+          _ = Real.exp (-θ * (u:ℝ)) * (tauB b * Real.exp (θ * (b:ℝ))) * (tauB_mgf θ) ^ n
+                * fiberT (tauB_tilt θ) n (u - b) := by
+              rw [hexp1]; ring
+          _ = Real.exp (-θ * (u:ℝ)) * (tauB_mgf θ * tauB_tilt θ b) * (tauB_mgf θ) ^ n
+                * fiberT (tauB_tilt θ) n (u - b) := by rw [htilt]
+          _ = Real.exp (-θ * (u:ℝ)) * (tauB_mgf θ) ^ (n + 1)
+                * (tauB_tilt θ b * fiberT (tauB_tilt θ) n (u - b)) := by
+              rw [pow_succ]; ring
+      · have hub : u - b = 0 := by omega
+        rw [hub, fiberT_zero_sum tauB tauB_zero hn,
+          fiberT_zero_sum (tauB_tilt θ) (tauB_tilt_zero θ hθ) hn]
+        simp
+    rw [tsum_congr hpt]
+    exact hsum2.tsum_mul_left _
+
+/-! ### The tilted peak: general-`a` binomial peak bound.
+
+The tilted τB has a Bernoulli component on `{2, 4}` with success probability
+`a_θ = 1 / (1 + (1/4) * e^{2θ})`, asymmetric (≈ 4/5 at θ = 0), so the
+symmetric `binom_peak` / `binom_half_local` do not apply. This section proves
+a peak bound for the general-`a` binomial mass `C(g, e) * a^e * (1-a)^(g-e)`,
+uniform for `a ∈ [1/10, 9/10]`, by the ratio-product method: monotonicity
+from the peak, and a width argument (terms near the peak carry a constant
+fraction of the total mass 1).
+-/
+
+/-- Single-step ratio for the general-`a` binomial mass. -/
+lemma binom_gen_step (g e : ℕ) (a : ℝ) (he : e < g) (ha1 : a < 1) :
+    (Nat.choose g (e + 1) : ℝ) * a ^ (e + 1) * (1 - a) ^ (g - (e + 1))
+      = ((Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e))
+        * (((g - e : ℕ) : ℝ) / ((e + 1 : ℕ) : ℝ)) * (a / (1 - a)) := by
+  have keyR : (Nat.choose g (e + 1) : ℝ) * ((e : ℝ) + 1)
+      = (Nat.choose g e : ℝ) * ((g : ℝ) - e) := by
+    have h2 := congrArg (fun n : ℕ => (n : ℝ)) (Nat.choose_succ_right_eq g e)
+    push_cast at h2
+    rwa [Nat.cast_sub (le_of_lt he)] at h2
+  have hne1 : ((e : ℝ) + 1) ≠ 0 := by positivity
+  have hne2 : (1 : ℝ) - a ≠ 0 := by
+    have h : (0 : ℝ) < 1 - a := by linarith
+    exact ne_of_gt h
+  have hC : (Nat.choose g (e + 1) : ℝ)
+      = (Nat.choose g e : ℝ) * (((g : ℝ) - e) / ((e : ℝ) + 1)) := by
+    rw [← mul_div_assoc, eq_div_iff hne1]
+    exact keyR
+  have hge : ((g - e : ℕ) : ℝ) = (g : ℝ) - e := by
+    rw [Nat.cast_sub (le_of_lt he)]
+  have he1 : ((e + 1 : ℕ) : ℝ) = (e : ℝ) + 1 := by push_cast; ring
+  have hpow : (1 - a) ^ (g - e) = (1 - a) ^ (g - (e + 1)) * (1 - a) := by
+    have hge1 : g - e = (g - (e + 1)) + 1 := by omega
+    rw [hge1, pow_succ]
+  rw [hC, hge, he1, hpow]
+  field_simp
+  ring
+
+/-- Monotonicity of the general-`a` binomial mass to the right of any index
+at or above the mean `g * a`. -/
+lemma binom_gen_mono (g : ℕ) (a : ℝ) (ha0 : 0 < a) (ha1 : a < 1)
+    (p e : ℕ) (hp : (g : ℝ) * a ≤ (p : ℝ)) (hpe : p ≤ e) (heg : e ≤ g) :
+    (Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e)
+      ≤ (Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p) := by
+  induction e, hpe using Nat.le_induction with
+  | base => exact le_refl _
+  | succ e he ih =>
+    have hga : (g : ℝ) * a ≤ (e : ℝ) := le_trans hp (by exact_mod_cast he)
+    have hfac : (((g - e : ℕ) : ℝ) / ((e + 1 : ℕ) : ℝ)) * (a / (1 - a)) ≤ 1 := by
+      have hge : ((g - e : ℕ) : ℝ) = (g : ℝ) - e := by
+        rw [Nat.cast_sub (by omega : e ≤ g)]
+      have he1 : ((e + 1 : ℕ) : ℝ) = (e : ℝ) + 1 := by push_cast; ring
+      rw [hge, he1]
+      have hden : (0 : ℝ) < ((e : ℝ) + 1) * (1 - a) := by
+        apply mul_pos (by positivity) (by linarith)
+      rw [div_mul_div_comm, div_le_one hden]
+      have h1 : ((g : ℝ) - e) * a ≤ ((g : ℝ) - (g : ℝ) * a) * a := by
+        apply mul_le_mul_of_nonneg_right _ (le_of_lt ha0)
+        linarith [hga]
+      have h2 : ((g : ℝ) - (g : ℝ) * a) * a = (g : ℝ) * a * (1 - a) := by ring
+      have h3 : (g : ℝ) * a * (1 - a) ≤ ((e : ℝ) + 1) * (1 - a) := by
+        apply mul_le_mul_of_nonneg_right _ (by linarith : (0 : ℝ) ≤ 1 - a)
+        linarith [hga]
+      linarith [h1, h2, h3]
+    have hstep := binom_gen_step g e a (by omega) ha1
+    have hnn : (0 : ℝ) ≤ (Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e) := by
+      apply mul_nonneg (mul_nonneg (by positivity) (pow_nonneg (le_of_lt ha0) _))
+      exact pow_nonneg (by linarith : (0 : ℝ) ≤ 1 - a) _
+    calc (Nat.choose g (e + 1) : ℝ) * a ^ (e + 1) * (1 - a) ^ (g - (e + 1))
+        = ((Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e))
+          * ((((g - e : ℕ) : ℝ) / ((e + 1 : ℕ) : ℝ)) * (a / (1 - a))) := by
+          rw [hstep]; ring
+      _ ≤ ((Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e)) * 1 := by
+          exact mul_le_mul_of_nonneg_left hfac hnn
+      _ = (Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e) := by ring
+      _ ≤ (Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p) := ih (by omega)
+
+/-- `1 - x ≥ e^{-2x}` for `0 ≤ x ≤ 1/2` (via `1 + 2x ≤ e^{2x}`). -/
+lemma one_sub_ge_exp_neg_two {x : ℝ} (hx0 : 0 ≤ x) (hx : x ≤ 1 / 2) :
+    Real.exp (-2 * x) ≤ 1 - x := by
+  have h1 : (1 : ℝ) + 2 * x ≤ Real.exp (2 * x) := by
+    have h := Real.add_one_le_exp (2 * x)
+    linarith [h]
+  have h2 : Real.exp (-2 * x) = 1 / Real.exp (2 * x) := by
+    rw [show (-2 * x : ℝ) = -(2 * x) by ring, Real.exp_neg, inv_eq_one_div]
+  rw [h2]
+  have h3 : (1 : ℝ) / (1 + 2 * x) ≤ 1 - x := by
+    rw [div_le_iff₀ (by positivity : (0 : ℝ) < 1 + 2 * x)]
+    nlinarith [hx0, hx]
+  exact (one_div_le_one_div_of_le (by positivity : (0 : ℝ) < 1 + 2 * x) h1).trans h3
+
+/-- The gap `1 - f_j` for the general-`a` step ratio, where `f_j` is the
+ratio `P(j) / P(j-1)` of consecutive general-`a` binomial masses. -/
+noncomputable def binomGenX (g : ℕ) (a : ℝ) (j : ℕ) : ℝ :=
+  ((1 + a / (1 - a)) * ((j : ℝ) - (g : ℝ) * a) - a / (1 - a)) / (j : ℝ)
+
+/-- The step ratio is `1 - binomGenX`. -/
+lemma binomGenX_step (g : ℕ) (a : ℝ) (ha1 : a < 1) (e : ℕ) (he : e < g) :
+    1 - binomGenX g a (e + 1)
+      = (((g - e : ℕ) : ℝ) / ((e + 1 : ℕ) : ℝ)) * (a / (1 - a)) := by
+  unfold binomGenX
+  have hge : ((g - e : ℕ) : ℝ) = (g : ℝ) - e := by
+    rw [Nat.cast_sub (le_of_lt he)]
+  have he1 : ((e + 1 : ℕ) : ℝ) = (e : ℝ) + 1 := by push_cast; ring
+  have hne : (1 : ℝ) - a ≠ 0 := by
+    have h : (0 : ℝ) < 1 - a := by linarith
+    exact ne_of_gt h
+  have hne1 : ((e : ℝ) + 1) ≠ 0 := by positivity
+  rw [hge, he1]
+  field_simp
+  ring
+
+/-- `binomGenX` is nonnegative at and above the mean. -/
+lemma binomGenX_nonneg (g : ℕ) (a : ℝ) (ha0 : 0 < a) (ha1 : a < 1) (j : ℕ)
+    (hj : (g : ℝ) * a + 1 ≤ (j : ℝ)) : 0 ≤ binomGenX g a j := by
+  unfold binomGenX
+  apply div_nonneg _ (by positivity)
+  have hr : (0 : ℝ) ≤ a / (1 - a) := div_nonneg (le_of_lt ha0) (by linarith)
+  have h1r : (0 : ℝ) ≤ 1 + a / (1 - a) := by linarith [hr]
+  have hjm : (1 : ℝ) ≤ (j : ℝ) - (g : ℝ) * a := by linarith [hj]
+  have h2 : (1 : ℝ) + a / (1 - a) ≤ (1 + a / (1 - a)) * ((j : ℝ) - (g : ℝ) * a) := by
+    have h := mul_le_mul_of_nonneg_left hjm h1r
+    simpa using h
+  linarith [h2, hr]
+
+/-- `binomGenX` is small near the peak: at most `100 * (w+1) / g` for
+`j` within `w` of the mean. -/
+lemma binomGenX_le (g : ℕ) (a : ℝ) (hg : 1 ≤ g) (ha10 : (1 : ℝ) / 10 ≤ a)
+    (ha90 : a ≤ 9 / 10) (j w : ℕ) (hjm : (g : ℝ) * a ≤ (j : ℝ))
+    (hjw : (j : ℝ) - (g : ℝ) * a ≤ (w : ℝ) + 1) :
+    binomGenX g a j ≤ 100 * ((w : ℝ) + 1) / (g : ℝ) := by
+  unfold binomGenX
+  have ha1 : a < 1 := by linarith
+  have hg0 : (0 : ℝ) < (g : ℝ) := by exact_mod_cast (by omega : 0 < g)
+  have hr10 : a / (1 - a) ≤ 9 := by
+    rw [div_le_iff₀ (by linarith : (0 : ℝ) < 1 - a)]
+    linarith
+  have h1r10 : (1 : ℝ) + a / (1 - a) ≤ 10 := by linarith [hr10]
+  have hnum : (1 + a / (1 - a)) * ((j : ℝ) - (g : ℝ) * a) - a / (1 - a)
+      ≤ 10 * ((w : ℝ) + 1) := by
+    have hnonneg : (0 : ℝ) ≤ (j : ℝ) - (g : ℝ) * a := by linarith [hjm]
+    have h1 : (1 + a / (1 - a)) * ((j : ℝ) - (g : ℝ) * a) ≤ 10 * ((w : ℝ) + 1) :=
+      mul_le_mul h1r10 hjw hnonneg (by norm_num)
+    have hr0 : (0 : ℝ) ≤ a / (1 - a) := div_nonneg (by linarith) (by linarith)
+    linarith [h1, hr0]
+  have hjpos : (0 : ℝ) < (j : ℝ) := by
+    have hga : (0 : ℝ) < (g : ℝ) * a := mul_pos hg0 (by linarith)
+    linarith [hjm, hga]
+  have hgle : (g : ℝ) / 10 ≤ (j : ℝ) := by
+    have hg10 : (g : ℝ) / 10 ≤ (g : ℝ) * a := by
+      have h : (1 : ℝ) / 10 * (g : ℝ) ≤ a * (g : ℝ) :=
+        mul_le_mul_of_nonneg_right ha10 (le_of_lt hg0)
+      linarith [h]
+    linarith [hg10, hjm]
+  have h1 : ((1 + a / (1 - a)) * ((j : ℝ) - (g : ℝ) * a) - a / (1 - a)) / (j : ℝ)
+      ≤ (10 * ((w : ℝ) + 1)) / (j : ℝ) :=
+    (div_le_div_iff_of_pos_right hjpos).mpr hnum
+  have hg10pos : (0 : ℝ) < (g : ℝ) / 10 := div_pos hg0 (by norm_num)
+  have h2 : (10 * ((w : ℝ) + 1)) / (j : ℝ)
+      ≤ (10 * ((w : ℝ) + 1)) / ((g : ℝ) / 10) :=
+    (div_le_div_iff_of_pos_left (by positivity) hjpos hg10pos).mpr hgle
+  have h3 : (10 * ((w : ℝ) + 1)) / ((g : ℝ) / 10)
+      = 100 * ((w : ℝ) + 1) / (g : ℝ) := by
+    rw [div_div_eq_mul_div]
+    ring
+  exact h1.trans (h2.trans (le_of_eq h3))
+
+/-- Lower bound for the general-`a` binomial mass near the peak, by induction
+from the peak: `P(e) ≥ P(p) * exp(-2 * Σ x_j)`. -/
+lemma binom_gen_lower (g : ℕ) (a : ℝ) (ha0 : 0 < a) (ha1 : a < 1)
+    (p w e : ℕ) (hp : (g : ℝ) * a ≤ (p : ℝ)) (hpw : (p : ℝ) < (g : ℝ) * a + 1)
+    (hpe : p ≤ e) (hew : e ≤ p + w) (hpg : p + w ≤ g)
+    (hx : ∀ j, p + 1 ≤ j → j ≤ p + w → 0 ≤ binomGenX g a j ∧ binomGenX g a j ≤ 1 / 2) :
+    (Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p)
+        * Real.exp (-2 * ∑ j ∈ Finset.Icc (p + 1) e, binomGenX g a j)
+      ≤ (Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e) := by
+  induction e, hpe using Nat.le_induction with
+  | base =>
+    have hI : Finset.Icc (p + 1) p = ∅ := Finset.Icc_eq_empty (by omega)
+    simp [hI]
+  | succ e he ih =>
+    have hstep := binom_gen_step g e a (by omega) ha1
+    have hx1 := hx (e + 1) (by omega) (by omega)
+    have hexp := one_sub_ge_exp_neg_two hx1.1 hx1.2
+    have hfac : (1 : ℝ) - binomGenX g a (e + 1)
+        = (((g - e : ℕ) : ℝ) / ((e + 1 : ℕ) : ℝ)) * (a / (1 - a)) :=
+      binomGenX_step g a ha1 e (by omega)
+    have hnn : (0 : ℝ) ≤ (Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e) := by
+      apply mul_nonneg (mul_nonneg (by positivity) (pow_nonneg (le_of_lt ha0) _))
+      exact pow_nonneg (by linarith : (0 : ℝ) ≤ 1 - a) _
+    have hsum : ∑ j ∈ Finset.Icc (p + 1) (e + 1), binomGenX g a j
+        = (∑ j ∈ Finset.Icc (p + 1) e, binomGenX g a j) + binomGenX g a (e + 1) := by
+      rw [Finset.sum_Icc_succ_top (by omega : p + 1 ≤ e + 1)]
+    have h1 : (Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p)
+          * Real.exp (-2 * ∑ j ∈ Finset.Icc (p + 1) (e + 1), binomGenX g a j)
+        = ((Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p)
+          * Real.exp (-2 * ∑ j ∈ Finset.Icc (p + 1) e, binomGenX g a j))
+          * Real.exp (-2 * binomGenX g a (e + 1)) := by
+      rw [hsum, show (-2 : ℝ) * ((∑ j ∈ Finset.Icc (p + 1) e, binomGenX g a j)
+          + binomGenX g a (e + 1))
+          = -2 * (∑ j ∈ Finset.Icc (p + 1) e, binomGenX g a j)
+            + -2 * binomGenX g a (e + 1) by ring, Real.exp_add]
+      ring
+    have h2 : ((Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p)
+          * Real.exp (-2 * ∑ j ∈ Finset.Icc (p + 1) e, binomGenX g a j))
+          * Real.exp (-2 * binomGenX g a (e + 1))
+        ≤ ((Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e))
+          * Real.exp (-2 * binomGenX g a (e + 1)) :=
+      mul_le_mul_of_nonneg_right (ih (by omega)) (Real.exp_nonneg _)
+    have h3 : ((Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e))
+          * Real.exp (-2 * binomGenX g a (e + 1))
+        ≤ (Nat.choose g (e + 1) : ℝ) * a ^ (e + 1) * (1 - a) ^ (g - (e + 1)) := by
+      have h3eq : (Nat.choose g (e + 1) : ℝ) * a ^ (e + 1) * (1 - a) ^ (g - (e + 1))
+          = ((Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e))
+            * (1 - binomGenX g a (e + 1)) := by
+        rw [hstep, mul_assoc, ← hfac]
+      rw [h3eq]
+      exact mul_le_mul_of_nonneg_left hexp hnn
+    exact h1 ▸ h2.trans h3
+
+/-- The total gap in a window of width `w ≈ √g / 32` is at most 1. -/
+lemma binom_gen_sum_x_le (g : ℕ) (a : ℝ) (hg : 1024 ≤ g) (ha10 : (1 : ℝ) / 10 ≤ a)
+    (ha90 : a ≤ 9 / 10) (p w : ℕ) (hp : (g : ℝ) * a ≤ (p : ℝ))
+    (hpw : (p : ℝ) < (g : ℝ) * a + 1)
+    (hw1 : (w : ℝ) ≤ Real.sqrt (g : ℝ) / 32)
+    (hw2 : (w : ℝ) + 1 ≤ Real.sqrt (g : ℝ) / 16) :
+    ∑ j ∈ Finset.Icc (p + 1) (p + w), binomGenX g a j ≤ 1 := by
+  have hterm : ∀ j ∈ Finset.Icc (p + 1) (p + w),
+      binomGenX g a j ≤ 100 * ((w : ℝ) + 1) / (g : ℝ) := by
+    intro j hj
+    rw [Finset.mem_Icc] at hj
+    apply binomGenX_le g a (by omega : 1 ≤ g) ha10 ha90 j w
+    · have hj1 : (p : ℝ) ≤ (j : ℝ) := by exact_mod_cast (by omega : p ≤ j)
+      linarith [hp, hj1]
+    · have hj2 : (j : ℝ) ≤ (p : ℝ) + (w : ℝ) := by
+        exact_mod_cast (by omega : j ≤ p + w)
+      linarith [hpw, hj2]
+  have hcard : (Finset.Icc (p + 1) (p + w)).card = w := by
+    rw [Nat.card_Icc]; omega
+  have hsum := Finset.sum_le_card_nsmul (Finset.Icc (p + 1) (p + w))
+    (fun j => binomGenX g a j) (100 * ((w : ℝ) + 1) / (g : ℝ)) hterm
+  rw [hcard, nsmul_eq_mul] at hsum
+  have hg0 : (0 : ℝ) < (g : ℝ) := by exact_mod_cast (by omega : 0 < g)
+  have hww : (w : ℝ) * ((w : ℝ) + 1) ≤ (g : ℝ) / 128 := by
+    have h1 : (w : ℝ) * ((w : ℝ) + 1)
+        ≤ (Real.sqrt (g : ℝ) / 32) * (Real.sqrt (g : ℝ) / 16) :=
+      mul_le_mul hw1 hw2 (by positivity) (by positivity)
+    have h2 : (Real.sqrt (g : ℝ) / 32) * (Real.sqrt (g : ℝ) / 16) = (g : ℝ) / 512 := by
+      rw [div_mul_div_comm]
+      have hsq : Real.sqrt (g : ℝ) * Real.sqrt (g : ℝ) = (g : ℝ) :=
+        Real.mul_self_sqrt (by positivity)
+      rw [hsq]; norm_num
+    have h3 : (g : ℝ) / 512 ≤ (g : ℝ) / 128 := by
+      rw [div_le_iff₀ (by norm_num : (0 : ℝ) < 512)]
+      have hg0' : (0 : ℝ) ≤ (g : ℝ) := by positivity
+      linarith [hg0']
+    linarith [h1, h2, h3]
+  have h3 : (w : ℝ) * (100 * ((w : ℝ) + 1) / (g : ℝ))
+      = 100 * ((w : ℝ) * ((w : ℝ) + 1)) / (g : ℝ) := by
+    field_simp
+  rw [h3] at hsum
+  have h4 : 100 * ((w : ℝ) * ((w : ℝ) + 1)) / (g : ℝ) ≤ 100 / 128 := by
+    rw [div_le_iff₀ hg0]
+    have h5 : 100 * ((w : ℝ) * ((w : ℝ) + 1)) ≤ 100 * ((g : ℝ) / 128) :=
+      mul_le_mul_of_nonneg_left hww (by norm_num)
+    linarith [h5]
+  exact hsum.trans (h4.trans (by norm_num))
+
+/-- Peak value of the general-`a` binomial mass, uniform for `a ∈ [1/10, 9/10]`:
+the mass at the peak index `⌈ga⌉₊` is at most `500 / √(g+1)`. Proved by the
+width argument: the terms in a window of width `√g / 32` to the right of the
+peak each carry at least `P(p) / 9` of mass, and the total mass is 1. -/
+lemma binom_gen_peak_val (g : ℕ) (a : ℝ) (ha10 : (1 : ℝ) / 10 ≤ a)
+    (ha90 : a ≤ 9 / 10) :
+    (Nat.choose g ⌈(g : ℝ) * a⌉₊ : ℝ) * a ^ ⌈(g : ℝ) * a⌉₊
+        * (1 - a) ^ (g - ⌈(g : ℝ) * a⌉₊)
+      ≤ 500 / Real.sqrt ((g : ℝ) + 1) := by
+  have ha0 : (0 : ℝ) < a := by linarith
+  have ha1 : a < 1 := by linarith
+  have hg0 : (0 : ℝ) ≤ (g : ℝ) := by positivity
+  set p : ℕ := ⌈(g : ℝ) * a⌉₊ with hpdef
+  have hp : (g : ℝ) * a ≤ (p : ℝ) := Nat.le_ceil _
+  have hpw : (p : ℝ) < (g : ℝ) * a + 1 := Nat.ceil_lt_add_one (by positivity)
+  have hple : p ≤ g := by
+    rw [hpdef, Nat.ceil_le]
+    calc (g : ℝ) * a ≤ (g : ℝ) * (9 / 10) := mul_le_mul_of_nonneg_left ha90 hg0
+      _ ≤ (g : ℝ) := by linarith [hg0]
+  have htotal : ∑ e ∈ Finset.range (g + 1),
+      (Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e) = 1 := by
+    have h := add_pow a (1 - a) g
+    rw [add_sub_cancel, one_pow] at h
+    calc ∑ e ∈ Finset.range (g + 1), (Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e)
+        = ∑ k ∈ Finset.range (g + 1), a ^ k * (1 - a) ^ (g - k) * (Nat.choose g k : ℝ) := by
+          apply Finset.sum_congr rfl
+          intro e _
+          ring
+      _ = 1 := h.symm
+  have hPp : (0 : ℝ) ≤ (Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p) := by
+    apply mul_nonneg (mul_nonneg (by positivity) (pow_nonneg (le_of_lt ha0) _))
+    exact pow_nonneg (by linarith) _
+  by_cases hsmall : g < 1024
+  · have hPp1 : (Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p) ≤ 1 := by
+      have hmem : p ∈ Finset.range (g + 1) := by
+        rw [Finset.mem_range]; omega
+      have hnn : ∀ e ∈ Finset.range (g + 1),
+          (0 : ℝ) ≤ (Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e) := by
+        intro e _
+        apply mul_nonneg (mul_nonneg (by positivity) (pow_nonneg (le_of_lt ha0) _))
+        exact pow_nonneg (by linarith) _
+      calc (Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p)
+          ≤ ∑ e ∈ Finset.range (g + 1),
+            (Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e) :=
+            Finset.single_le_sum hnn hmem
+        _ = 1 := htotal
+    have hsqrt : Real.sqrt ((g : ℝ) + 1) ≤ 500 := by
+      rw [Real.sqrt_le_left (by norm_num : (0 : ℝ) ≤ 500)]
+      have hg' : ((g : ℝ) + 1) ≤ 500 ^ 2 := by
+        have hle : (g : ℝ) ≤ 1024 := by exact_mod_cast (by omega : g ≤ 1024)
+        nlinarith [hle]
+      exact hg'
+    calc (Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p)
+        ≤ 1 := hPp1
+      _ ≤ 500 / Real.sqrt ((g : ℝ) + 1) := by
+          rw [le_div_iff₀ (Real.sqrt_pos.mpr (by positivity : (0 : ℝ) < (g : ℝ) + 1))]
+          simpa using hsqrt
+  · push_neg at hsmall
+    have hgpos : (0 : ℝ) < (g : ℝ) := by exact_mod_cast (by omega : 0 < g)
+    set s : ℕ := Nat.sqrt g with hsdef
+    set w : ℕ := s / 32 with hwdef
+    have hs2 : (s : ℝ) ^ 2 ≤ (g : ℝ) := by
+      have h := Nat.sqrt_le g
+      have h' : (s : ℝ) * (s : ℝ) ≤ (g : ℝ) := by exact_mod_cast h
+      rw [sq]
+      exact h'
+    have hsle : (s : ℝ) ≤ Real.sqrt (g : ℝ) :=
+      (Real.le_sqrt (by positivity) (by positivity)).mpr hs2
+    have hsqrt32 : (32 : ℝ) ≤ Real.sqrt (g : ℝ) := by
+      rw [Real.le_sqrt (by norm_num : (0 : ℝ) ≤ 32) (by positivity)]
+      have h1024 : (1024 : ℝ) ≤ (g : ℝ) := by exact_mod_cast hsmall
+      rw [show (32 : ℝ) ^ 2 = 1024 by norm_num]
+      exact h1024
+    have hw1 : (w : ℝ) ≤ Real.sqrt (g : ℝ) / 32 := by
+      have h1 : (w : ℝ) ≤ (s : ℝ) / 32 := by
+        rw [hwdef]
+        exact Nat.cast_div_le
+      have h2 : (s : ℝ) / 32 ≤ Real.sqrt (g : ℝ) / 32 :=
+        (div_le_div_iff_of_pos_right (by norm_num : (0 : ℝ) < 32)).mpr hsle
+      exact h1.trans h2
+    have hw2 : (w : ℝ) + 1 ≤ Real.sqrt (g : ℝ) / 16 := by
+      have h1 : (w : ℝ) + 1 ≤ Real.sqrt (g : ℝ) / 32 + 1 := by linarith [hw1]
+      have h2 : (1 : ℝ) ≤ Real.sqrt (g : ℝ) / 32 := by
+        rw [le_div_iff₀ (by norm_num : (0 : ℝ) < 32)]
+        simpa using hsqrt32
+      linarith [h1, h2]
+    have hpg : p + w ≤ g := by
+      have hple2 : (p : ℝ) ≤ (9 : ℝ) / 10 * (g : ℝ) + 1 := by
+        have hga : (g : ℝ) * a ≤ (9 : ℝ) / 10 * (g : ℝ) := by
+          calc (g : ℝ) * a ≤ (g : ℝ) * (9 / 10) := mul_le_mul_of_nonneg_left ha90 hg0
+            _ = (9 : ℝ) / 10 * (g : ℝ) := by ring
+        linarith [hpw, hga]
+      have hwle : (w : ℝ) ≤ (g : ℝ) / 32 := by
+        have h1 : Real.sqrt (g : ℝ) ≤ (g : ℝ) := by
+          rw [Real.sqrt_le_left (by positivity : (0 : ℝ) ≤ (g : ℝ))]
+          have hg1 : (1 : ℝ) ≤ (g : ℝ) := by exact_mod_cast (by omega : 1 ≤ g)
+          nlinarith [hg1, hg0]
+        linarith [hw1, h1]
+      have h : ((p + w : ℕ) : ℝ) ≤ (g : ℝ) := by
+        push_cast
+        have hg1024 : (1024 : ℝ) ≤ (g : ℝ) := by exact_mod_cast hsmall
+        linarith [hple2, hwle, hg1024]
+      exact_mod_cast h
+    have hw1ge : Real.sqrt (g : ℝ) / 32 ≤ (w : ℝ) + 1 := by
+      have hsqrt_lt : Real.sqrt (g : ℝ) < (s : ℝ) + 1 := by
+        have hnat := Nat.lt_succ_sqrt g
+        have hcast : ((s + 1 : ℕ) : ℝ) ^ 2 > (g : ℝ) := by
+          have h2 : (s + 1) * (s + 1) > g := hnat
+          have h3 : (((s + 1) * (s + 1) : ℕ) : ℝ) > (g : ℝ) := by exact_mod_cast h2
+          push_cast at h3
+          rw [sq]
+          push_cast
+          exact h3
+        have h : (g : ℝ) < ((s : ℝ) + 1) ^ 2 := by
+          have h4 := hcast
+          push_cast at h4
+          exact h4
+        exact (Real.sqrt_lt (by positivity) (by positivity)).mpr h
+      have h2 : (s : ℝ) + 1 ≤ 32 * ((w : ℝ) + 1) := by
+        have hnat : s + 1 ≤ 32 * (w + 1) := by
+          rw [hwdef]
+          have hmod : s % 32 < 32 := Nat.mod_lt _ (by norm_num)
+          have hdm : 32 * (s / 32) + s % 32 = s := Nat.div_add_mod s 32
+          omega
+        exact_mod_cast hnat
+      linarith [hsqrt_lt, h2]
+    have hx : ∀ j, p + 1 ≤ j → j ≤ p + w →
+        0 ≤ binomGenX g a j ∧ binomGenX g a j ≤ 1 / 2 := by
+      intro j hj1 hj2
+      have hjm : (g : ℝ) * a ≤ (j : ℝ) := by
+        have hj1' : (p : ℝ) ≤ (j : ℝ) := by exact_mod_cast (by omega : p ≤ j)
+        linarith [hp, hj1']
+      have hjw : (j : ℝ) - (g : ℝ) * a ≤ (w : ℝ) + 1 := by
+        have hj2' : (j : ℝ) ≤ (p : ℝ) + (w : ℝ) := by exact_mod_cast (by omega : j ≤ p + w)
+        linarith [hpw, hj2']
+      constructor
+      · apply binomGenX_nonneg g a ha0 ha1 j
+        have hj1' : ((p : ℝ) + 1) ≤ (j : ℝ) := by exact_mod_cast hj1
+        linarith [hp, hj1']
+      · have hle := binomGenX_le g a (by omega : 1 ≤ g) ha10 ha90 j w hjm hjw
+        have hle2 : 100 * ((w : ℝ) + 1) / (g : ℝ) ≤ 1 / 2 := by
+          have h1 : 100 * ((w : ℝ) + 1) ≤ 100 * (Real.sqrt (g : ℝ) / 16) :=
+            mul_le_mul_of_nonneg_left hw2 (by norm_num)
+          have h2 : 100 * ((w : ℝ) + 1) / (g : ℝ)
+              ≤ 100 * (Real.sqrt (g : ℝ) / 16) / (g : ℝ) :=
+            (div_le_div_iff_of_pos_right hgpos).mpr h1
+          have h3 : 100 * (Real.sqrt (g : ℝ) / 16) / (g : ℝ) ≤ 1 / 2 := by
+            rw [div_le_iff₀ hgpos]
+            have hsq : Real.sqrt (g : ℝ) * Real.sqrt (g : ℝ) = (g : ℝ) :=
+              Real.mul_self_sqrt hg0
+            have hprod : (0 : ℝ) ≤ (Real.sqrt (g : ℝ) - 25 / 2) * Real.sqrt (g : ℝ) :=
+              mul_nonneg (by linarith [hsqrt32]) (Real.sqrt_nonneg _)
+            nlinarith [hsq, hprod]
+          exact h2.trans h3
+        exact hle.trans hle2
+    have hlower : ∀ e ∈ Finset.Icc p (p + w),
+        (Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p) * Real.exp (-2)
+          ≤ (Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e) := by
+      intro e he
+      rw [Finset.mem_Icc] at he
+      have hlb := binom_gen_lower g a ha0 ha1 p w e hp hpw he.1 he.2 hpg hx
+      have hSe : ∑ j ∈ Finset.Icc (p + 1) e, binomGenX g a j ≤ 1 := by
+        have hsub : Finset.Icc (p + 1) e ⊆ Finset.Icc (p + 1) (p + w) := by
+          intro j hj
+          rw [Finset.mem_Icc] at hj ⊢
+          omega
+        have hnn : ∀ j ∈ Finset.Icc (p + 1) (p + w), 0 ≤ binomGenX g a j := by
+          intro j hj
+          rw [Finset.mem_Icc] at hj
+          exact (hx j hj.1 hj.2).1
+        calc ∑ j ∈ Finset.Icc (p + 1) e, binomGenX g a j
+            ≤ ∑ j ∈ Finset.Icc (p + 1) (p + w), binomGenX g a j :=
+              Finset.sum_le_sum_of_subset_of_nonneg hsub (fun j hj _ => hnn j hj)
+          _ ≤ 1 := binom_gen_sum_x_le g a hsmall ha10 ha90 p w hp hpw hw1 hw2
+      have hS0 : (0 : ℝ) ≤ ∑ j ∈ Finset.Icc (p + 1) e, binomGenX g a j :=
+        Finset.sum_nonneg (fun j hj => by
+          rw [Finset.mem_Icc] at hj
+          exact (hx j hj.1 (le_trans hj.2 he.2)).1)
+      have hexp : Real.exp (-2) ≤ Real.exp (-2 * ∑ j ∈ Finset.Icc (p + 1) e, binomGenX g a j) := by
+        apply Real.exp_le_exp.mpr
+        linarith [hSe, hS0]
+      calc (Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p) * Real.exp (-2)
+          ≤ (Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p)
+            * Real.exp (-2 * ∑ j ∈ Finset.Icc (p + 1) e, binomGenX g a j) :=
+            mul_le_mul_of_nonneg_left hexp hPp
+        _ ≤ (Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e) := hlb
+    have hcard : (Finset.Icc p (p + w)).card = w + 1 := by
+      rw [Nat.card_Icc]; omega
+    have hsum_window : ((w : ℝ) + 1) * ((Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p)
+          * Real.exp (-2))
+        ≤ ∑ e ∈ Finset.Icc p (p + w),
+          (Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e) := by
+      have h := Finset.sum_le_sum (fun e he => hlower e he)
+      rw [Finset.sum_const, hcard, nsmul_eq_mul, Nat.cast_add, Nat.cast_one] at h
+      exact h
+    have hwindow_le_total : ∑ e ∈ Finset.Icc p (p + w),
+        (Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e) ≤ 1 := by
+      calc ∑ e ∈ Finset.Icc p (p + w),
+            (Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e)
+          ≤ ∑ e ∈ Finset.range (g + 1),
+            (Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e) := by
+            apply Finset.sum_le_sum_of_subset_of_nonneg
+            · intro e he
+              rw [Finset.mem_Icc] at he
+              rw [Finset.mem_range]
+              omega
+            · intro e _ _
+              apply mul_nonneg (mul_nonneg (by positivity) (pow_nonneg (le_of_lt ha0) _))
+              exact pow_nonneg (by linarith) _
+        _ = 1 := htotal
+    have hexp9 : (1 : ℝ) / 9 ≤ Real.exp (-2) := by
+      have h2 : Real.exp 2 < 9 := by
+        have h1 := Real.exp_one_lt_d9
+        have hpos : (0 : ℝ) < Real.exp 1 := Real.exp_pos 1
+        have hmul : Real.exp 1 * Real.exp 1 < 2.7182818286 * 2.7182818286 :=
+          mul_lt_mul'' h1 h1 (le_of_lt hpos) (le_of_lt hpos)
+        have heq : Real.exp 2 = Real.exp 1 * Real.exp 1 := by
+          rw [show (2 : ℝ) = 1 + 1 by norm_num, Real.exp_add]
+        rw [heq]
+        linarith [hmul]
+      have h3 : Real.exp (-2) = 1 / Real.exp 2 := by
+        rw [show (-2 : ℝ) = -(2 : ℝ) by norm_num, Real.exp_neg, inv_eq_one_div]
+      rw [h3]
+      exact one_div_le_one_div_of_le (Real.exp_pos 2) h2.le
+    have hle1 : ((w : ℝ) + 1) * ((Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p))
+          * (1 / 9) ≤ 1 := by
+      have hnn : (0 : ℝ) ≤ ((w : ℝ) + 1)
+          * ((Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p)) :=
+        mul_nonneg (by positivity) hPp
+      have hle : ((w : ℝ) + 1) * ((Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p))
+            * (1 / 9)
+          ≤ ((w : ℝ) + 1) * ((Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p))
+            * Real.exp (-2) :=
+        mul_le_mul_of_nonneg_left hexp9 hnn
+      have hle2 : ((w : ℝ) + 1) * ((Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p))
+            * Real.exp (-2)
+          = ((w : ℝ) + 1) * (((Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p))
+            * Real.exp (-2)) := by ring
+      have hle3 : ((w : ℝ) + 1) * ((Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p))
+            * Real.exp (-2) ≤ 1 := by
+        rw [hle2]
+        exact hsum_window.trans hwindow_le_total
+      exact hle.trans hle3
+    have hPp_le : (Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p)
+        ≤ 9 / ((w : ℝ) + 1) := by
+      have hwpos : (0 : ℝ) < (w : ℝ) + 1 := by positivity
+      rw [le_div_iff₀ hwpos]
+      have h9 : ((w : ℝ) + 1) * ((Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p)) ≤ 9 := by
+        nlinarith [hle1]
+      have hcomm : (Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p) * ((w : ℝ) + 1)
+          = ((w : ℝ) + 1) * ((Nat.choose g p : ℝ) * a ^ p * (1 - a) ^ (g - p)) := by ring
+      rw [hcomm]
+      exact h9
+    have hfinal : (9 : ℝ) / ((w : ℝ) + 1) ≤ 500 / Real.sqrt ((g : ℝ) + 1) := by
+      have hsqrt2 : Real.sqrt (2 : ℝ) ≤ 3 / 2 := by
+        rw [Real.sqrt_le_left (by norm_num : (0 : ℝ) ≤ 3 / 2)]
+        norm_num
+      have h1 : Real.sqrt ((g : ℝ) + 1) ≤ (3 / 2) * Real.sqrt (g : ℝ) := by
+        have hg1 : (g : ℝ) + 1 ≤ 2 * (g : ℝ) := by
+          have hg1024 : (1024 : ℝ) ≤ (g : ℝ) := by exact_mod_cast hsmall
+          linarith
+        calc Real.sqrt ((g : ℝ) + 1) ≤ Real.sqrt (2 * (g : ℝ)) := Real.sqrt_le_sqrt hg1
+          _ = Real.sqrt 2 * Real.sqrt (g : ℝ) := Real.sqrt_mul (by norm_num) _
+          _ ≤ (3 / 2) * Real.sqrt (g : ℝ) :=
+              mul_le_mul_of_nonneg_right hsqrt2 (Real.sqrt_nonneg _)
+      have hwpos : (0 : ℝ) < (w : ℝ) + 1 := by positivity
+      have hsqrtg1pos : (0 : ℝ) < Real.sqrt ((g : ℝ) + 1) :=
+        Real.sqrt_pos.mpr (by positivity)
+      rw [div_le_iff₀ hwpos, div_mul_eq_mul_div, le_div_iff₀ hsqrtg1pos]
+      have h2 : (9 : ℝ) * Real.sqrt ((g : ℝ) + 1) ≤ 9 * ((3 / 2) * Real.sqrt (g : ℝ)) :=
+        mul_le_mul_of_nonneg_left h1 (by norm_num)
+      have h3 : (9 : ℝ) * ((3 / 2) * Real.sqrt (g : ℝ)) ≤ 500 * ((w : ℝ) + 1) := by
+        have h4 : (27 : ℝ) / 2 * Real.sqrt (g : ℝ) ≤ (500 : ℝ) / 32 * Real.sqrt (g : ℝ) := by
+          apply mul_le_mul_of_nonneg_right _ (Real.sqrt_nonneg _)
+          norm_num
+        have h5 : (500 : ℝ) / 32 * Real.sqrt (g : ℝ) ≤ 500 * ((w : ℝ) + 1) := by
+          have h6 : (500 : ℝ) * (Real.sqrt (g : ℝ) / 32) ≤ 500 * ((w : ℝ) + 1) :=
+            mul_le_mul_of_nonneg_left hw1ge (by norm_num)
+          have h7 : (500 : ℝ) / 32 * Real.sqrt (g : ℝ) = 500 * (Real.sqrt (g : ℝ) / 32) := by ring
+          rw [h7]
+          exact h6
+        linarith [h4, h5]
+      linarith [h2, h3]
+    exact hPp_le.trans hfinal
+
+/-- Full general-`a` binomial peak bound: every mass is at most `500 / √(g+1)`,
+uniform for `a ∈ [1/10, 9/10]`. The right side follows from monotonicity from
+the peak; the left side follows by symmetry `a ↦ 1 - a`. -/
+lemma binom_gen_peak (g : ℕ) (a : ℝ) (ha10 : (1 : ℝ) / 10 ≤ a) (ha90 : a ≤ 9 / 10)
+    (e : ℕ) (he : e ≤ g) :
+    (Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e)
+      ≤ 500 / Real.sqrt ((g : ℝ) + 1) := by
+  have ha0 : (0 : ℝ) < a := by linarith
+  have ha1 : a < 1 := by linarith
+  have hp : (g : ℝ) * a ≤ (⌈(g : ℝ) * a⌉₊ : ℝ) := Nat.le_ceil _
+  have hpw : (⌈(g : ℝ) * a⌉₊ : ℝ) < (g : ℝ) * a + 1 :=
+    Nat.ceil_lt_add_one (by positivity)
+  by_cases hge : ⌈(g : ℝ) * a⌉₊ ≤ e
+  · exact (binom_gen_mono g a ha0 ha1 ⌈(g : ℝ) * a⌉₊ e hp hge he).trans
+      (binom_gen_peak_val g a ha10 ha90)
+  · push_neg at hge
+    have hsym : (Nat.choose g e : ℝ) * a ^ e * (1 - a) ^ (g - e)
+        = (Nat.choose g (g - e) : ℝ) * (1 - a) ^ (g - e)
+          * (1 - (1 - a)) ^ (g - (g - e)) := by
+      rw [Nat.choose_symm he]
+      have hge2 : g - (g - e) = e := by omega
+      rw [hge2]
+      ring
+    rw [hsym]
+    have ha10' : (1 : ℝ) / 10 ≤ 1 - a := by linarith
+    have ha90' : 1 - a ≤ 9 / 10 := by linarith
+    have hp' : (g : ℝ) * (1 - a) ≤ (⌈(g : ℝ) * (1 - a)⌉₊ : ℝ) := Nat.le_ceil _
+    have hge' : ⌈(g : ℝ) * (1 - a)⌉₊ ≤ g - e := by
+      rw [Nat.ceil_le]
+      have hcast : ((g - e : ℕ) : ℝ) = (g : ℝ) - e := by rw [Nat.cast_sub he]
+      rw [hcast]
+      have hega : (e : ℝ) < (g : ℝ) * a := by
+        have h1 : e + 1 ≤ ⌈(g : ℝ) * a⌉₊ := hge
+        have h2 : ((e : ℝ) + 1) ≤ (⌈(g : ℝ) * a⌉₊ : ℝ) := by exact_mod_cast h1
+        linarith [h2, hpw]
+      nlinarith [hega]
+    exact (binom_gen_mono g (1 - a) (by linarith) (by linarith)
+      ⌈(g : ℝ) * (1 - a)⌉₊ (g - e) hp' hge' (by omega)).trans
+      (binom_gen_peak_val g (1 - a) ha10' ha90')
+
+/-! ### The Bernoulli component of the tilted τB.
+
+The tilted τB has a Bernoulli component on `{2, 4}`: with `p_θ` the total
+mass on `{2, 4}` and `a_θ = tilt(2) / p_θ`, the component is `bern a_θ`.
+Its fiber is an exact binomial mass, so `binom_gen_peak` applies to it.
+-/
+
+/-- Bernoulli weight on `{2, 4}` with `P(2) = a`. -/
+noncomputable def bern (a : ℝ) (b : ℕ) : ℝ :=
+  if b = 2 then a else if b = 4 then 1 - a else 0
+
+lemma bern_nonneg (a : ℝ) (ha0 : 0 ≤ a) (ha1 : a ≤ 1) (b : ℕ) : 0 ≤ bern a b := by
+  unfold bern
+  split_ifs <;> linarith
+
+lemma summable_bern (a : ℝ) : Summable (bern a) := by
+  have h : bern a = fun b : ℕ => a * (if b = 2 then (1 : ℝ) else 0)
+      + (1 - a) * (if b = 4 then (1 : ℝ) else 0) := by
+    funext b
+    unfold bern
+    by_cases h2 : b = 2 <;> by_cases h4 : b = 4 <;> simp [h2, h4]
+  rw [h]
+  exact Summable.add ((summable_ite_single 2).mul_left _)
+    ((summable_ite_single 4).mul_left _)
+
+/-- A tsum against `bern` collapses to the two supporting points. -/
+lemma bern_tsum_collapse (a : ℝ) (F : ℕ → ℝ) :
+    (∑' b : ℕ, bern a b * F b) = a * F 2 + (1 - a) * F 4 := by
+  calc (∑' b : ℕ, bern a b * F b)
+      = ∑ b ∈ ({2, 4} : Finset ℕ), bern a b * F b := by
+        apply tsum_eq_sum
+        intro b hb
+        simp only [Finset.mem_insert, Finset.mem_singleton] at hb
+        unfold bern
+        rw [if_neg (by omega : ¬ b = 2), if_neg (by omega : ¬ b = 4)]
+        simp
+    _ = a * F 2 + (1 - a) * F 4 := by
+        rw [Finset.sum_insert (by simp), Finset.sum_singleton]
+        simp [bern]
+
+/-- A `bern` fiber vanishes below the minimum sum `2g`. -/
+lemma bern_fiber_eq_zero_of_lt (a : ℝ) (g s : ℕ) (h : s < 2 * g) :
+    fiberT (bern a) g s = 0 := by
+  show (∑' bs : List ℕ, if bs.length = g ∧ bs.sum = s then (bs.map (bern a)).prod else 0) = 0
+  have hfun : (fun bs : List ℕ => if bs.length = g ∧ bs.sum = s then (bs.map (bern a)).prod else 0)
+      = fun _ => 0 := by
+    funext bs
+    by_cases hcond : bs.length = g ∧ bs.sum = s
+    · have hex : ∃ x ∈ bs, x < 2 := by
+        by_contra hcon
+        push_neg at hcon
+        have hsum : bs.length * 2 ≤ bs.sum := by
+          have h := List.sum_le_sum (l := bs) (f := fun _ => 2) (g := fun x => x)
+            (fun x hx => hcon x hx)
+          simpa using h
+        omega
+      obtain ⟨x, hxmem, hxlt⟩ := hex
+      have h0 : bern a x = 0 := by
+        unfold bern
+        rw [if_neg (by omega : ¬ x = 2), if_neg (by omega : ¬ x = 4)]
+      have h0mem : (0 : ℝ) ∈ bs.map (bern a) := List.mem_map.mpr ⟨x, hxmem, h0⟩
+      rw [ite_eq_left hcond, List.prod_eq_zero_iff.mpr h0mem]
+    · rw [ite_eq_right hcond]
+  rw [hfun, tsum_zero]
+
+/-- A `bern` fiber vanishes above the maximum sum `4g`. -/
+lemma bern_fiber_eq_zero_of_gt (a : ℝ) (g s : ℕ) (h : 4 * g < s) :
+    fiberT (bern a) g s = 0 := by
+  show (∑' bs : List ℕ, if bs.length = g ∧ bs.sum = s then (bs.map (bern a)).prod else 0) = 0
+  have hfun : (fun bs : List ℕ => if bs.length = g ∧ bs.sum = s then (bs.map (bern a)).prod else 0)
+      = fun _ => 0 := by
+    funext bs
+    by_cases hcond : bs.length = g ∧ bs.sum = s
+    · have hex : ∃ x ∈ bs, 4 < x := by
+        by_contra hcon
+        push_neg at hcon
+        have hsum : bs.sum ≤ bs.length * 4 := by
+          have h := List.sum_le_sum (l := bs) (f := fun x => x) (g := fun _ => 4)
+            (fun x hx => hcon x hx)
+          simpa using h
+        omega
+      obtain ⟨x, hxmem, hxlt⟩ := hex
+      have h0 : bern a x = 0 := by
+        unfold bern
+        rw [if_neg (by omega : ¬ x = 2), if_neg (by omega : ¬ x = 4)]
+      have h0mem : (0 : ℝ) ∈ bs.map (bern a) := List.mem_map.mpr ⟨x, hxmem, h0⟩
+      rw [ite_eq_left hcond, List.prod_eq_zero_iff.mpr h0mem]
+    · rw [ite_eq_right hcond]
+  rw [hfun, tsum_zero]
+
+/-- Exact fiber formula for the Bernoulli component: `k` entries equal to 4
+among `g` entries, the rest equal to 2. -/
+lemma bern_fiber (a : ℝ) (ha0 : 0 ≤ a) (ha1 : a ≤ 1) (g k : ℕ) (hk : k ≤ g) :
+    fiberT (bern a) g (2 * g + 2 * k)
+      = (Nat.choose g k : ℝ) * a ^ (g - k) * (1 - a) ^ k := by
+  have hbern0 : bern a 0 = 0 := by unfold bern; simp
+  induction g generalizing k with
+  | zero =>
+    have hk0 : k = 0 := by omega
+    subst hk0
+    show fiberT (bern a) 0 (2 * 0 + 2 * 0) = _
+    rw [fiberT_zero]
+    simp
+  | succ g ih =>
+    by_cases hg0 : g = 0
+    · subst hg0
+      rw [fiberT_one]
+      interval_cases k <;> simp [bern]
+    · have hcons := fiberT_cons_sub (bern a) (summable_bern a) (bern_nonneg a ha0 ha1)
+        hbern0 (m := g) (by omega) (2 * (g + 1) + 2 * k)
+      rw [hcons, bern_tsum_collapse]
+      have e1 : 2 * (g + 1) + 2 * k - 2 = 2 * g + 2 * k := by omega
+      rw [e1]
+      by_cases hk0 : k = 0
+      · subst hk0
+        have h2 : 2 * (g + 1) + 2 * 0 - 4 = 2 * g - 2 := by omega
+        rw [h2, bern_fiber_eq_zero_of_lt a g (2 * g - 2) (by omega), ih 0 (by omega)]
+        simp only [Nat.choose_zero_right, Nat.cast_one, Nat.sub_zero, pow_zero, mul_one,
+          mul_zero, add_zero]
+        rw [pow_succ]
+        ring
+      · by_cases hkg : k = g + 1
+        · subst hkg
+          have h3 : 2 * (g + 1) + 2 * (g + 1) - 4 = 2 * g + 2 * g := by omega
+          rw [h3, bern_fiber_eq_zero_of_gt a g (2 * g + 2 * (g + 1)) (by omega),
+            ih g (by omega)]
+          simp only [Nat.choose_self, Nat.cast_one, Nat.sub_self, pow_zero, mul_one,
+            mul_zero, add_zero]
+          rw [pow_succ]
+          ring
+        · have hk' : k ≤ g := by omega
+          have e2 : 2 * (g + 1) + 2 * k - 4 = 2 * g + 2 * (k - 1) := by omega
+          rw [e2, ih k hk', ih (k - 1) (by omega)]
+          have hPascal : (Nat.choose (g + 1) k : ℝ)
+              = (Nat.choose g k : ℝ) + (Nat.choose g (k - 1) : ℝ) := by
+            have h := Nat.choose_succ_succ g (k - 1)
+            have hk1 : (k - 1).succ = k := by omega
+            rw [hk1] at h
+            have h' : (Nat.choose (g + 1) k : ℝ)
+                = (Nat.choose g (k - 1) : ℝ) + (Nat.choose g k : ℝ) := by exact_mod_cast h
+            rw [h', add_comm]
+          rw [hPascal]
+          have hexp1 : g - (k - 1) = (g - k) + 1 := by omega
+          have hexp2 : (g + 1) - k = (g - k) + 1 := by omega
+          rw [hexp1, hexp2, pow_succ]
+          have hkey : (1 - a) ^ k = (1 - a) ^ (k - 1) * (1 - a) := by
+            conv_lhs => rw [show k = (k - 1) + 1 by omega, pow_succ]
+          rw [hkey]
+          ring
+
+/-- A list with all entries in `{2, 4}` has sum `2 * length + 2 * (# of 4s)`. -/
+lemma bern_sum_form (bs : List ℕ) (h : ∀ x ∈ bs, x = 2 ∨ x = 4) :
+    ∃ m, m ≤ bs.length ∧ bs.sum = 2 * bs.length + 2 * m := by
+  induction bs with
+  | nil => exact ⟨0, by simp, by simp⟩
+  | cons x xs ih =>
+    have hx : x = 2 ∨ x = 4 := h x (by simp)
+    obtain ⟨m, hm, hsum⟩ := ih (fun y hy => h y (by simp [hy]))
+    cases hx with
+    | inl hx2 =>
+      refine ⟨m, Nat.le_succ_of_le hm, ?_⟩
+      simp only [List.sum_cons, List.length_cons]
+      rw [hx2]
+      omega
+    | inr hx4 =>
+      refine ⟨m + 1, Nat.succ_le_succ hm, ?_⟩
+      simp only [List.sum_cons, List.length_cons]
+      rw [hx4]
+      omega
+
+/-- A `bern` fiber vanishes unless the sum has the form `2k + 2m`. -/
+lemma bern_fiber_eq_zero (a : ℝ) (k t : ℕ) (h : ¬∃ m, m ≤ k ∧ t = 2 * k + 2 * m) :
+    fiberT (bern a) k t = 0 := by
+  show (∑' bs : List ℕ, if bs.length = k ∧ bs.sum = t then (bs.map (bern a)).prod else 0) = 0
+  have hfun : (fun bs : List ℕ => if bs.length = k ∧ bs.sum = t then (bs.map (bern a)).prod else 0)
+      = fun _ => 0 := by
+    funext bs
+    by_cases hcond : bs.length = k ∧ bs.sum = t
+    · rw [ite_eq_left hcond]
+      by_contra hprod
+      have hne : ∀ x ∈ bs, bern a x ≠ 0 := by
+        intro x hx h0
+        apply hprod
+        exact List.prod_eq_zero_iff.mpr (List.mem_map.mpr ⟨x, hx, h0⟩)
+      have hall : ∀ x ∈ bs, x = 2 ∨ x = 4 := by
+        intro x hx
+        by_contra hcon
+        apply hne x hx
+        unfold bern
+        push_neg at hcon
+        rw [if_neg hcon.1, if_neg hcon.2]
+      obtain ⟨m, hm, hsum⟩ := bern_sum_form bs hall
+      apply h
+      rw [hcond.1] at hm
+      rw [hcond.1, hcond.2] at hsum
+      exact ⟨m, hm, hsum⟩
+    · rw [ite_eq_right hcond]
+  rw [hfun, tsum_zero]
+
+/-- Peak bound for the Bernoulli fiber, from the general-`a` binomial peak. -/
+lemma bern_peak (a : ℝ) (ha10 : (1 : ℝ) / 10 ≤ a) (ha90 : a ≤ 9 / 10) (k t : ℕ) :
+    fiberT (bern a) k t ≤ 500 / Real.sqrt ((k : ℝ) + 1) := by
+  have ha0 : (0 : ℝ) < a := by linarith
+  have ha1 : a < 1 := by linarith
+  by_cases ht : ∃ m, m ≤ k ∧ t = 2 * k + 2 * m
+  · obtain ⟨m, hm, rfl⟩ := ht
+    rw [bern_fiber a (by linarith) (by linarith) k m hm]
+    have h := binom_gen_peak k a ha10 ha90 (k - m) (by omega)
+    have hC : (Nat.choose k (k - m) : ℝ) = (Nat.choose k m : ℝ) := by
+      have h' : Nat.choose k (k - m) = Nat.choose k m := by
+        have h1 := Nat.choose_symm (show k - m ≤ k by omega)
+        have h2 : k - (k - m) = m := by omega
+        rw [h2] at h1
+        exact h1.symm
+      exact_mod_cast h'
+    have h2 : k - (k - m) = m := by omega
+    rw [hC, h2] at h
+    exact h
+  · rw [bern_fiber_eq_zero a k t ht]
+    positivity
+
+/-- Reciprocal-binomial-moment identity: `E[1/(K+1)] = (1 - (1-p)^(n+1)) / ((n+1) p)`
+for `K ~ Binom(n, p)`, in multiplied-out form. -/
+lemma recip_binom_sum (p : ℝ) (n : ℕ) :
+    ((n : ℝ) + 1) * p * ∑ k ∈ Finset.range (n + 1),
+      (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) / ((k : ℝ) + 1)
+    = 1 - (1 - p) ^ (n + 1) := by
+  have hterm : ∀ k ∈ Finset.range (n + 1),
+      ((n : ℝ) + 1) * p * ((Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) / ((k : ℝ) + 1))
+      = (Nat.choose (n + 1) (k + 1) : ℝ) * p ^ (k + 1) * (1 - p) ^ (n - k) := by
+    intro k hk
+    have hC : ((n : ℝ) + 1) * (Nat.choose n k : ℝ)
+        = (Nat.choose (n + 1) (k + 1) : ℝ) * ((k : ℝ) + 1) := by
+      have h := Nat.add_one_mul_choose_eq n k
+      exact_mod_cast h
+    have hk1 : ((k : ℝ) + 1) ≠ 0 := by positivity
+    field_simp
+    linear_combination (p ^ (k + 1) * (1 - p) ^ (n - k)) * hC
+  rw [Finset.mul_sum]
+  rw [Finset.sum_congr rfl hterm]
+  have h1 : (∑ j ∈ Finset.range (n + 1 + 1),
+      (Nat.choose (n + 1) j : ℝ) * p ^ j * (1 - p) ^ (n + 1 - j)) = 1 := by
+    have h := add_pow p (1 - p) (n + 1)
+    rw [show p + (1 - p) = 1 by ring, one_pow] at h
+    calc ∑ j ∈ Finset.range (n + 1 + 1),
+          (Nat.choose (n + 1) j : ℝ) * p ^ j * (1 - p) ^ (n + 1 - j)
+        = ∑ j ∈ Finset.range (n + 1 + 1),
+          p ^ j * (1 - p) ^ (n + 1 - j) * (Nat.choose (n + 1) j : ℝ) := by
+          apply Finset.sum_congr rfl
+          intro j _
+          ring
+      _ = 1 := h.symm
+  have h2 := Finset.sum_range_succ' (f := fun j => (Nat.choose (n + 1) j : ℝ) * p ^ j * (1 - p) ^ (n + 1 - j)) (n + 1)
+  rw [h1] at h2
+  have hf0 : (Nat.choose (n + 1) 0 : ℝ) * p ^ 0 * (1 - p) ^ (n + 1 - 0) = (1 - p) ^ (n + 1) := by simp
+  rw [hf0] at h2
+  have h3 : ∑ j ∈ Finset.range (n + 1),
+      (Nat.choose (n + 1) (j + 1) : ℝ) * p ^ (j + 1) * (1 - p) ^ (n + 1 - (j + 1))
+      = ∑ k ∈ Finset.range (n + 1),
+      (Nat.choose (n + 1) (k + 1) : ℝ) * p ^ (k + 1) * (1 - p) ^ (n - k) := by
+    apply Finset.sum_congr rfl
+    intro j hj
+    have hjn : j ≤ n := by have := Finset.mem_range.mp hj; omega
+    have he : n + 1 - (j + 1) = n - j := by omega
+    rw [he]
+  rw [← h3]
+  linarith [h2]
+
+/-- Cauchy–Schwarz consequence: `E[1/√(K+1)] ≤ 1/√((n+1) p)` for `K ~ Binom(n, p)`. -/
+lemma recip_sqrt_binom_sum (p : ℝ) (hp0 : 0 < p) (hp1 : p ≤ 1) (n : ℕ) :
+    ∑ k ∈ Finset.range (n + 1),
+      (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) / Real.sqrt ((k : ℝ) + 1)
+    ≤ 1 / Real.sqrt (((n : ℝ) + 1) * p) := by
+  have hw_nonneg : ∀ k, 0 ≤ (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) := by
+    intro k
+    exact mul_nonneg (mul_nonneg (Nat.cast_nonneg _) (pow_nonneg hp0.le _))
+      (pow_nonneg (by linarith) _)
+  have hsum1 : ∑ k ∈ Finset.range (n + 1),
+      (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) = 1 := by
+    have h := add_pow p (1 - p) n
+    rw [show p + (1 - p) = 1 by ring, one_pow] at h
+    calc ∑ k ∈ Finset.range (n + 1),
+          (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k)
+        = ∑ k ∈ Finset.range (n + 1),
+          p ^ k * (1 - p) ^ (n - k) * (Nat.choose n k : ℝ) := by
+          apply Finset.sum_congr rfl
+          intro k _
+          ring
+      _ = 1 := h.symm
+  have hpos : (0:ℝ) < ((n : ℝ) + 1) * p := by positivity
+  have hsum2 : ∑ k ∈ Finset.range (n + 1),
+      (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) / ((k : ℝ) + 1)
+      = (1 - (1 - p) ^ (n + 1)) / (((n : ℝ) + 1) * p) := by
+    have h := recip_binom_sum p n
+    rw [← h, mul_div_cancel_left₀ _ (ne_of_gt hpos)]
+  have hcs := Finset.sum_mul_sq_le_sq_mul_sq (Finset.range (n + 1))
+    (fun k => Real.sqrt ((Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k)))
+    (fun k => Real.sqrt ((Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k))
+      / Real.sqrt ((k : ℝ) + 1))
+  have hsq1 : ∀ k ∈ Finset.range (n + 1),
+      Real.sqrt ((Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k))
+        * (Real.sqrt ((Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k))
+          / Real.sqrt ((k : ℝ) + 1))
+      = (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) / Real.sqrt ((k : ℝ) + 1) := by
+    intro k _
+    rw [← mul_div_assoc, Real.mul_self_sqrt (hw_nonneg k)]
+  have hsq2 : ∀ k ∈ Finset.range (n + 1),
+      (Real.sqrt ((Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k))) ^ 2
+      = (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) := by
+    intro k _
+    exact Real.sq_sqrt (hw_nonneg k)
+  have hsq3 : ∀ k ∈ Finset.range (n + 1),
+      (Real.sqrt ((Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k))
+        / Real.sqrt ((k : ℝ) + 1)) ^ 2
+      = (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) / ((k : ℝ) + 1) := by
+    intro k _
+    rw [div_pow, Real.sq_sqrt (hw_nonneg k),
+      Real.sq_sqrt (by positivity : (0:ℝ) ≤ (k : ℝ) + 1)]
+  rw [Finset.sum_congr rfl hsq1, Finset.sum_congr rfl hsq2, Finset.sum_congr rfl hsq3,
+    hsum1, hsum2] at hcs
+  have h1mp : (0:ℝ) ≤ (1 - p) ^ (n + 1) := pow_nonneg (by linarith) _
+  have hbound : (1 - (1 - p) ^ (n + 1)) / (((n : ℝ) + 1) * p)
+      ≤ 1 / (((n : ℝ) + 1) * p) := by
+    rw [div_le_div_iff_of_pos_right hpos]
+    linarith
+  have hS_nonneg : 0 ≤ ∑ k ∈ Finset.range (n + 1),
+      (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) / Real.sqrt ((k : ℝ) + 1) := by
+    apply Finset.sum_nonneg
+    intro k _
+    exact div_nonneg (hw_nonneg k) (Real.sqrt_nonneg _)
+  have hle2 : (∑ k ∈ Finset.range (n + 1),
+      (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) / Real.sqrt ((k : ℝ) + 1)) ^ 2
+      ≤ 1 / (((n : ℝ) + 1) * p) := by
+    rw [one_mul] at hcs
+    exact le_trans hcs hbound
+  have hfin : ∑ k ∈ Finset.range (n + 1),
+      (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) / Real.sqrt ((k : ℝ) + 1)
+      ≤ Real.sqrt (1 / (((n : ℝ) + 1) * p)) := by
+    rw [← Real.sqrt_sq hS_nonneg]
+    exact Real.sqrt_le_sqrt hle2
+  rw [Real.sqrt_div (by norm_num : (0:ℝ) ≤ 1), Real.sqrt_one] at hfin
+  exact hfin
+
+/-- The fibers of a probability weight sum to 1 (proved via `ENNReal` double
+counting, since the real double sum needs summability first). -/
+lemma fiberT_total (f : ℕ → ℝ) (hfn : ∀ b, 0 ≤ f b) (hf : Summable f)
+    (htsum : ∑' b, f b = 1) (m : ℕ) : ∑' s, fiberT f m s = 1 := by
+  have hprod_nonneg : ∀ bs : List ℕ, 0 ≤ (bs.map f).prod := fun bs =>
+    List.prod_nonneg (fun x hx => by
+      simp only [List.mem_map] at hx
+      obtain ⟨y, _, rfl⟩ := hx
+      exact hfn y)
+  have hENN : ∑' s, ENNReal.ofReal (fiberT f m s) = 1 := by
+    have hstep : ∀ s : ℕ, ENNReal.ofReal (fiberT f m s)
+        = ∑' bs : List ℕ, ENNReal.ofReal
+          (if bs.length = m ∧ bs.sum = s then (bs.map f).prod else 0) := by
+      intro s
+      have hsum_fib : Summable (fun bs : List ℕ =>
+          if bs.length = m ∧ bs.sum = s then (bs.map f).prod else 0) := by
+        apply Summable.of_nonneg_of_le (f := fun bs : List ℕ =>
+          if bs.length = m then (bs.map f).prod else 0)
+        · intro bs
+          by_cases hcond : bs.length = m ∧ bs.sum = s
+          · rw [ite_eq_left hcond]
+            exact hprod_nonneg bs
+          · rw [ite_eq_right hcond]
+        · intro bs
+          by_cases hcond : bs.length = m ∧ bs.sum = s
+          · rw [ite_eq_left hcond, ite_eq_left hcond.1]
+          · rw [ite_eq_right hcond]
+            by_cases h2 : bs.length = m
+            · rw [ite_eq_left h2]
+              exact hprod_nonneg bs
+            · rw [ite_eq_right h2]
+        · exact (list_tsum_prod f hfn hf m).1
+      rw [show fiberT f m s = ∑' bs : List ℕ,
+          if bs.length = m ∧ bs.sum = s then (bs.map f).prod else 0 from rfl]
+      exact ENNReal.ofReal_tsum_of_nonneg (fun bs => by
+        by_cases hcond : bs.length = m ∧ bs.sum = s
+        · rw [ite_eq_left hcond]
+          exact hprod_nonneg bs
+        · rw [ite_eq_right hcond]) hsum_fib
+    rw [tsum_congr hstep, tsum_comm]
+    have hinner : ∀ bs : List ℕ,
+        (∑' s : ℕ, ENNReal.ofReal
+          (if bs.length = m ∧ bs.sum = s then (bs.map f).prod else 0))
+        = ENNReal.ofReal (if bs.length = m then (bs.map f).prod else 0) := by
+      intro bs
+      rw [tsum_eq_single bs.sum]
+      · by_cases hlen : bs.length = m
+        · rw [ite_eq_left ⟨hlen, rfl⟩, ite_eq_left hlen]
+        · rw [ite_eq_right (fun h => hlen h.1), ite_eq_right hlen]
+      · intro s hs
+        rw [ite_eq_right (fun h => hs h.2.symm)]
+        simp
+    rw [tsum_congr hinner,
+      ← ENNReal.ofReal_tsum_of_nonneg (fun bs => by
+        by_cases hlen : bs.length = m
+        · rw [ite_eq_left hlen]
+          exact hprod_nonneg bs
+        · rw [ite_eq_right hlen]) (list_tsum_prod f hfn hf m).1]
+    rw [(list_tsum_prod f hfn hf m).2, htsum, one_pow]
+    simp
+  have hsumm : Summable (fun s => fiberT f m s) := by
+    apply summable_of_sum_range_le (fun s => fiberT_nonneg f hfn m s)
+    intro N
+    have h1 : ENNReal.ofReal (∑ s ∈ Finset.range N, fiberT f m s)
+        ≤ ∑' s, ENNReal.ofReal (fiberT f m s) := by
+      rw [ENNReal.ofReal_sum_of_nonneg (fun s _ => fiberT_nonneg f hfn m s)]
+      exact sum_le_tsum _
+    rw [hENN, ← ENNReal.ofReal_one] at h1
+    exact (ENNReal.ofReal_le_ofReal_iff (by norm_num : (0:ℝ) ≤ 1)).mp h1
+  have hfinal := ENNReal.ofReal_tsum_of_nonneg (fun s => fiberT_nonneg f hfn m s) hsumm
+  rw [hENN] at hfinal
+  have hnn : 0 ≤ ∑' s, fiberT f m s := tsum_nonneg (fun s => fiberT_nonneg f hfn m s)
+  have hto := congrArg ENNReal.toReal hfinal
+  rw [ENNReal.toReal_ofReal hnn, ENNReal.toReal_one] at hto
+  exact hto
+
+/-- Convolution fiber: the `B`-part and `R`-part fibers convolved at total `u`. -/
+noncomputable def convFiber (B R : ℕ → ℝ) (k m u : ℕ) : ℝ :=
+  ∑' s : ℕ, if s ≤ u then fiberT B k s * fiberT R m (u - s) else 0
+
+lemma convFiber_nonneg (B R : ℕ → ℝ) (hB : ∀ b, 0 ≤ B b) (hR : ∀ b, 0 ≤ R b)
+    (k m u : ℕ) : 0 ≤ convFiber B R k m u := by
+  unfold convFiber
+  apply tsum_nonneg
+  intro s
+  by_cases hs : s ≤ u
+  · rw [ite_eq_left hs]
+    exact mul_nonneg (fiberT_nonneg B hB k s) (fiberT_nonneg R hR m (u - s))
+  · rw [ite_eq_right hs]
+
+/-- A convolution fiber at total 0 vanishes when at least one side has
+positive length (and the corresponding weight vanishes at 0). -/
+lemma convFiber_zero (B R : ℕ → ℝ) (hB0 : B 0 = 0) (hR0 : R 0 = 0)
+    (k m : ℕ) (hkm : 1 ≤ k + m) : convFiber B R k m 0 = 0 := by
+  unfold convFiber
+  rw [tsum_eq_single 0]
+  · rw [ite_eq_left (le_refl 0)]
+    simp only [Nat.sub_self]
+    by_cases hk : 1 ≤ k
+    · rw [fiberT_zero_sum B hB0 hk, zero_mul]
+    · have hm : 1 ≤ m := by omega
+      rw [fiberT_zero_sum R hR0 hm, mul_zero]
+  · intro s hs
+    by_cases hle : s ≤ 0
+    · exfalso
+      exact hs (by omega)
+    · rw [ite_eq_right hle]
+
+lemma convFiber_zero_left (B R : ℕ → ℝ) (m u : ℕ) :
+    convFiber B R 0 m u = fiberT R m u := by
+  unfold convFiber
+  rw [tsum_eq_single 0]
+  · rw [ite_eq_left (Nat.zero_le u), fiberT_zero]
+    simp
+  · intro s hs
+    by_cases hle : s ≤ u
+    · rw [ite_eq_left hle, fiberT_zero]
+      simp [hs]
+    · rw [ite_eq_right hle]
+
+lemma convFiber_zero_right (B R : ℕ → ℝ) (k u : ℕ) :
+    convFiber B R k 0 u = fiberT B k u := by
+  unfold convFiber
+  rw [tsum_eq_single u]
+  · rw [ite_eq_left (le_refl u), fiberT_zero]
+    simp
+  · intro s hs
+    by_cases hle : s ≤ u
+    · rw [ite_eq_left hle, fiberT_zero]
+      have hne : u - s ≠ 0 := by omega
+      rw [if_neg hne]
+      simp
+    · rw [ite_eq_right hle]
+
+/-- Shifting the `B`-fiber by `b` (needs `1 ≤ k`: at `k = 0` the truncated
+subtraction makes the shift false). -/
+lemma convFiber_shift (B R : ℕ → ℝ) (hB0 : B 0 = 0)
+    (k m u b : ℕ) (hk : 1 ≤ k) :
+    (∑' s : ℕ, if s ≤ u then fiberT B k (s - b) * fiberT R m (u - s) else 0)
+      = if b ≤ u then convFiber B R k m (u - b) else 0 := by
+  by_cases hle : b ≤ u
+  · rw [ite_eq_left hle]
+    show (∑' s : ℕ, if s ≤ u then fiberT B k (s - b) * fiberT R m (u - s) else 0)
+      = ∑' t : ℕ, if t ≤ u - b then fiberT B k t * fiberT R m (u - b - t) else 0
+    refine tsum_eq_tsum_of_ne_zero_bij
+      (fun t : Function.support (fun t : ℕ =>
+        if t ≤ u - b then fiberT B k t * fiberT R m (u - b - t) else 0) => (t : ℕ) + b)
+      ?_ ?_ ?_
+    · intro ⟨t1, _⟩ ⟨t2, _⟩ h
+      dsimp only at h
+      apply Subtype.ext
+      show t1 = t2
+      omega
+    · intro s hs
+      have hs' : (if s ≤ u then fiberT B k (s - b) * fiberT R m (u - s) else 0) ≠ 0 := hs
+      by_cases hle2 : s ≤ u
+      · rw [ite_eq_left hle2] at hs'
+        have hBne : fiberT B k (s - b) ≠ 0 := by
+          intro h0
+          apply hs'
+          rw [h0, zero_mul]
+        have hRne : fiberT R m (u - s) ≠ 0 := by
+          intro h0
+          apply hs'
+          rw [h0, mul_zero]
+        have hbs : b ≤ s := by
+          by_contra hcon
+          push_neg at hcon
+          have hsb : s - b = 0 := by omega
+          apply hBne
+          rw [hsb]
+          exact fiberT_zero_sum B hB0 hk
+        have hmem : (s - b) ∈ Function.support (fun t : ℕ =>
+            if t ≤ u - b then fiberT B k t * fiberT R m (u - b - t) else 0) := by
+          show (if s - b ≤ u - b then fiberT B k (s - b) * fiberT R m (u - b - (s - b)) else 0) ≠ 0
+          rw [ite_eq_left (by omega : s - b ≤ u - b)]
+          have heq : u - b - (s - b) = u - s := by omega
+          rw [heq]
+          exact mul_ne_zero hBne hRne
+        exact ⟨⟨s - b, hmem⟩, by show s - b + b = s; exact Nat.sub_add_cancel hbs⟩
+      · rw [ite_eq_right hle2] at hs'
+        exact absurd rfl hs'
+    · intro ⟨t, ht⟩
+      have ht_le : t ≤ u - b := by
+        by_contra hcon
+        push_neg at hcon
+        apply ht
+        show (if t ≤ u - b then fiberT B k t * fiberT R m (u - b - t) else 0) = 0
+        rw [ite_eq_right (by omega : ¬ t ≤ u - b)]
+      show (if t + b ≤ u then fiberT B k (t + b - b) * fiberT R m (u - (t + b)) else 0)
+        = (if t ≤ u - b then fiberT B k t * fiberT R m (u - b - t) else 0)
+      rw [ite_eq_left (by omega : t + b ≤ u), ite_eq_left ht_le]
+      have e1 : t + b - b = t := by omega
+      have e2 : u - (t + b) = u - b - t := by omega
+      rw [e1, e2]
+  · rw [ite_eq_right hle]
+    have hfun : (fun s : ℕ => if s ≤ u then fiberT B k (s - b) * fiberT R m (u - s) else 0)
+        = fun _ => 0 := by
+      funext s
+      by_cases hs : s ≤ u
+      · rw [ite_eq_left hs]
+        have hsb : s - b = 0 := by omega
+        rw [hsb, fiberT_zero_sum B hB0 hk, zero_mul]
+      · rw [ite_eq_right hs]
+    rw [hfun, tsum_zero]
+
+/-- Fibers of a probability weight are summable in the total. -/
+lemma summable_fiberT (f : ℕ → ℝ) (hfn : ∀ b, 0 ≤ f b) (hf : Summable f)
+    (htsum : ∑' b, f b = 1) (m : ℕ) : Summable (fun s => fiberT f m s) := by
+  by_contra hns
+  have h0 := tsum_eq_zero_of_not_summable hns
+  rw [fiberT_total f hfn hf htsum m] at h0
+  exact one_ne_zero h0
+
+/-- Shifting a fiber total by `b` (needs `1 ≤ k`: at `k = 0` the truncated
+subtraction changes the sum). -/
+lemma fiberT_shift_tsum (B : ℕ → ℝ) (hB0 : B 0 = 0) (k b : ℕ) (hk : 1 ≤ k) :
+    ∑' s : ℕ, fiberT B k (s - b) = ∑' t : ℕ, fiberT B k t := by
+  apply tsum_eq_tsum_of_ne_zero_bij
+    (fun t : Function.support (fun t : ℕ => fiberT B k t) => (t : ℕ) + b)
+  · intro ⟨t1, _⟩ ⟨t2, _⟩ h
+    dsimp only at h
+    apply Subtype.ext
+    show t1 = t2
+    omega
+  · intro s hs
+    by_cases hle : b ≤ s
+    · have hmem : (s - b) ∈ Function.support (fun t : ℕ => fiberT B k t) := hs
+      exact ⟨⟨s - b, hmem⟩, by show s - b + b = s; exact Nat.sub_add_cancel hle⟩
+    · exfalso
+      apply hs
+      show fiberT B k (s - b) = 0
+      have hsb : s - b = 0 := by omega
+      rw [hsb]
+      exact fiberT_zero_sum B hB0 hk
+  · intro ⟨t, ht⟩
+    show fiberT B k (t + b - b) = fiberT B k t
+    rw [Nat.add_sub_cancel]
+
+/-- A convolution fiber is at most 1. -/
+lemma convFiber_le_one (B R : ℕ → ℝ) (hB : ∀ b, 0 ≤ B b) (hR : ∀ b, 0 ≤ R b)
+    (hBs : Summable B) (hBsum : ∑' b, B b = 1)
+    (hRs : Summable R) (hRsum : ∑' b, R b = 1) (k m u : ℕ) :
+    convFiber B R k m u ≤ 1 := by
+  have hsum_prod : Summable (fun s : ℕ => fiberT B k s * fiberT R m (u - s)) := by
+    apply Summable.of_nonneg_of_le (f := fun s : ℕ => fiberT B k s)
+    · intro s
+      exact mul_nonneg (fiberT_nonneg B hB k s) (fiberT_nonneg R hR m (u - s))
+    · intro s
+      calc fiberT B k s * fiberT R m (u - s)
+          ≤ fiberT B k s * 1 := by
+            apply mul_le_mul_of_nonneg_left
+              (fiberT_le_one R hR hRs hRsum m (u - s)) (fiberT_nonneg B hB k s)
+        _ = fiberT B k s := mul_one _
+    · exact summable_fiberT B hB hBs hBsum k
+  have hif_summ : Summable (fun s : ℕ =>
+      if s ≤ u then fiberT B k s * fiberT R m (u - s) else 0) := by
+    apply Summable.of_nonneg_of_le (f := fun s : ℕ => fiberT B k s)
+    · intro s
+      by_cases hs : s ≤ u
+      · rw [ite_eq_left hs]
+        exact mul_nonneg (fiberT_nonneg B hB k s) (fiberT_nonneg R hR m (u - s))
+      · rw [ite_eq_right hs]
+    · intro s
+      by_cases hs : s ≤ u
+      · rw [ite_eq_left hs]
+        calc fiberT B k s * fiberT R m (u - s)
+            ≤ fiberT B k s * 1 := by
+              apply mul_le_mul_of_nonneg_left
+                (fiberT_le_one R hR hRs hRsum m (u - s)) (fiberT_nonneg B hB k s)
+          _ = fiberT B k s := mul_one _
+      · rw [ite_eq_right hs]
+        exact fiberT_nonneg B hB k s
+    · exact summable_fiberT B hB hBs hBsum k
+  have hle : convFiber B R k m u ≤ 1 := by
+    unfold convFiber
+    calc (∑' s : ℕ, if s ≤ u then fiberT B k s * fiberT R m (u - s) else 0)
+        ≤ ∑' s : ℕ, fiberT B k s * fiberT R m (u - s) := by
+          apply Summable.tsum_le_tsum
+          · intro s
+            by_cases hs : s ≤ u
+            · rw [ite_eq_left hs]
+            · rw [ite_eq_right hs]
+              exact mul_nonneg (fiberT_nonneg B hB k s) (fiberT_nonneg R hR m (u - s))
+          · exact hif_summ
+          · exact hsum_prod
+      _ ≤ ∑' s : ℕ, fiberT B k s := by
+          apply Summable.tsum_le_tsum
+          · intro s
+            calc fiberT B k s * fiberT R m (u - s)
+                ≤ fiberT B k s * 1 := by
+                  apply mul_le_mul_of_nonneg_left
+                    (fiberT_le_one R hR hRs hRsum m (u - s)) (fiberT_nonneg B hB k s)
+              _ = fiberT B k s := mul_one _
+          · exact hsum_prod
+          · exact summable_fiberT B hB hBs hBsum k
+      _ = 1 := fiberT_total B hB hBs hBsum k
+  exact hle
+
+/-- Swap of a double tsum of nonnegative terms, via `ENNReal` (no product
+summability hypothesis needed). -/
+lemma tsum_swap_ENNReal (F : ℕ → ℕ → ℝ) (hF : ∀ s b, 0 ≤ F s b)
+    (hrow : ∀ s, Summable (fun b => F s b))
+    (hcol : ∀ b, Summable (fun s => F s b))
+    (hrow_sum : Summable (fun s => ∑' b, F s b))
+    (hcol_sum : Summable (fun b => ∑' s, F s b)) :
+    (∑' s, ∑' b, F s b) = ∑' b, ∑' s, F s b := by
+  have hENN : ∑' s, ENNReal.ofReal (∑' b, F s b)
+      = ∑' b, ENNReal.ofReal (∑' s, F s b) := by
+    have h1 : ∀ s, ENNReal.ofReal (∑' b, F s b) = ∑' b, ENNReal.ofReal (F s b) :=
+      fun s => ENNReal.ofReal_tsum_of_nonneg (fun b => hF s b) (hrow s)
+    have h2 : ∀ b, ENNReal.ofReal (∑' s, F s b) = ∑' s, ENNReal.ofReal (F s b) :=
+      fun b => ENNReal.ofReal_tsum_of_nonneg (fun s => hF s b) (hcol b)
+    rw [tsum_congr h1, tsum_congr h2, tsum_comm]
+  have h3 := ENNReal.ofReal_tsum_of_nonneg (fun s => tsum_nonneg (fun b => hF s b)) hrow_sum
+  have h4 := ENNReal.ofReal_tsum_of_nonneg (fun b => tsum_nonneg (fun s => hF s b)) hcol_sum
+  rw [hENN] at h3
+  have h5 : ENNReal.ofReal (∑' s, ∑' b, F s b)
+      = ENNReal.ofReal (∑' b, ∑' s, F s b) := by
+    rw [h3, h4]
+  have hnn1 : 0 ≤ ∑' s, ∑' b, F s b := tsum_nonneg (fun s => tsum_nonneg (fun b => hF s b))
+  have hnn2 : 0 ≤ ∑' b, ∑' s, F s b := tsum_nonneg (fun b => tsum_nonneg (fun s => hF s b))
+  have hto := congrArg ENNReal.toReal h5
+  rw [ENNReal.toReal_ofReal hnn1, ENNReal.toReal_ofReal hnn2] at hto
+  exact hto
+
+/-- Cons step for the convolution fiber in the `B` argument. -/
+lemma convFiber_cons_B (B R : ℕ → ℝ)
+    (hBs : Summable B) (hB : ∀ b, 0 ≤ B b) (hB0 : B 0 = 0) (hBsum : ∑' b, B b = 1)
+    (hRs : Summable R) (hR : ∀ b, 0 ≤ R b) (hR0 : R 0 = 0) (hRsum : ∑' b, R b = 1)
+    (k m u : ℕ) (hkm : 1 ≤ k + m) :
+    convFiber B R (k + 1) m u = ∑' b : ℕ, B b * convFiber B R k m (u - b) := by
+  by_cases hk0 : k = 0
+  · subst hk0
+    simp only [Nat.zero_add]
+    have hm : 1 ≤ m := by omega
+    have hLHS : convFiber B R 1 m u
+        = ∑' s : ℕ, if s ≤ u then B s * fiberT R m (u - s) else 0 := by
+      unfold convFiber
+      apply tsum_congr
+      intro s
+      by_cases hs : s ≤ u
+      · rw [ite_eq_left hs, ite_eq_left hs, fiberT_one]
+      · rw [ite_eq_right hs, ite_eq_right hs]
+    rw [hLHS]
+    apply tsum_congr
+    intro b
+    by_cases hb : b ≤ u
+    · rw [ite_eq_left hb, convFiber_zero_left]
+    · rw [ite_eq_right hb, convFiber_zero_left]
+      have hub : u - b = 0 := by omega
+      rw [hub, fiberT_zero_sum R hR0 hm, mul_zero]
+  · have hk : 1 ≤ k := by omega
+    have hexpand : convFiber B R (k + 1) m u
+        = ∑' s : ℕ, if s ≤ u then (∑' b : ℕ, B b * fiberT B k (s - b)) * fiberT R m (u - s) else 0 := by
+      unfold convFiber
+      apply tsum_congr
+      intro s
+      by_cases hs : s ≤ u
+      · rw [ite_eq_left hs, ite_eq_left hs, fiberT_cons_sub B hBs hB hB0 hk s]
+      · rw [ite_eq_right hs, ite_eq_right hs]
+    rw [hexpand]
+    have hdist : ∀ s : ℕ, (if s ≤ u then (∑' b : ℕ, B b * fiberT B k (s - b)) * fiberT R m (u - s) else 0)
+        = ∑' b : ℕ, (if s ≤ u then B b * fiberT B k (s - b) * fiberT R m (u - s) else 0) := by
+      intro s
+      by_cases hs : s ≤ u
+      · rw [ite_eq_left hs, ← tsum_mul_right]
+        apply tsum_congr
+        intro b
+        rw [ite_eq_left hs]
+      · rw [ite_eq_right hs]
+        have h0 : (fun b : ℕ => (if s ≤ u then B b * fiberT B k (s - b) * fiberT R m (u - s) else 0))
+            = fun _ => 0 := by
+          funext b
+          rw [ite_eq_right hs]
+        rw [h0, tsum_zero]
+    rw [tsum_congr hdist]
+    have hF : ∀ s b : ℕ, 0 ≤ (if s ≤ u then B b * fiberT B k (s - b) * fiberT R m (u - s) else 0) := by
+      intro s b
+      by_cases hs : s ≤ u
+      · rw [ite_eq_left hs]
+        exact mul_nonneg (mul_nonneg (hB b) (fiberT_nonneg B hB k (s - b)))
+          (fiberT_nonneg R hR m (u - s))
+      · rw [ite_eq_right hs]
+    have hrow : ∀ s : ℕ, Summable (fun b : ℕ =>
+        if s ≤ u then B b * fiberT B k (s - b) * fiberT R m (u - s) else 0) := by
+      intro s
+      apply Summable.of_nonneg_of_le (f := fun b : ℕ => B b)
+      · intro b
+        by_cases hs : s ≤ u
+        · rw [ite_eq_left hs]
+          exact mul_nonneg (mul_nonneg (hB b) (fiberT_nonneg B hB k (s - b)))
+            (fiberT_nonneg R hR m (u - s))
+        · rw [ite_eq_right hs]
+      · intro b
+        by_cases hs : s ≤ u
+        · rw [ite_eq_left hs]
+          calc B b * fiberT B k (s - b) * fiberT R m (u - s)
+              ≤ B b * 1 * 1 := by
+                apply mul_le_mul
+                · exact mul_le_mul_of_nonneg_left (fiberT_le_one B hB hBs hBsum k (s - b)) (hB b)
+                · exact fiberT_le_one R hR hRs hRsum m (u - s)
+                · exact fiberT_nonneg R hR m (u - s)
+                · exact mul_nonneg (hB b) zero_le_one
+            _ = B b := by simp
+        · rw [ite_eq_right hs]
+          exact hB b
+      · exact hBs
+    have hcol : ∀ b : ℕ, Summable (fun s : ℕ =>
+        if s ≤ u then B b * fiberT B k (s - b) * fiberT R m (u - s) else 0) := by
+      intro b
+      apply Summable.of_nonneg_of_le (f := fun s : ℕ => fiberT B k (s - b))
+      · intro s
+        by_cases hs : s ≤ u
+        · rw [ite_eq_left hs]
+          exact mul_nonneg (mul_nonneg (hB b) (fiberT_nonneg B hB k (s - b)))
+            (fiberT_nonneg R hR m (u - s))
+        · rw [ite_eq_right hs]
+      · intro s
+        by_cases hs : s ≤ u
+        · rw [ite_eq_left hs]
+          calc B b * fiberT B k (s - b) * fiberT R m (u - s)
+              ≤ 1 * fiberT B k (s - b) * 1 := by
+                apply mul_le_mul
+                · have hBb : B b ≤ 1 := by
+                    have h1 := fiberT_le_one B hB hBs hBsum 1 b
+                    rwa [fiberT_one] at h1
+                  exact mul_le_mul_of_nonneg_right hBb (fiberT_nonneg B hB k (s - b))
+                · exact fiberT_le_one R hR hRs hRsum m (u - s)
+                · exact fiberT_nonneg R hR m (u - s)
+                · exact mul_nonneg zero_le_one (fiberT_nonneg B hB k (s - b))
+            _ = fiberT B k (s - b) := by simp
+        · rw [ite_eq_right hs]
+          exact fiberT_nonneg B hB k (s - b)
+      · have htot : (∑' s : ℕ, fiberT B k (s - b)) = 1 := by
+          rw [fiberT_shift_tsum B hB0 k b hk]
+          exact fiberT_total B hB hBs hBsum k
+        by_contra hns
+        have h0 := tsum_eq_zero_of_not_summable hns
+        rw [htot] at h0
+        exact one_ne_zero h0
+    have hrow_sum : Summable (fun s : ℕ => ∑' b : ℕ,
+        if s ≤ u then B b * fiberT B k (s - b) * fiberT R m (u - s) else 0) := by
+      have hrowval : ∀ s : ℕ, (∑' b : ℕ,
+          if s ≤ u then B b * fiberT B k (s - b) * fiberT R m (u - s) else 0)
+          = if s ≤ u then fiberT B (k + 1) s * fiberT R m (u - s) else 0 := by
+        intro s
+        by_cases hs : s ≤ u
+        · have hbody : (∑' b : ℕ, if s ≤ u then B b * fiberT B k (s - b) * fiberT R m (u - s) else 0)
+              = ∑' b : ℕ, B b * fiberT B k (s - b) * fiberT R m (u - s) := by
+            apply tsum_congr
+            intro b
+            rw [ite_eq_left hs]
+          rw [hbody, ite_eq_left hs]
+          have h := fiberT_cons_sub B hBs hB hB0 hk s
+          rw [h, ← tsum_mul_right]
+        · have hbody0 : (∑' b : ℕ, if s ≤ u then B b * fiberT B k (s - b) * fiberT R m (u - s) else 0) = 0 := by
+            have h0 : (fun b : ℕ => (if s ≤ u then B b * fiberT B k (s - b) * fiberT R m (u - s) else 0))
+                = fun _ => 0 := by
+              funext b
+              rw [ite_eq_right hs]
+            rw [h0, tsum_zero]
+          rw [ite_eq_right hs, hbody0]
+      apply Summable.of_nonneg_of_le (f := fun s : ℕ => fiberT B (k + 1) s)
+      · intro s
+        rw [hrowval s]
+        by_cases hs : s ≤ u
+        · rw [ite_eq_left hs]
+          exact mul_nonneg (fiberT_nonneg B hB (k + 1) s) (fiberT_nonneg R hR m (u - s))
+        · rw [ite_eq_right hs]
+      · intro s
+        rw [hrowval s]
+        by_cases hs : s ≤ u
+        · rw [ite_eq_left hs]
+          calc fiberT B (k + 1) s * fiberT R m (u - s)
+              ≤ fiberT B (k + 1) s * 1 := by
+                apply mul_le_mul_of_nonneg_left
+                  (fiberT_le_one R hR hRs hRsum m (u - s)) (fiberT_nonneg B hB (k + 1) s)
+            _ = fiberT B (k + 1) s := mul_one _
+        · rw [ite_eq_right hs]
+          exact fiberT_nonneg B hB (k + 1) s
+      · exact summable_fiberT B hB hBs hBsum (k + 1)
+    have hcolval : ∀ b : ℕ, (∑' s : ℕ,
+        if s ≤ u then B b * fiberT B k (s - b) * fiberT R m (u - s) else 0)
+        = B b * (if b ≤ u then convFiber B R k m (u - b) else 0) := by
+      intro b
+      have hfac : (∑' s : ℕ,
+          if s ≤ u then B b * fiberT B k (s - b) * fiberT R m (u - s) else 0)
+          = B b * (∑' s : ℕ,
+            if s ≤ u then fiberT B k (s - b) * fiberT R m (u - s) else 0) := by
+        rw [← tsum_mul_left]
+        apply tsum_congr
+        intro s
+        by_cases hs : s ≤ u
+        · rw [ite_eq_left hs, ite_eq_left hs]
+          ring
+        · rw [ite_eq_right hs, ite_eq_right hs]
+          simp
+      rw [hfac, convFiber_shift B R hB0 k m u b hk]
+    have hcol_sum : Summable (fun b : ℕ => ∑' s : ℕ,
+        if s ≤ u then B b * fiberT B k (s - b) * fiberT R m (u - s) else 0) := by
+      apply Summable.of_nonneg_of_le (f := fun b : ℕ => B b)
+      · intro b
+        rw [hcolval b]
+        by_cases hb : b ≤ u
+        · rw [ite_eq_left hb]
+          exact mul_nonneg (hB b) (convFiber_nonneg B R hB hR k m (u - b))
+        · rw [ite_eq_right hb, mul_zero]
+      · intro b
+        rw [hcolval b]
+        by_cases hb : b ≤ u
+        · rw [ite_eq_left hb]
+          calc B b * convFiber B R k m (u - b)
+              ≤ B b * 1 := by
+                apply mul_le_mul_of_nonneg_left
+                  (convFiber_le_one B R hB hR hBs hBsum hRs hRsum k m (u - b)) (hB b)
+            _ = B b := mul_one _
+        · rw [ite_eq_right hb, mul_zero]
+          exact hB b
+      · exact hBs
+    have hswap := tsum_swap_ENNReal
+      (fun s b : ℕ => if s ≤ u then B b * fiberT B k (s - b) * fiberT R m (u - s) else 0)
+      hF hrow hcol hrow_sum hcol_sum
+    rw [hswap]
+    apply tsum_congr
+    intro b
+    rw [hcolval b]
+    by_cases hb : b ≤ u
+    · rw [ite_eq_left hb]
+    · rw [ite_eq_right hb]
+      have hub : u - b = 0 := by omega
+      rw [hub, convFiber_zero B R hB0 hR0 k m hkm, mul_zero]
+
+/-- Shifting the `R`-fiber by `b` (needs `1 ≤ m`: at `m = 0` the truncated
+subtraction makes the shift false). -/
+lemma convFiber_shift_R (B R : ℕ → ℝ) (hR0 : R 0 = 0)
+    (k m u b : ℕ) (hm : 1 ≤ m) :
+    (∑' s : ℕ, if s ≤ u then fiberT B k s * fiberT R m (u - s - b) else 0)
+      = if b ≤ u then convFiber B R k m (u - b) else 0 := by
+  by_cases hle : b ≤ u
+  · rw [ite_eq_left hle]
+    show (∑' s : ℕ, if s ≤ u then fiberT B k s * fiberT R m (u - s - b) else 0)
+      = ∑' s : ℕ, if s ≤ u - b then fiberT B k s * fiberT R m (u - b - s) else 0
+    apply tsum_congr
+    intro s
+    by_cases hs : s ≤ u
+    · rw [ite_eq_left hs]
+      by_cases hs2 : s ≤ u - b
+      · rw [ite_eq_left hs2]
+        have e : u - s - b = u - b - s := by omega
+        rw [e]
+      · have e : u - s - b = 0 := by omega
+        rw [ite_eq_right hs2, e, fiberT_zero_sum R hR0 hm, mul_zero]
+    · rw [ite_eq_right hs]
+      have hs2 : ¬ s ≤ u - b := by omega
+      rw [ite_eq_right hs2]
+  · rw [ite_eq_right hle]
+    have h0 : (fun s : ℕ => if s ≤ u then fiberT B k s * fiberT R m (u - s - b) else 0)
+        = fun _ => 0 := by
+      funext s
+      by_cases hs : s ≤ u
+      · rw [ite_eq_left hs]
+        have e : u - s - b = 0 := by omega
+        rw [e, fiberT_zero_sum R hR0 hm, mul_zero]
+      · rw [ite_eq_right hs]
+    rw [h0, tsum_zero]
+
+/-- Cons step for the convolution fiber in the `R` argument. -/
+lemma convFiber_cons_R (B R : ℕ → ℝ)
+    (hBs : Summable B) (hB : ∀ b, 0 ≤ B b) (hB0 : B 0 = 0) (hBsum : ∑' b, B b = 1)
+    (hRs : Summable R) (hR : ∀ b, 0 ≤ R b) (hR0 : R 0 = 0) (hRsum : ∑' b, R b = 1)
+    (k m u : ℕ) (hkm : 1 ≤ k + m) :
+    convFiber B R k (m + 1) u = ∑' b : ℕ, R b * convFiber B R k m (u - b) := by
+  by_cases hm0 : m = 0
+  · subst hm0
+    simp only [Nat.zero_add]
+    have hk : 1 ≤ k := by omega
+    have hLHS : convFiber B R k 1 u
+        = ∑' s : ℕ, if s ≤ u then fiberT B k s * R (u - s) else 0 := by
+      unfold convFiber
+      apply tsum_congr
+      intro s
+      by_cases hs : s ≤ u
+      · rw [ite_eq_left hs, ite_eq_left hs, fiberT_one]
+      · rw [ite_eq_right hs, ite_eq_right hs]
+    rw [hLHS]
+    have hRHS : (∑' b : ℕ, R b * convFiber B R k 0 (u - b))
+        = ∑' b : ℕ, R b * fiberT B k (u - b) := by
+      apply tsum_congr
+      intro b
+      rw [convFiber_zero_right]
+    rw [hRHS]
+    have hfin1 : (∑' s : ℕ, if s ≤ u then fiberT B k s * R (u - s) else 0)
+        = ∑ s ∈ Finset.range (u + 1), fiberT B k s * R (u - s) := by
+      rw [tsum_eq_sum (s := Finset.range (u + 1))
+        (f := fun s : ℕ => if s ≤ u then fiberT B k s * R (u - s) else 0)]
+      · apply Finset.sum_congr rfl
+        intro s hs
+        simp only [Finset.mem_range] at hs
+        rw [ite_eq_left (by omega : s ≤ u)]
+      · intro b hb
+        simp only [Finset.mem_range] at hb
+        rw [ite_eq_right (by omega : ¬ b ≤ u)]
+    have hfin2 : (∑' b : ℕ, R b * fiberT B k (u - b))
+        = ∑ b ∈ Finset.range (u + 1), R b * fiberT B k (u - b) := by
+      apply tsum_eq_sum
+      intro b hb
+      simp only [Finset.mem_range] at hb
+      have hub : u - b = 0 := by omega
+      rw [hub, fiberT_zero_sum B hB0 hk, mul_zero]
+    rw [hfin1, hfin2]
+    have hreflect := Finset.sum_range_reflect (fun j => R j * fiberT B k (u - j)) (u + 1)
+    rw [← hreflect]
+    apply Finset.sum_congr rfl
+    intro j hj
+    simp only [Finset.mem_range] at hj
+    have hjle : j ≤ u := by omega
+    have e1 : u + 1 - 1 - j = u - j := by omega
+    have e2 : u - (u - j) = j := by omega
+    rw [e1, e2]
+    exact mul_comm _ _
+  · have hm : 1 ≤ m := by omega
+    have hexpand : convFiber B R k (m + 1) u
+        = ∑' s : ℕ, if s ≤ u then fiberT B k s * (∑' b : ℕ, R b * fiberT R m (u - s - b)) else 0 := by
+      unfold convFiber
+      apply tsum_congr
+      intro s
+      by_cases hs : s ≤ u
+      · rw [ite_eq_left hs, ite_eq_left hs, fiberT_cons_sub R hRs hR hR0 hm (u - s)]
+      · rw [ite_eq_right hs, ite_eq_right hs]
+    rw [hexpand]
+    have hdist : ∀ s : ℕ, (if s ≤ u then fiberT B k s * (∑' b : ℕ, R b * fiberT R m (u - s - b)) else 0)
+        = ∑' b : ℕ, (if s ≤ u then fiberT B k s * (R b * fiberT R m (u - s - b)) else 0) := by
+      intro s
+      by_cases hs : s ≤ u
+      · rw [ite_eq_left hs, ← tsum_mul_left]
+        apply tsum_congr
+        intro b
+        rw [ite_eq_left hs]
+      · rw [ite_eq_right hs]
+        have h0 : (fun b : ℕ => (if s ≤ u then fiberT B k s * (R b * fiberT R m (u - s - b)) else 0))
+            = fun _ => 0 := by
+          funext b
+          rw [ite_eq_right hs]
+        rw [h0, tsum_zero]
+    rw [tsum_congr hdist]
+    have hF : ∀ s b : ℕ, 0 ≤ (if s ≤ u then fiberT B k s * (R b * fiberT R m (u - s - b)) else 0) := by
+      intro s b
+      by_cases hs : s ≤ u
+      · rw [ite_eq_left hs]
+        exact mul_nonneg (fiberT_nonneg B hB k s)
+          (mul_nonneg (hR b) (fiberT_nonneg R hR m (u - s - b)))
+      · rw [ite_eq_right hs]
+    have hrow : ∀ s : ℕ, Summable (fun b : ℕ =>
+        if s ≤ u then fiberT B k s * (R b * fiberT R m (u - s - b)) else 0) := by
+      intro s
+      apply Summable.of_nonneg_of_le (f := fun b : ℕ => R b)
+      · intro b
+        by_cases hs : s ≤ u
+        · rw [ite_eq_left hs]
+          exact mul_nonneg (fiberT_nonneg B hB k s)
+            (mul_nonneg (hR b) (fiberT_nonneg R hR m (u - s - b)))
+        · rw [ite_eq_right hs]
+      · intro b
+        by_cases hs : s ≤ u
+        · rw [ite_eq_left hs]
+          calc fiberT B k s * (R b * fiberT R m (u - s - b))
+              ≤ 1 * (R b * 1) := by
+                apply mul_le_mul
+                · exact fiberT_le_one B hB hBs hBsum k s
+                · apply mul_le_mul_of_nonneg_left _ (hR b)
+                  exact fiberT_le_one R hR hRs hRsum m (u - s - b)
+                · exact mul_nonneg (hR b) (fiberT_nonneg R hR m (u - s - b))
+                · exact zero_le_one
+            _ = R b := by simp
+        · rw [ite_eq_right hs]
+          exact hR b
+      · exact hRs
+    have hcol : ∀ b : ℕ, Summable (fun s : ℕ =>
+        if s ≤ u then fiberT B k s * (R b * fiberT R m (u - s - b)) else 0) := by
+      intro b
+      apply Summable.of_nonneg_of_le (f := fun s : ℕ => fiberT B k s)
+      · intro s
+        by_cases hs : s ≤ u
+        · rw [ite_eq_left hs]
+          exact mul_nonneg (fiberT_nonneg B hB k s)
+            (mul_nonneg (hR b) (fiberT_nonneg R hR m (u - s - b)))
+        · rw [ite_eq_right hs]
+      · intro s
+        by_cases hs : s ≤ u
+        · rw [ite_eq_left hs]
+          calc fiberT B k s * (R b * fiberT R m (u - s - b))
+              ≤ fiberT B k s * (1 * 1) := by
+                apply mul_le_mul_of_nonneg_left _ (fiberT_nonneg B hB k s)
+                apply mul_le_mul
+                · have hRb : R b ≤ 1 := by
+                    have h1 := fiberT_le_one R hR hRs hRsum 1 b
+                    rwa [fiberT_one] at h1
+                  exact hRb
+                · exact fiberT_le_one R hR hRs hRsum m (u - s - b)
+                · exact fiberT_nonneg R hR m (u - s - b)
+                · exact zero_le_one
+            _ = fiberT B k s := by simp
+        · rw [ite_eq_right hs]
+          exact fiberT_nonneg B hB k s
+      · exact summable_fiberT B hB hBs hBsum k
+    have hrow_sum : Summable (fun s : ℕ => ∑' b : ℕ,
+        if s ≤ u then fiberT B k s * (R b * fiberT R m (u - s - b)) else 0) := by
+      have hrowval : ∀ s : ℕ, (∑' b : ℕ,
+          if s ≤ u then fiberT B k s * (R b * fiberT R m (u - s - b)) else 0)
+          = if s ≤ u then fiberT B k s * fiberT R (m + 1) (u - s) else 0 := by
+        intro s
+        by_cases hs : s ≤ u
+        · have hbody : (∑' b : ℕ, if s ≤ u then fiberT B k s * (R b * fiberT R m (u - s - b)) else 0)
+              = ∑' b : ℕ, fiberT B k s * (R b * fiberT R m (u - s - b)) := by
+            apply tsum_congr
+            intro b
+            rw [ite_eq_left hs]
+          rw [hbody, ite_eq_left hs]
+          have h := fiberT_cons_sub R hRs hR hR0 hm (u - s)
+          rw [h, ← tsum_mul_left]
+        · have hbody0 : (∑' b : ℕ, if s ≤ u then fiberT B k s * (R b * fiberT R m (u - s - b)) else 0) = 0 := by
+            have h0 : (fun b : ℕ => (if s ≤ u then fiberT B k s * (R b * fiberT R m (u - s - b)) else 0))
+                = fun _ => 0 := by
+              funext b
+              rw [ite_eq_right hs]
+            rw [h0, tsum_zero]
+          rw [ite_eq_right hs, hbody0]
+      apply Summable.of_nonneg_of_le (f := fun s : ℕ => fiberT B k s)
+      · intro s
+        rw [hrowval s]
+        by_cases hs : s ≤ u
+        · rw [ite_eq_left hs]
+          exact mul_nonneg (fiberT_nonneg B hB k s) (fiberT_nonneg R hR (m + 1) (u - s))
+        · rw [ite_eq_right hs]
+      · intro s
+        rw [hrowval s]
+        by_cases hs : s ≤ u
+        · rw [ite_eq_left hs]
+          calc fiberT B k s * fiberT R (m + 1) (u - s)
+              ≤ fiberT B k s * 1 := by
+                apply mul_le_mul_of_nonneg_left
+                  (fiberT_le_one R hR hRs hRsum (m + 1) (u - s)) (fiberT_nonneg B hB k s)
+            _ = fiberT B k s := mul_one _
+        · rw [ite_eq_right hs]
+          exact fiberT_nonneg B hB k s
+      · exact summable_fiberT B hB hBs hBsum k
+    have hcolval : ∀ b : ℕ, (∑' s : ℕ,
+        if s ≤ u then fiberT B k s * (R b * fiberT R m (u - s - b)) else 0)
+        = R b * (if b ≤ u then convFiber B R k m (u - b) else 0) := by
+      intro b
+      have hfac : (∑' s : ℕ,
+          if s ≤ u then fiberT B k s * (R b * fiberT R m (u - s - b)) else 0)
+          = R b * (∑' s : ℕ,
+            if s ≤ u then fiberT B k s * fiberT R m (u - s - b) else 0) := by
+        rw [← tsum_mul_left]
+        apply tsum_congr
+        intro s
+        by_cases hs : s ≤ u
+        · rw [ite_eq_left hs, ite_eq_left hs]
+          ring
+        · rw [ite_eq_right hs, ite_eq_right hs]
+          simp
+      rw [hfac, convFiber_shift_R B R hR0 k m u b hm]
+    have hcol_sum : Summable (fun b : ℕ => ∑' s : ℕ,
+        if s ≤ u then fiberT B k s * (R b * fiberT R m (u - s - b)) else 0) := by
+      apply Summable.of_nonneg_of_le (f := fun b : ℕ => R b)
+      · intro b
+        rw [hcolval b]
+        by_cases hb : b ≤ u
+        · rw [ite_eq_left hb]
+          exact mul_nonneg (hR b) (convFiber_nonneg B R hB hR k m (u - b))
+        · rw [ite_eq_right hb, mul_zero]
+      · intro b
+        rw [hcolval b]
+        by_cases hb : b ≤ u
+        · rw [ite_eq_left hb]
+          calc R b * convFiber B R k m (u - b)
+              ≤ R b * 1 := by
+                apply mul_le_mul_of_nonneg_left
+                  (convFiber_le_one B R hB hR hBs hBsum hRs hRsum k m (u - b)) (hR b)
+            _ = R b := mul_one _
+        · rw [ite_eq_right hb, mul_zero]
+          exact hR b
+      · exact hRs
+    have hswap := tsum_swap_ENNReal
+      (fun s b : ℕ => if s ≤ u then fiberT B k s * (R b * fiberT R m (u - s - b)) else 0)
+      hF hrow hcol hrow_sum hcol_sum
+    rw [hswap]
+    apply tsum_congr
+    intro b
+    rw [hcolval b]
+    by_cases hb : b ≤ u
+    · rw [ite_eq_left hb]
+    · rw [ite_eq_right hb]
+      have hub : u - b = 0 := by omega
+      rw [hub, convFiber_zero B R hB0 hR0 k m hkm, mul_zero]
+
+/-- A finite sum of summable functions is summable. -/
+lemma summable_sum_finset (G : ℕ → ℕ → ℝ) (hsumm : ∀ k, Summable (fun b => G k b))
+    (s : Finset ℕ) : Summable (fun b => ∑ k ∈ s, G k b) := by
+  induction s using Finset.induction with
+  | empty => simp
+  | insert a s ha ih =>
+    simp only [Finset.sum_insert ha]
+    exact (hsumm a).add ih
+
+/-- Swap a tsum with a finite sum. -/
+lemma tsum_sum_swap (G : ℕ → ℕ → ℝ) (hsumm : ∀ k, Summable (fun b => G k b))
+    (s : Finset ℕ) :
+    (∑' b : ℕ, ∑ k ∈ s, G k b) = ∑ k ∈ s, ∑' b : ℕ, G k b := by
+  induction s using Finset.induction with
+  | empty => simp
+  | insert a s ha ih =>
+    simp only [Finset.sum_insert ha]
+    rw [← ih, ← Summable.tsum_add (hsumm a) (summable_sum_finset G hsumm s)]
+
+/-- Pascal assembly for the mixture identity: the two halves of the
+`n → n+1` step combine into the `n+1` binomial sum. -/
+lemma pascal_conv_sum (n : ℕ) (p : ℝ) (CF : ℕ → ℕ → ℝ) :
+    p * (∑ k ∈ Finset.range (n + 1), (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) * CF (k + 1) (n - k))
+    + (1 - p) * (∑ k ∈ Finset.range (n + 1), (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) * CF k (n + 1 - k))
+    = ∑ j ∈ Finset.range (n + 1 + 1), (Nat.choose (n + 1) j : ℝ) * p ^ j * (1 - p) ^ (n + 1 - j) * CF j (n + 1 - j) := by
+  set A : ℕ → ℝ := fun k => (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) * CF (k + 1) (n - k) with hA
+  set D : ℕ → ℝ := fun i => (Nat.choose n i : ℝ) * p ^ i * (1 - p) ^ (n - i) * CF i (n + 1 - i) with hD
+  have htarget : (∑ j ∈ Finset.range (n + 1 + 1), (Nat.choose (n + 1) j : ℝ) * p ^ j * (1 - p) ^ (n + 1 - j) * CF j (n + 1 - j))
+      = (1 - p) ^ (n + 1) * CF 0 (n + 1)
+        + ∑ j ∈ Finset.range (n + 1),
+          ((Nat.choose n j : ℝ) * p ^ (j + 1) * (1 - p) ^ (n - j) * CF (j + 1) (n - j)
+           + (Nat.choose n (j + 1) : ℝ) * p ^ (j + 1) * (1 - p) ^ (n - j) * CF (j + 1) (n - j)) := by
+    rw [Finset.sum_range_succ']
+    have h0 : (Nat.choose (n + 1) 0 : ℝ) * p ^ 0 * (1 - p) ^ (n + 1 - 0) * CF 0 (n + 1 - 0)
+        = (1 - p) ^ (n + 1) * CF 0 (n + 1) := by simp
+    rw [h0, add_comm]
+    congr 1
+    apply Finset.sum_congr rfl
+    intro j hj
+    have hPascal : (Nat.choose (n + 1) (j + 1) : ℝ)
+        = (Nat.choose n j : ℝ) + (Nat.choose n (j + 1) : ℝ) := by
+      have h := Nat.choose_succ_succ n j
+      exact_mod_cast h
+    have e1 : n + 1 - (j + 1) = n - j := by omega
+    rw [e1, hPascal]
+    ring
+  rw [htarget, Finset.sum_add_distrib]
+  have hpiece1 : (∑ j ∈ Finset.range (n + 1), (Nat.choose n j : ℝ) * p ^ (j + 1) * (1 - p) ^ (n - j) * CF (j + 1) (n - j))
+      = p * ∑ k ∈ Finset.range (n + 1), A k := by
+    rw [Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro j hj
+    simp only [hA]
+    rw [pow_succ]
+    ring
+  have hpiece2 : (∑ j ∈ Finset.range (n + 1), (Nat.choose n (j + 1) : ℝ) * p ^ (j + 1) * (1 - p) ^ (n - j) * CF (j + 1) (n - j))
+      = (1 - p) * (∑ i ∈ Finset.range (n + 1), D i) - (1 - p) ^ (n + 1) * CF 0 (n + 1) := by
+    have hB : ∀ j ∈ Finset.range (n + 1),
+        (Nat.choose n (j + 1) : ℝ) * p ^ (j + 1) * (1 - p) ^ (n - j) * CF (j + 1) (n - j)
+        = (1 - p) * D (j + 1) := by
+      intro j hj
+      simp only [hD]
+      by_cases hjn : j = n
+      · rw [hjn]
+        have hC : Nat.choose n (n + 1) = 0 := Nat.choose_eq_zero_of_lt (by omega)
+        rw [hC]
+        simp
+      · have hjn2 : j ≤ n := by
+          have hmem := Finset.mem_range.mp hj
+          omega
+        have e1 : n - j = (n - (j + 1)) + 1 := by omega
+        have e2 : n + 1 - (j + 1) = (n - (j + 1)) + 1 := by omega
+        rw [e1, e2, pow_succ]
+        ring
+    have hD0 : D 0 = (1 - p) ^ n * CF 0 (n + 1) := by
+      simp only [hD]
+      simp
+    have hDn1 : D (n + 1) = 0 := by
+      simp only [hD]
+      have hC : Nat.choose n (n + 1) = 0 := Nat.choose_eq_zero_of_lt (by omega)
+      rw [hC]
+      simp
+    have hsum : (∑ j ∈ Finset.range (n + 1), D (j + 1)) = (∑ i ∈ Finset.range (n + 1), D i) - D 0 := by
+      have h1 := Finset.sum_range_succ' D (n + 1)
+      have h2 := Finset.sum_range_succ D (n + 1)
+      rw [hDn1] at h2
+      linarith [h1, h2]
+    rw [Finset.sum_congr rfl hB, ← Finset.mul_sum, hsum, hD0]
+    ring
+  rw [hpiece1, hpiece2]
+  ring
+
+/-- Fiber of a mixture: expanding each coordinate's B/R choice gives the
+binomial-weighted convolution of the B-fibers and R-fibers. -/
+lemma fiberT_mixture (B R : ℕ → ℝ)
+    (hBs : Summable B) (hB : ∀ b, 0 ≤ B b) (hB0 : B 0 = 0) (hBsum : ∑' b, B b = 1)
+    (hRs : Summable R) (hR : ∀ b, 0 ≤ R b) (hR0 : R 0 = 0) (hRsum : ∑' b, R b = 1)
+    (p : ℝ) (hp0 : 0 ≤ p) (hp1 : p ≤ 1) :
+    ∀ n : ℕ, 1 ≤ n → ∀ u : ℕ,
+      fiberT (fun b => p * B b + (1 - p) * R b) n u
+        = ∑ k ∈ Finset.range (n + 1),
+          (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) * convFiber B R k (n - k) u := by
+  have hf0 : (fun b => p * B b + (1 - p) * R b) 0 = 0 := by simp [hB0, hR0]
+  have hfn : ∀ b, 0 ≤ (fun b => p * B b + (1 - p) * R b) b := by
+    intro b
+    exact add_nonneg (mul_nonneg hp0 (hB b)) (mul_nonneg (by linarith) (hR b))
+  have hfs : Summable (fun b => p * B b + (1 - p) * R b) :=
+    (hBs.mul_left p).add (hRs.mul_left (1 - p))
+  have hfsum : (∑' b : ℕ, (p * B b + (1 - p) * R b)) = 1 := by
+    have h1 : (∑' b : ℕ, p * B b) = p := by rw [tsum_mul_left, hBsum, mul_one]
+    have h2 : (∑' b : ℕ, (1 - p) * R b) = 1 - p := by rw [tsum_mul_left, hRsum, mul_one]
+    rw [Summable.tsum_add (hBs.mul_left p) (hRs.mul_left (1 - p)), h1, h2]
+    ring
+  intro n hn
+  induction n, hn using Nat.le_induction with
+  | base =>
+    intro u
+    rw [fiberT_one]
+    rw [Finset.sum_range_succ, Finset.sum_range_one]
+    simp only [Nat.choose_zero_right, Nat.choose_one_right, Nat.cast_one, pow_zero, pow_one,
+      Nat.sub_zero, Nat.sub_self, one_mul, mul_one]
+    rw [convFiber_zero_left, convFiber_zero_right, fiberT_one, fiberT_one]
+    show p * B u + (1 - p) * R u = (1 - p) * R u + p * B u
+    ring
+  | succ n hn ih =>
+    intro u
+    rw [fiberT_cons_sub (fun b => p * B b + (1 - p) * R b) hfs hfn hf0 hn u]
+    show (∑' b : ℕ, (p * B b + (1 - p) * R b) * fiberT (fun b => p * B b + (1 - p) * R b) n (u - b)) = _
+    have hsB : Summable (fun b : ℕ => B b * fiberT (fun b => p * B b + (1 - p) * R b) n (u - b)) := by
+      apply Summable.of_nonneg_of_le (f := fun b : ℕ => B b)
+      · intro b
+        exact mul_nonneg (hB b) (fiberT_nonneg _ hfn n (u - b))
+      · intro b
+        calc B b * fiberT (fun b => p * B b + (1 - p) * R b) n (u - b)
+            ≤ B b * 1 := mul_le_mul_of_nonneg_left
+              (fiberT_le_one _ hfn hfs hfsum n (u - b)) (hB b)
+          _ = B b := mul_one _
+      · exact hBs
+    have hsR : Summable (fun b : ℕ => R b * fiberT (fun b => p * B b + (1 - p) * R b) n (u - b)) := by
+      apply Summable.of_nonneg_of_le (f := fun b : ℕ => R b)
+      · intro b
+        exact mul_nonneg (hR b) (fiberT_nonneg _ hfn n (u - b))
+      · intro b
+        calc R b * fiberT (fun b => p * B b + (1 - p) * R b) n (u - b)
+            ≤ R b * 1 := mul_le_mul_of_nonneg_left
+              (fiberT_le_one _ hfn hfs hfsum n (u - b)) (hR b)
+          _ = R b := mul_one _
+      · exact hRs
+    have hsplit : (∑' b : ℕ, (p * B b + (1 - p) * R b) * fiberT (fun b => p * B b + (1 - p) * R b) n (u - b))
+        = p * (∑' b : ℕ, B b * fiberT (fun b => p * B b + (1 - p) * R b) n (u - b))
+          + (1 - p) * (∑' b : ℕ, R b * fiberT (fun b => p * B b + (1 - p) * R b) n (u - b)) := by
+      rw [← tsum_mul_left, ← tsum_mul_left, ← Summable.tsum_add (hsB.mul_left p) (hsR.mul_left (1 - p))]
+      apply tsum_congr
+      intro b
+      ring
+    rw [hsplit]
+    have hswapB : (∑' b : ℕ, B b * fiberT (fun b => p * B b + (1 - p) * R b) n (u - b))
+        = ∑ k ∈ Finset.range (n + 1), (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k)
+          * (∑' b : ℕ, B b * convFiber B R k (n - k) (u - b)) := by
+      have hwk : ∀ k : ℕ, 0 ≤ (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) := by
+        intro k
+        exact mul_nonneg (mul_nonneg (Nat.cast_nonneg _) (pow_nonneg hp0 _)) (pow_nonneg (by linarith) _)
+      have hsummB : ∀ k : ℕ, Summable (fun b : ℕ => B b * ((Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) * convFiber B R k (n - k) (u - b))) := by
+        intro k
+        apply Summable.of_nonneg_of_le (f := fun b : ℕ => B b * ((Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k)))
+        · intro b
+          exact mul_nonneg (hB b) (mul_nonneg (hwk k) (convFiber_nonneg B R (hB) (hR) k (n - k) (u - b)))
+        · intro b
+          apply mul_le_mul_of_nonneg_left _ (hB b)
+          calc (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) * convFiber B R k (n - k) (u - b)
+              ≤ (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) * 1 :=
+                mul_le_mul_of_nonneg_left
+                  (convFiber_le_one B R hB hR hBs hBsum hRs hRsum k (n - k) (u - b)) (hwk k)
+            _ = (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) := mul_one _
+        · have h1 : Summable (fun b : ℕ => ((Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k)) * B b) :=
+            hBs.mul_left _
+          exact h1.congr (fun b => by ring)
+      have hper : ∀ b : ℕ, B b * fiberT (fun b => p * B b + (1 - p) * R b) n (u - b)
+          = ∑ k ∈ Finset.range (n + 1), B b * ((Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k)
+            * convFiber B R k (n - k) (u - b)) := by
+        intro b
+        rw [ih (u - b), Finset.mul_sum]
+      rw [tsum_congr hper, tsum_sum_swap _ hsummB]
+      apply Finset.sum_congr rfl
+      intro k hk
+      calc (∑' b : ℕ, B b * ((Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) * convFiber B R k (n - k) (u - b)))
+          = (∑' b : ℕ, B b * convFiber B R k (n - k) (u - b)) * ((Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k)) := by
+            rw [← tsum_mul_right]
+            apply tsum_congr
+            intro b
+            ring
+        _ = (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) * (∑' b : ℕ, B b * convFiber B R k (n - k) (u - b)) := by
+            ring
+    have hswapR : (∑' b : ℕ, R b * fiberT (fun b => p * B b + (1 - p) * R b) n (u - b))
+        = ∑ k ∈ Finset.range (n + 1), (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k)
+          * (∑' b : ℕ, R b * convFiber B R k (n - k) (u - b)) := by
+      have hwk : ∀ k : ℕ, 0 ≤ (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) := by
+        intro k
+        exact mul_nonneg (mul_nonneg (Nat.cast_nonneg _) (pow_nonneg hp0 _)) (pow_nonneg (by linarith) _)
+      have hsummR : ∀ k : ℕ, Summable (fun b : ℕ => R b * ((Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) * convFiber B R k (n - k) (u - b))) := by
+        intro k
+        apply Summable.of_nonneg_of_le (f := fun b : ℕ => R b * ((Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k)))
+        · intro b
+          exact mul_nonneg (hR b) (mul_nonneg (hwk k) (convFiber_nonneg B R (hB) (hR) k (n - k) (u - b)))
+        · intro b
+          apply mul_le_mul_of_nonneg_left _ (hR b)
+          calc (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) * convFiber B R k (n - k) (u - b)
+              ≤ (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) * 1 :=
+                mul_le_mul_of_nonneg_left
+                  (convFiber_le_one B R hB hR hBs hBsum hRs hRsum k (n - k) (u - b)) (hwk k)
+            _ = (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) := mul_one _
+        · have h1 : Summable (fun b : ℕ => ((Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k)) * R b) :=
+            hRs.mul_left _
+          exact h1.congr (fun b => by ring)
+      have hper : ∀ b : ℕ, R b * fiberT (fun b => p * B b + (1 - p) * R b) n (u - b)
+          = ∑ k ∈ Finset.range (n + 1), R b * ((Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k)
+            * convFiber B R k (n - k) (u - b)) := by
+        intro b
+        rw [ih (u - b), Finset.mul_sum]
+      rw [tsum_congr hper, tsum_sum_swap _ hsummR]
+      apply Finset.sum_congr rfl
+      intro k hk
+      calc (∑' b : ℕ, R b * ((Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) * convFiber B R k (n - k) (u - b)))
+          = (∑' b : ℕ, R b * convFiber B R k (n - k) (u - b)) * ((Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k)) := by
+            rw [← tsum_mul_right]
+            apply tsum_congr
+            intro b
+            ring
+        _ = (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) * (∑' b : ℕ, R b * convFiber B R k (n - k) (u - b)) := by
+            ring
+    rw [hswapB, hswapR]
+    have hC1 : ∀ k ∈ Finset.range (n + 1),
+        (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) * (∑' b : ℕ, B b * convFiber B R k (n - k) (u - b))
+        = (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) * convFiber B R (k + 1) (n - k) u := by
+      intro k hk
+      have hkm : 1 ≤ k + (n - k) := by
+        have hmem := Finset.mem_range.mp hk
+        omega
+      rw [convFiber_cons_B B R hBs hB hB0 hBsum hRs hR hR0 hRsum k (n - k) u hkm]
+    have hC2 : ∀ k ∈ Finset.range (n + 1),
+        (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) * (∑' b : ℕ, R b * convFiber B R k (n - k) (u - b))
+        = (Nat.choose n k : ℝ) * p ^ k * (1 - p) ^ (n - k) * convFiber B R k (n + 1 - k) u := by
+      intro k hk
+      have hmem := Finset.mem_range.mp hk
+      have hkm : 1 ≤ k + (n - k) := by omega
+      have e : n + 1 - k = n - k + 1 := by omega
+      rw [e, convFiber_cons_R B R hBs hB hB0 hBsum hRs hR hR0 hRsum k (n - k) u hkm]
+    rw [Finset.sum_congr rfl hC1, Finset.sum_congr rfl hC2]
+    exact pascal_conv_sum n p (fun j m => convFiber B R j m u)
+
+/-- Convolution bound: if every B-fiber is at most `C`, the convolution with
+a PMF `R` is at most `C` too (the R-fibers total 1). -/
+lemma convFiber_le (B R : ℕ → ℝ)
+    (hB : ∀ b, 0 ≤ B b) (hR : ∀ b, 0 ≤ R b)
+    (hBs : Summable B) (hBsum : ∑' b, B b = 1)
+    (hRs : Summable R) (hRsum : ∑' b, R b = 1)
+    (C : ℝ) (hC : 0 ≤ C) (k m u : ℕ)
+    (hBk : ∀ s, fiberT B k s ≤ C) :
+    convFiber B R k m u ≤ C := by
+  have hfin : convFiber B R k m u
+      = ∑ s ∈ Finset.range (u + 1), fiberT B k s * fiberT R m (u - s) := by
+    unfold convFiber
+    rw [tsum_eq_sum (s := Finset.range (u + 1))]
+    · apply Finset.sum_congr rfl
+      intro s hs
+      have hsle : s ≤ u := by
+        have hmem := Finset.mem_range.mp hs
+        omega
+      rw [if_pos hsle]
+    · intro s hs
+      rw [if_neg (fun h => hs (Finset.mem_range.mpr (by omega)))]
+  rw [hfin]
+  calc (∑ s ∈ Finset.range (u + 1), fiberT B k s * fiberT R m (u - s))
+      ≤ ∑ s ∈ Finset.range (u + 1), C * fiberT R m (u - s) := by
+        apply Finset.sum_le_sum
+        intro s hs
+        exact mul_le_mul_of_nonneg_right (hBk s) (fiberT_nonneg R hR m (u - s))
+    _ = C * ∑ s ∈ Finset.range (u + 1), fiberT R m (u - s) := by
+        rw [Finset.mul_sum]
+    _ ≤ C * 1 := by
+        apply mul_le_mul_of_nonneg_left _ hC
+        calc (∑ s ∈ Finset.range (u + 1), fiberT R m (u - s))
+            = ∑ s ∈ Finset.range (u + 1), fiberT R m (u + 1 - 1 - s) := by
+              apply Finset.sum_congr rfl
+              intro s hs
+              have e : u - s = u + 1 - 1 - s := by omega
+              rw [e]
+          _ = ∑ s ∈ Finset.range (u + 1), fiberT R m s := Finset.sum_range_reflect _ _
+          _ ≤ ∑' s, fiberT R m s :=
+              (summable_fiberT R hR hRs hRsum m).sum_le_tsum _ (fun s _ => fiberT_nonneg R hR m s)
+          _ = 1 := fiberT_total R hR hRs hRsum m
+    _ = C := mul_one _
+
+/-- `log 2 ≥ 1/2`, from `log x ≤ x - 1` at `x = 1/2`. -/
+lemma log_two_ge_half : (1/2 : ℝ) ≤ Real.log 2 := by
+  have h := Real.log_le_sub_one_of_pos (show (0:ℝ) < 1/2 by norm_num)
+  rw [Real.log_div (by norm_num : (1:ℝ) ≠ 0) (by norm_num : (2:ℝ) ≠ 0), Real.log_one] at h
+  linarith
+
+lemma exp_half_le_two : Real.exp (1/2 : ℝ) ≤ 2 := by
+  have h : Real.exp (1/2 : ℝ) ≤ Real.exp (Real.log 2) := Real.exp_le_exp.mpr log_two_ge_half
+  rwa [Real.exp_log (show (0:ℝ) < 2 by norm_num)] at h
+
+lemma exp_neg_half_ge_half : (1/2 : ℝ) ≤ Real.exp (-(1/2) : ℝ) := by
+  rw [Real.exp_neg, ← one_div]
+  exact one_div_le_one_div_of_le (Real.exp_pos (1/2 : ℝ)) exp_half_le_two
+
+lemma exp_two_theta_bounds (θ : ℝ) (hθ1 : -(1/4 : ℝ) ≤ θ) (hθ2 : θ ≤ 1/4) :
+    (1/2 : ℝ) ≤ Real.exp (2 * θ) ∧ Real.exp (2 * θ) ≤ 2 := by
+  have h1 : Real.exp (-(1/2) : ℝ) ≤ Real.exp (2 * θ) :=
+    Real.exp_le_exp.mpr (by linarith)
+  have h2 : Real.exp (2 * θ) ≤ Real.exp (1/2 : ℝ) :=
+    Real.exp_le_exp.mpr (by linarith)
+  exact ⟨le_trans exp_neg_half_ge_half h1, le_trans h2 exp_half_le_two⟩
+
+lemma tauB_tilt_two (θ : ℝ) : tauB_tilt θ 2 = (1/2) * Real.exp (2 * θ) / tauB_mgf θ := by
+  have h : θ * ((2 : ℕ) : ℝ) = 2 * θ := by push_cast; ring
+  unfold tauB_tilt
+  rw [tauB_two, h]
+
+lemma tauB_tilt_four (θ : ℝ) : tauB_tilt θ 4 = (1/8) * Real.exp (4 * θ) / tauB_mgf θ := by
+  have h : θ * ((4 : ℕ) : ℝ) = 4 * θ := by push_cast; ring
+  unfold tauB_tilt
+  rw [tauB_four, h]
+
+/-- The Bernoulli parameter of the tilted `{2,4}` component. -/
+noncomputable def aθ (θ : ℝ) : ℝ := tauB_tilt θ 2 / (tauB_tilt θ 2 + tauB_tilt θ 4)
+
+/-- The mass of the tilted `{2,4}` component. -/
+noncomputable def pθ (θ : ℝ) : ℝ := tauB_tilt θ 2 + tauB_tilt θ 4
+
+lemma aθ_form (θ : ℝ) (hθ : θ < Real.log 2) :
+    aθ θ = 1 / (1 + (1/4) * Real.exp (2 * θ)) := by
+  have hM : tauB_mgf θ ≠ 0 := ne_of_gt (tauB_mgf_pos θ hθ)
+  have hD : (1:ℝ) + (1/4) * Real.exp (2 * θ) ≠ 0 := ne_of_gt (by positivity)
+  have h44 : Real.exp (4 * θ) = (Real.exp (2 * θ)) ^ 2 := by
+    rw [show (4:ℝ) * θ = (2:ℕ) * (2 * θ) by push_cast; ring, Real.exp_nat_mul]
+  unfold aθ
+  rw [tauB_tilt_two, tauB_tilt_four, h44]
+  field_simp
+  ring
+
+lemma aθ_bounds (θ : ℝ) (hθ : θ < Real.log 2) (hθ1 : -(1/4 : ℝ) ≤ θ) (hθ2 : θ ≤ 1/4) :
+    (2/3 : ℝ) ≤ aθ θ ∧ aθ θ ≤ 8/9 := by
+  rw [aθ_form θ hθ]
+  obtain ⟨hlo, hhi⟩ := exp_two_theta_bounds θ hθ1 hθ2
+  have hd : (0:ℝ) < 1 + (1/4) * Real.exp (2 * θ) := by positivity
+  constructor
+  · rw [le_div_iff₀ hd]
+    have hle : (2/3 : ℝ) * (1 + (1/4) * Real.exp (2 * θ)) ≤ (2/3) * (1 + (1/4) * 2) := by
+      apply mul_le_mul_of_nonneg_left _ (by norm_num)
+      linarith
+    have hval : (2/3 : ℝ) * (1 + (1/4) * 2) = 1 := by norm_num
+    linarith
+  · rw [div_le_iff₀ hd]
+    have hle : (8/9 : ℝ) * (1 + (1/4) * (1/2 : ℝ)) ≤ (8/9) * (1 + (1/4) * Real.exp (2 * θ)) := by
+      apply mul_le_mul_of_nonneg_left _ (by norm_num)
+      linarith
+    have hval : (8/9 : ℝ) * (1 + (1/4) * (1/2 : ℝ)) = 1 := by norm_num
+    linarith
+
+lemma exp_quarter_le : Real.exp (1/4 : ℝ) ≤ 13/10 := by
+  have hle : Real.exp (1/4 : ℝ) ^ 4 ≤ (13/10 : ℝ) ^ 4 := by
+    have h1 : Real.exp (1/4 : ℝ) ^ 4 = Real.exp (1:ℝ) := by
+      rw [← Real.exp_nat_mul]
+      congr 1
+      push_cast
+      ring
+    rw [h1]
+    have h4 : (13/10 : ℝ) ^ 4 = 28561/10000 := by norm_num
+    rw [h4]
+    linarith [Real.exp_one_lt_d9]
+  exact le_of_pow_le_pow_left₀ (by norm_num : (4:ℕ) ≠ 0) (by norm_num : (0:ℝ) ≤ 13/10) hle
+
+lemma tauB_mgf_le (θ : ℝ) (_hθ1 : -(1/4 : ℝ) ≤ θ) (hθ2 : θ ≤ 1/4) :
+    tauB_mgf θ ≤ 338/49 := by
+  have hr0 : (0:ℝ) < Real.exp θ := Real.exp_pos θ
+  have hr : Real.exp θ ≤ 13/10 := by
+    have h1 : Real.exp θ ≤ Real.exp (1/4 : ℝ) := Real.exp_le_exp.mpr (by linarith)
+    exact le_trans h1 exp_quarter_le
+  have hden : (0:ℝ) < 1 - Real.exp θ / 2 := by linarith
+  have hA : (Real.exp θ / 2) ^ 2 / (1 - Real.exp θ / 2) ^ 2 ≤ 169/49 := by
+    rw [div_le_iff₀ (pow_pos hden 2)]
+    have h1 : (Real.exp θ / 2) ^ 2 ≤ (13/20 : ℝ) ^ 2 := by
+      apply pow_le_pow_left₀ (by positivity) _ 2
+      linarith
+    have h2 : (7/20 : ℝ) ^ 2 ≤ (1 - Real.exp θ / 2) ^ 2 := by
+      apply pow_le_pow_left₀ (by norm_num) _ 2
+      linarith
+    have h2' : (169/49 : ℝ) * (7/20) ^ 2 ≤ (169/49) * (1 - Real.exp θ / 2) ^ 2 :=
+      mul_le_mul_of_nonneg_left h2 (by norm_num)
+    have h3 : (169/49 : ℝ) * (7/20) ^ 2 = (13/20 : ℝ) ^ 2 := by norm_num
+    linarith [h1, h2', h3]
+  unfold tauB_mgf
+  have hneg : (0:ℝ) ≤ (Real.exp θ) ^ 3 / 2 + ((Real.exp θ) ^ 4 + (Real.exp θ) ^ 5) / 4 := by positivity
+  linarith [hA, hneg]
+
+lemma pθ_ge (θ : ℝ) (hθ : θ < Real.log 2) (hθ1 : -(1/4 : ℝ) ≤ θ) (hθ2 : θ ≤ 1/4) :
+    (1/25 : ℝ) ≤ pθ θ := by
+  have hM : 0 < tauB_mgf θ := tauB_mgf_pos θ hθ
+  have hMle : tauB_mgf θ ≤ 338/49 := tauB_mgf_le θ hθ1 hθ2
+  have hnum : (9/32 : ℝ) ≤ (1/2) * Real.exp (2 * θ) + (1/8) * Real.exp (4 * θ) := by
+    have h1 : (1/2 : ℝ) ≤ Real.exp (2 * θ) := (exp_two_theta_bounds θ hθ1 hθ2).1
+    have h2 : (1/4 : ℝ) ≤ Real.exp (4 * θ) := by
+      have h3 : Real.exp (-(1:ℝ)) ≤ Real.exp (4 * θ) := Real.exp_le_exp.mpr (by linarith)
+      have h4 : (1/4 : ℝ) ≤ Real.exp (-(1:ℝ)) := by
+        rw [Real.exp_neg, ← one_div]
+        have he : Real.exp (1:ℝ) ≤ 4 := by
+          have h := Real.exp_one_lt_d9
+          linarith
+        exact one_div_le_one_div_of_le (Real.exp_pos (1:ℝ)) he
+      exact le_trans h4 h3
+    linarith
+  unfold pθ
+  rw [tauB_tilt_two, tauB_tilt_four, ← add_div, le_div_iff₀ hM]
+  have hle : (1/25 : ℝ) * tauB_mgf θ ≤ (1/25) * (338/49) :=
+    mul_le_mul_of_nonneg_left hMle (by norm_num)
+  linarith [hnum, hle]
+
+lemma tauB_six : tauB 6 = 5 / 32 := by norm_num [tauB_eq, g76, pascalProb]
+
+lemma tauB_tilt_six_pos (θ : ℝ) (hθ : θ < Real.log 2) : 0 < tauB_tilt θ 6 := by
+  unfold tauB_tilt
+  rw [tauB_six]
+  apply div_pos _ (tauB_mgf_pos θ hθ)
+  apply mul_pos (by norm_num)
+  exact Real.exp_pos _
+
+/-- The tilted `{2,4}` mass is strictly below 1 (there is mass at 6). -/
+lemma pθ_lt_one (θ : ℝ) (hθ : θ < Real.log 2) : pθ θ < 1 := by
+  have h6 : 0 < tauB_tilt θ 6 := tauB_tilt_six_pos θ hθ
+  have hfin : tauB_tilt θ 2 + tauB_tilt θ 4 + tauB_tilt θ 6 ≤ 1 := by
+    have hle := (summable_tauB_tilt θ hθ).sum_le_tsum {2, 4, 6}
+      (fun b _ => tauB_tilt_nonneg θ hθ b)
+    rw [tsum_tauB_tilt θ hθ] at hle
+    have hsum3 : (∑ b ∈ ({2, 4, 6} : Finset ℕ), tauB_tilt θ b)
+        = tauB_tilt θ 2 + tauB_tilt θ 4 + tauB_tilt θ 6 := by
+      rw [Finset.sum_insert (by decide), Finset.sum_insert (by decide), Finset.sum_singleton]
+      ring
+    rw [hsum3] at hle
+    exact hle
+  unfold pθ
+  linarith
+
+/-- The remainder law in the tilted mixture. -/
+noncomputable def tiltRest (θ : ℝ) (b : ℕ) : ℝ :=
+  if b = 2 then 0 else if b = 4 then 0 else tauB_tilt θ b / (1 - pθ θ)
+
+lemma tiltRest_eq (θ : ℝ) (b : ℕ) : tiltRest θ b
+    = (if b = 2 then (0:ℝ) else if b = 4 then 0 else tauB_tilt θ b) * (1 - pθ θ)⁻¹ := by
+  unfold tiltRest
+  split_ifs with hb2 hb4
+  · simp
+  · simp
+  · rw [div_eq_mul_inv]
+
+lemma tiltRest_nonneg (θ : ℝ) (hθ : θ < Real.log 2) (b : ℕ) : 0 ≤ tiltRest θ b := by
+  rw [tiltRest_eq]
+  apply mul_nonneg _ (inv_nonneg.mpr (by have := pθ_lt_one θ hθ; linarith))
+  split_ifs
+  · exact le_refl 0
+  · exact le_refl 0
+  · exact tauB_tilt_nonneg θ hθ b
+
+lemma tiltRest_zero (θ : ℝ) (hθ : θ < Real.log 2) : tiltRest θ 0 = 0 := by
+  unfold tiltRest
+  rw [if_neg (by norm_num), if_neg (by norm_num), tauB_tilt_zero θ hθ, zero_div]
+
+lemma summable_tiltRest (θ : ℝ) (hθ : θ < Real.log 2) : Summable (tiltRest θ) := by
+  have hsum_g : Summable (fun b : ℕ => if b = 2 then (0:ℝ) else if b = 4 then 0 else tauB_tilt θ b) := by
+    apply Summable.of_nonneg_of_le (f := tauB_tilt θ)
+    · intro b
+      split_ifs
+      · exact le_refl 0
+      · exact le_refl 0
+      · exact tauB_tilt_nonneg θ hθ b
+    · intro b
+      split_ifs
+      · exact tauB_tilt_nonneg θ hθ b
+      · exact tauB_tilt_nonneg θ hθ b
+      · exact le_refl _
+    · exact summable_tauB_tilt θ hθ
+  have h2 : Summable (fun b : ℕ => (if b = 2 then (0:ℝ) else if b = 4 then 0 else tauB_tilt θ b) * (1 - pθ θ)⁻¹) :=
+    hsum_g.mul_right _
+  exact h2.congr (fun b => (tiltRest_eq θ b).symm)
+
+lemma tiltRest_tsum (θ : ℝ) (hθ : θ < Real.log 2) : (∑' b : ℕ, tiltRest θ b) = 1 := by
+  have hp0 : (0:ℝ) < 1 - pθ θ := by have := pθ_lt_one θ hθ; linarith
+  have hdecomp : ∀ b : ℕ, tauB_tilt θ b
+      = (if b = 2 then (0:ℝ) else if b = 4 then 0 else tauB_tilt θ b)
+        + (if b = 2 then tauB_tilt θ 2 else 0) + (if b = 4 then tauB_tilt θ 4 else 0) := by
+    intro b
+    by_cases hb2 : b = 2
+    · simp [hb2]
+    · by_cases hb4 : b = 4
+      · simp [hb4]
+      · simp [hb2, hb4]
+  have hs2 : (∑' b : ℕ, (if b = 2 then tauB_tilt θ 2 else (0:ℝ))) = tauB_tilt θ 2 :=
+    tsum_ite_eq 2 (fun _ => tauB_tilt θ 2)
+  have hs4 : (∑' b : ℕ, (if b = 4 then tauB_tilt θ 4 else (0:ℝ))) = tauB_tilt θ 4 :=
+    tsum_ite_eq 4 (fun _ => tauB_tilt θ 4)
+  have hsum_g : Summable (fun b : ℕ => if b = 2 then (0:ℝ) else if b = 4 then 0 else tauB_tilt θ b) := by
+    apply Summable.of_nonneg_of_le (f := tauB_tilt θ)
+    · intro b
+      split_ifs
+      · exact le_refl 0
+      · exact le_refl 0
+      · exact tauB_tilt_nonneg θ hθ b
+    · intro b
+      split_ifs
+      · exact tauB_tilt_nonneg θ hθ b
+      · exact tauB_tilt_nonneg θ hθ b
+      · exact le_refl _
+    · exact summable_tauB_tilt θ hθ
+  have hsum_s2 : Summable (fun b : ℕ => (if b = 2 then tauB_tilt θ 2 else (0:ℝ))) :=
+    summable_of_ne_finset_zero (s := {2}) (by
+      intro b hb
+      rw [Finset.mem_singleton] at hb
+      rw [if_neg hb])
+  have hsum_s4 : Summable (fun b : ℕ => (if b = 4 then tauB_tilt θ 4 else (0:ℝ))) :=
+    summable_of_ne_finset_zero (s := {4}) (by
+      intro b hb
+      rw [Finset.mem_singleton] at hb
+      rw [if_neg hb])
+  have htot2 : (∑' b : ℕ, tauB_tilt θ b)
+      = (∑' b : ℕ, (if b = 2 then (0:ℝ) else if b = 4 then 0 else tauB_tilt θ b))
+        + (∑' b : ℕ, (if b = 2 then tauB_tilt θ 2 else (0:ℝ)))
+        + (∑' b : ℕ, (if b = 4 then tauB_tilt θ 4 else (0:ℝ))) := by
+    rw [← Summable.tsum_add hsum_g hsum_s2, ← Summable.tsum_add (hsum_g.add hsum_s2) hsum_s4]
+    exact tsum_congr hdecomp
+  rw [tsum_tauB_tilt θ hθ, hs2, hs4] at htot2
+  have htot : (∑' b : ℕ, (if b = 2 then (0:ℝ) else if b = 4 then 0 else tauB_tilt θ b))
+      = 1 - pθ θ := by
+    show (∑' b : ℕ, (if b = 2 then (0:ℝ) else if b = 4 then 0 else tauB_tilt θ b))
+      = 1 - (tauB_tilt θ 2 + tauB_tilt θ 4)
+    linarith
+  rw [tsum_congr (tiltRest_eq θ), tsum_mul_right, htot]
+  exact mul_inv_cancel₀ (ne_of_gt hp0)
+
+/-- The tilted τB is a mixture of a Bernoulli on `{2,4}` and the remainder. -/
+lemma tauB_tilt_mixture (θ : ℝ) (hθ : θ < Real.log 2) (_hθ1 : -(1/4 : ℝ) ≤ θ) (_hθ2 : θ ≤ 1/4) (b : ℕ) :
+    tauB_tilt θ b = pθ θ * bern (aθ θ) b + (1 - pθ θ) * tiltRest θ b := by
+  have hsum : tauB_tilt θ 2 + tauB_tilt θ 4 ≠ 0 := by
+    have h2 : 0 < tauB_tilt θ 2 := by
+      rw [tauB_tilt_two]
+      apply div_pos _ (tauB_mgf_pos θ hθ)
+      apply mul_pos (by norm_num)
+      exact Real.exp_pos _
+    have h4 : 0 ≤ tauB_tilt θ 4 := tauB_tilt_nonneg θ hθ 4
+    exact ne_of_gt (by linarith)
+  have h1p : (1:ℝ) - pθ θ ≠ 0 := ne_of_gt (by have := pθ_lt_one θ hθ; linarith)
+  by_cases hb2 : b = 2
+  · subst hb2
+    have hbern : bern (aθ θ) 2 = aθ θ := by simp [bern]
+    have hrest : tiltRest θ 2 = 0 := by simp [tiltRest]
+    rw [hbern, hrest, mul_zero, add_zero]
+    have hpa : pθ θ * aθ θ = tauB_tilt θ 2 := by
+      unfold pθ aθ
+      rw [← mul_div_assoc, div_eq_iff hsum]
+      ring
+    exact hpa.symm
+  · by_cases hb4 : b = 4
+    · subst hb4
+      have hbern : bern (aθ θ) 4 = 1 - aθ θ := by simp [bern]
+      have hrest : tiltRest θ 4 = 0 := by simp [tiltRest]
+      rw [hbern, hrest, mul_zero, add_zero]
+      have hpa : pθ θ * (1 - aθ θ) = tauB_tilt θ 4 := by
+        have h1 : 1 - tauB_tilt θ 2 / (tauB_tilt θ 2 + tauB_tilt θ 4)
+            = tauB_tilt θ 4 / (tauB_tilt θ 2 + tauB_tilt θ 4) := by
+          rw [eq_div_iff hsum, sub_mul, one_mul, div_mul_cancel₀ _ hsum]
+          ring
+        unfold pθ aθ
+        rw [h1, ← mul_div_assoc, div_eq_iff hsum]
+        ring
+      exact hpa.symm
+    · have hbern : bern (aθ θ) b = 0 := by simp [bern, hb2, hb4]
+      have hrest : tiltRest θ b = tauB_tilt θ b / (1 - pθ θ) := by simp [tiltRest, hb2, hb4]
+      rw [hbern, hrest, mul_zero, zero_add, ← mul_div_assoc, eq_comm, div_eq_iff h1p]
+      ring
+
+lemma bern_zero (a : ℝ) : bern a 0 = 0 := by simp [bern]
+
+lemma tsum_bern (a : ℝ) : (∑' b : ℕ, bern a b) = 1 := by
+  rw [tsum_eq_sum (s := ({2, 4} : Finset ℕ)) (by
+    intro b hb
+    simp only [Finset.mem_insert, Finset.mem_singleton, not_or] at hb
+    simp [bern, hb.1, hb.2])]
+  rw [Finset.sum_insert (by decide), Finset.sum_singleton]
+  have h2 : bern a 2 = a := by simp [bern]
+  have h4 : bern a 4 = 1 - a := by simp [bern]
+  rw [h2, h4]
+  ring
+
+/-- The tilted peak: the tilted τB fiber is at most `2500 / √(n+1)`. -/
+lemma tilted_peak (θ : ℝ) (hθ : θ < Real.log 2) (hθ1 : -(1/4 : ℝ) ≤ θ) (hθ2 : θ ≤ 1/4) :
+    ∀ n : ℕ, 1 ≤ n → ∀ u : ℕ,
+      fiberT (tauB_tilt θ) n u ≤ 2500 / Real.sqrt ((n:ℝ) + 1) := by
+  have haθ : (1/10 : ℝ) ≤ aθ θ ∧ aθ θ ≤ 9/10 := by
+    obtain ⟨hlo, hhi⟩ := aθ_bounds θ hθ hθ1 hθ2
+    constructor <;> linarith
+  have hpθ0 : (0:ℝ) < pθ θ := lt_of_lt_of_le (by norm_num : (0:ℝ) < 1/25) (pθ_ge θ hθ hθ1 hθ2)
+  have hpθ1 : pθ θ ≤ 1 := le_of_lt (pθ_lt_one θ hθ)
+  intro n hn u
+  have hfun : tauB_tilt θ = fun b => pθ θ * bern (aθ θ) b + (1 - pθ θ) * tiltRest θ b := by
+    funext b
+    exact tauB_tilt_mixture θ hθ hθ1 hθ2 b
+  rw [hfun]
+  rw [fiberT_mixture (bern (aθ θ)) (tiltRest θ) (summable_bern (aθ θ))
+    (bern_nonneg (aθ θ) (by linarith) (by linarith)) (bern_zero (aθ θ)) (tsum_bern (aθ θ))
+    (summable_tiltRest θ hθ) (tiltRest_nonneg θ hθ) (tiltRest_zero θ hθ) (tiltRest_tsum θ hθ)
+    (pθ θ) (le_of_lt hpθ0) hpθ1 n hn u]
+  have hn1 : (0:ℝ) < (n:ℝ) + 1 := by
+    have h0 : (0:ℝ) ≤ (n:ℝ) := Nat.cast_nonneg _
+    linarith
+  have hsp : (0:ℝ) < Real.sqrt ((n:ℝ) + 1) := Real.sqrt_pos.mpr hn1
+  have hsp2 : (0:ℝ) < Real.sqrt (((n:ℝ) + 1) * pθ θ) := Real.sqrt_pos.mpr (mul_pos hn1 hpθ0)
+  have h5 : Real.sqrt (25:ℝ) = 5 := by
+    rw [show (25:ℝ) = 5 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+  have hsq : Real.sqrt ((n:ℝ) + 1) ≤ 5 * Real.sqrt (((n:ℝ) + 1) * pθ θ) := by
+    rw [← h5, ← Real.sqrt_mul (by norm_num : (0:ℝ) ≤ 25)]
+    apply Real.sqrt_le_sqrt
+    have hp25 : (1:ℝ) ≤ 25 * pθ θ := by
+      have hge := pθ_ge θ hθ hθ1 hθ2
+      linarith
+    calc (n:ℝ) + 1 = ((n:ℝ) + 1) * 1 := (mul_one _).symm
+      _ ≤ ((n:ℝ) + 1) * (25 * pθ θ) := mul_le_mul_of_nonneg_left hp25 (le_of_lt hn1)
+      _ = 25 * (((n:ℝ) + 1) * pθ θ) := by ring
+  have hkey : (1:ℝ) / Real.sqrt (((n:ℝ) + 1) * pθ θ) ≤ 5 / Real.sqrt ((n:ℝ) + 1) := by
+    rw [div_le_iff₀ hsp2, div_mul_eq_mul_div, le_div_iff₀ hsp, one_mul]
+    exact hsq
+  calc (∑ k ∈ Finset.range (n + 1), (Nat.choose n k : ℝ) * pθ θ ^ k * (1 - pθ θ) ^ (n - k)
+        * convFiber (bern (aθ θ)) (tiltRest θ) k (n - k) u)
+      ≤ ∑ k ∈ Finset.range (n + 1), (Nat.choose n k : ℝ) * pθ θ ^ k * (1 - pθ θ) ^ (n - k)
+        * (500 / Real.sqrt ((k:ℝ) + 1)) := by
+        apply Finset.sum_le_sum
+        intro k hk
+        apply mul_le_mul_of_nonneg_left _ _
+        · exact convFiber_le (bern (aθ θ)) (tiltRest θ) (bern_nonneg (aθ θ) (by linarith) (by linarith))
+            (tiltRest_nonneg θ hθ) (summable_bern (aθ θ)) (tsum_bern (aθ θ)) (summable_tiltRest θ hθ)
+            (tiltRest_tsum θ hθ) (500 / Real.sqrt ((k:ℝ) + 1)) (by positivity) k (n - k) u
+            (fun s => bern_peak (aθ θ) haθ.1 haθ.2 k s)
+        · exact mul_nonneg (mul_nonneg (Nat.cast_nonneg _) (pow_nonneg (le_of_lt hpθ0) _))
+            (pow_nonneg (by linarith) _)
+    _ = 500 * ∑ k ∈ Finset.range (n + 1), (Nat.choose n k : ℝ) * pθ θ ^ k * (1 - pθ θ) ^ (n - k)
+        / Real.sqrt ((k:ℝ) + 1) := by
+        rw [Finset.mul_sum]
+        apply Finset.sum_congr rfl
+        intro k hk
+        ring
+    _ ≤ 500 * (1 / Real.sqrt (((n:ℝ) + 1) * pθ θ)) := by
+        apply mul_le_mul_of_nonneg_left _ (by norm_num)
+        exact recip_sqrt_binom_sum (pθ θ) hpθ0 hpθ1 n
+    _ ≤ 2500 / Real.sqrt ((n:ℝ) + 1) := by
+        calc 500 * (1 / Real.sqrt (((n:ℝ) + 1) * pθ θ))
+            ≤ 500 * (5 / Real.sqrt ((n:ℝ) + 1)) :=
+              mul_le_mul_of_nonneg_left hkey (by norm_num)
+          _ = 2500 / Real.sqrt ((n:ℝ) + 1) := by ring
+
+/-! ### MGF envelope and the τB local bound.
+
+The envelope `log M(θ) ≤ μθ + Kθ²` comes from the per-term Taylor bound
+`e^y ≤ 1 + y + (y²/2) e^{|y|}` summed against τB, using the tilted second
+moment `∑' b² τB(b) ρ^b ≤ 300` with `ρ = e^{1/4}`. Then `tauB_local`
+combines `tilt_identity`, `tilted_peak`, and the envelope, optimizing θ
+per deviation (capped at `|θ| ≤ 1/4`, which is what produces the `|y|`
+regime of `chernoffEnv`).
+-/
+
+/-- Quadratic Taylor upper bound for `exp`, from its power series. -/
+lemma exp_le_one_add_sq (x : ℝ) :
+    Real.exp x ≤ 1 + x + (x ^ 2 / 2) * Real.exp |x| := by
+  have hexp : ∀ y : ℝ, Real.exp y = ∑' n : ℕ, y ^ n / (Nat.factorial n : ℝ) := by
+    intro y
+    rw [Real.exp_eq_exp_ℝ, NormedSpace.exp_eq_tsum_div]
+  have hsumm : Summable (fun n : ℕ => x ^ n / (Nat.factorial n : ℝ)) :=
+    Real.summable_pow_div_factorial x
+  have hsumm_abs : Summable (fun n : ℕ => |x| ^ n / (Nat.factorial n : ℝ)) :=
+    Real.summable_pow_div_factorial |x|
+  have hfact : ∀ n : ℕ, (2 : ℝ) * (Nat.factorial n : ℝ)
+      ≤ (Nat.factorial (n + 2) : ℝ) := by
+    intro n
+    have h2n : (2 : ℕ) ≤ (n + 2) * (n + 1) := by
+      have h := Nat.mul_le_mul (show 2 ≤ n + 2 by omega) (show 1 ≤ n + 1 by omega)
+      simpa using h
+    have h1 : Nat.factorial (n + 2) = (n + 2) * (n + 1) * Nat.factorial n := by
+      rw [Nat.factorial_succ, Nat.factorial_succ]
+      ring
+    calc (2 : ℝ) * (Nat.factorial n : ℝ)
+        = ((2 * Nat.factorial n : ℕ) : ℝ) := by push_cast; ring
+      _ ≤ (Nat.factorial (n + 2) : ℝ) := by
+          rw [h1]
+          exact_mod_cast mul_le_mul_of_nonneg_right h2n (Nat.zero_le _)
+  have hpt : ∀ n : ℕ, x ^ (n + 2) / (Nat.factorial (n + 2) : ℝ)
+      ≤ (x ^ 2 / 2) * (|x| ^ n / (Nat.factorial n : ℝ)) := by
+    intro n
+    have hpos : (0:ℝ) < (Nat.factorial n : ℝ) := by
+      exact_mod_cast Nat.factorial_pos n
+    have hle1 : x ^ (n + 2) ≤ |x| ^ (n + 2) := by
+      calc x ^ (n + 2) ≤ |x ^ (n + 2)| := le_abs_self _
+        _ = |x| ^ (n + 2) := by rw [abs_pow]
+    have hle2 : |x| ^ (n + 2) = x ^ 2 * |x| ^ n := by
+      rw [pow_add, sq_abs]
+      ring
+    rw [div_mul_div_comm]
+    apply div_le_div₀ (by positivity) _ (by positivity) (hfact n)
+    calc x ^ (n + 2) ≤ |x| ^ (n + 2) := hle1
+      _ = x ^ 2 * |x| ^ n := hle2
+  have hsumm_tail : Summable (fun n : ℕ => x ^ (n + 2) / (Nat.factorial (n + 2) : ℝ)) :=
+    (summable_nat_add_iff 2).mpr hsumm
+  have htail : (∑' n : ℕ, x ^ (n + 2) / (Nat.factorial (n + 2) : ℝ))
+      ≤ (x ^ 2 / 2) * Real.exp |x| := by
+    calc (∑' n : ℕ, x ^ (n + 2) / (Nat.factorial (n + 2) : ℝ))
+        ≤ ∑' n : ℕ, (x ^ 2 / 2) * (|x| ^ n / (Nat.factorial n : ℝ)) :=
+          Summable.tsum_le_tsum hpt hsumm_tail (hsumm_abs.mul_left (x ^ 2 / 2))
+      _ = (x ^ 2 / 2) * ∑' n : ℕ, |x| ^ n / (Nat.factorial n : ℝ) := tsum_mul_left
+      _ = (x ^ 2 / 2) * Real.exp |x| := by rw [hexp]
+  have hsumm1 : Summable (fun n : ℕ => x ^ (n + 1) / (Nat.factorial (n + 1) : ℝ)) :=
+    (summable_nat_add_iff 1).mpr hsumm
+  rw [hexp x, hsumm.tsum_eq_zero_add, hsumm1.tsum_eq_zero_add]
+  simp only [zero_add, pow_zero, Nat.factorial_zero, Nat.cast_one, div_one, pow_one,
+    Nat.factorial_one]
+  show 1 + (x + ∑' n : ℕ, x ^ (n + 2) / (Nat.factorial (n + 2) : ℝ))
+      ≤ 1 + x + (x ^ 2 / 2) * Real.exp |x|
+  linarith [htail]
+
+/-! ### The tilted second moment `∑' b² τB(b) ρ^b ≤ 300`, `ρ = e^{1/4}`. -/
+
+/-- Summability of the cubic polynomial geometric series at general ratio. -/
+lemma summable_cubic_geom_x (x : ℝ) (hx : ‖x‖ < 1) :
+    Summable (fun b : ℕ => (b : ℝ) * ((b : ℝ) - 1) * ((b : ℝ) - 2) * x ^ b) := by
+  have h3 := summable_pow_mul_geometric_of_norm_lt_one (R := ℝ) 3 hx
+  have h2 := summable_pow_mul_geometric_of_norm_lt_one (R := ℝ) 2 hx
+  have h1 := summable_pow_mul_geometric_of_norm_lt_one (R := ℝ) 1 hx
+  have heq : (fun b : ℕ => (b : ℝ) * ((b : ℝ) - 1) * ((b : ℝ) - 2) * x ^ b)
+      = (fun b : ℕ => (b : ℝ) ^ 3 * x ^ b - 3 * ((b : ℝ) ^ 2 * x ^ b)
+          + 2 * ((b : ℝ) ^ 1 * x ^ b)) := by
+    funext b
+    rw [pow_one]
+    ring
+  rw [heq]
+  exact ((h3.sub (h2.mul_left 3)).add (h1.mul_left 2))
+
+/-- Summability of the quadratic polynomial geometric series at general ratio. -/
+lemma summable_quad_geom_x (x : ℝ) (hx : ‖x‖ < 1) :
+    Summable (fun b : ℕ => (b : ℝ) * ((b : ℝ) - 1) * x ^ b) := by
+  have h2 := summable_pow_mul_geometric_of_norm_lt_one (R := ℝ) 2 hx
+  have h1 := summable_pow_mul_geometric_of_norm_lt_one (R := ℝ) 1 hx
+  have heq : (fun b : ℕ => (b : ℝ) * ((b : ℝ) - 1) * x ^ b)
+      = (fun b : ℕ => (b : ℝ) ^ 2 * x ^ b - (b : ℝ) ^ 1 * x ^ b) := by
+    funext b
+    rw [pow_one]
+    ring
+  rw [heq]
+  exact h2.sub h1
+
+/-- Pointwise decomposition of `b² * g76 b * ρ^b`, `ρ = e^{1/4}`, mirroring
+`b2_g76_eq` with `(ρ/2)^b` in place of `(1/2)^b`. -/
+lemma b2_g76_rho_eq :
+    (fun b : ℕ => (b : ℝ) ^ 2 * g76 b * (Real.exp (1/4 : ℝ)) ^ b)
+      = (fun b : ℕ => (if 3 ≤ b then (b : ℝ) * ((b : ℝ) - 1) * ((b : ℝ) - 2)
+            * ((Real.exp (1/4 : ℝ)) / 2) ^ b else 0)
+          + 2 * (if 2 ≤ b then (b : ℝ) * ((b : ℝ) - 1)
+            * ((Real.exp (1/4 : ℝ)) / 2) ^ b else 0)
+          - (if b = 3 then (9/4) * (Real.exp (1/4 : ℝ)) ^ 3 else 0)) := by
+  funext b
+  have h := congr_fun b2_g76_eq b
+  have hxp : ((Real.exp (1/4 : ℝ)) / 2) ^ b
+      = (Real.exp (1/4 : ℝ)) ^ b * (1/2 : ℝ) ^ b := by
+    rw [show (Real.exp (1/4 : ℝ)) / 2 = (Real.exp (1/4 : ℝ)) * (1/2) by ring, mul_pow]
+  rw [show (b : ℝ) ^ 2 * g76 b * (Real.exp (1/4 : ℝ)) ^ b
+      = ((b : ℝ) ^ 2 * g76 b) * (Real.exp (1/4 : ℝ)) ^ b from by ring, h]
+  by_cases h3 : 3 ≤ b <;> by_cases h2 : 2 ≤ b <;> by_cases h33 : b = 3
+  · subst h33
+    rw [if_pos h3, if_pos h2, if_pos h3, if_pos h2, if_pos rfl, if_pos rfl, hxp]
+    ring
+  · rw [if_pos h3, if_pos h2, if_pos h3, if_pos h2, if_neg h33, if_neg h33, hxp]
+    ring
+  · omega
+  · omega
+  · omega
+  · rw [if_neg h3, if_pos h2, if_neg h3, if_pos h2, if_neg h33, if_neg h33, hxp]
+    ring
+  · omega
+  · rw [if_neg h3, if_neg h2, if_neg h3, if_neg h2, if_neg h33, if_neg h33]
+    ring
+
+/-- Summability of the `if`-guarded cubic series at general ratio. -/
+lemma summable_cubic_if_x (x : ℝ) (hx : ‖x‖ < 1) :
+    Summable (fun b : ℕ => if 3 ≤ b then (b : ℝ) * ((b : ℝ) - 1) * ((b : ℝ) - 2) * x ^ b
+      else 0) := by
+  rw [shift_three_eq]
+  exact summable_cubic_geom_x x hx
+
+/-- Summability of the `if`-guarded quadratic series at general ratio. -/
+lemma summable_quad_if_x (x : ℝ) (hx : ‖x‖ < 1) :
+    Summable (fun b : ℕ => if 2 ≤ b then (b : ℝ) * ((b : ℝ) - 1) * x ^ b else 0) := by
+  rw [shift_two_eq]
+  exact summable_quad_geom_x x hx
+
+/-- Summability of `b² * g76 b * ρ^b`. -/
+lemma summable_b2_g76_rho :
+    Summable (fun b : ℕ => (b : ℝ) ^ 2 * g76 b * (Real.exp (1/4 : ℝ)) ^ b) := by
+  have hx0 : (0:ℝ) < (Real.exp (1/4 : ℝ)) / 2 := by positivity
+  have hx1 : (Real.exp (1/4 : ℝ)) / 2 < 1 := by
+    have h := exp_quarter_le
+    linarith
+  have hnorm : ‖(Real.exp (1/4 : ℝ)) / 2‖ < 1 := by
+    rw [Real.norm_eq_abs, abs_of_pos hx0]; exact hx1
+  have hs_pt3 : Summable (fun b : ℕ =>
+      (if b = 3 then (9/4 : ℝ) * (Real.exp (1/4 : ℝ)) ^ 3 else 0)) := by
+    apply summable_of_ne_finset_zero (s := {3})
+    intro b hb
+    rw [Finset.mem_singleton] at hb
+    rw [if_neg hb]
+  rw [b2_g76_rho_eq]
+  exact ((summable_cubic_if_x _ hnorm).add ((summable_quad_if_x _ hnorm).mul_left 2)).sub hs_pt3
+
+/-- Exact tilted second moment of `g76`. -/
+lemma tsum_b2_g76_rho :
+    (∑' b : ℕ, (b : ℝ) ^ 2 * g76 b * (Real.exp (1/4 : ℝ)) ^ b)
+      = 6 * ((Real.exp (1/4 : ℝ)) / 2) ^ 3 / (1 - (Real.exp (1/4 : ℝ)) / 2) ^ 4
+        + 2 * (2 * ((Real.exp (1/4 : ℝ)) / 2) ^ 2 / (1 - (Real.exp (1/4 : ℝ)) / 2) ^ 3)
+        - (9/4) * (Real.exp (1/4 : ℝ)) ^ 3 := by
+  have hx0 : (0:ℝ) < (Real.exp (1/4 : ℝ)) / 2 := by positivity
+  have hx1 : (Real.exp (1/4 : ℝ)) / 2 < 1 := by
+    have h := exp_quarter_le
+    linarith
+  have hnorm : ‖(Real.exp (1/4 : ℝ)) / 2‖ < 1 := by
+    rw [Real.norm_eq_abs, abs_of_pos hx0]; exact hx1
+  have hs_cubic := summable_cubic_if_x ((Real.exp (1/4 : ℝ)) / 2) hnorm
+  have hs_quad := summable_quad_if_x ((Real.exp (1/4 : ℝ)) / 2) hnorm
+  have hs_pt3 : Summable (fun b : ℕ =>
+      (if b = 3 then (9/4 : ℝ) * (Real.exp (1/4 : ℝ)) ^ 3 else 0)) := by
+    apply summable_of_ne_finset_zero (s := {3})
+    intro b hb
+    rw [Finset.mem_singleton] at hb
+    rw [if_neg hb]
+  have hpt3 : (∑' b : ℕ, (if b = 3 then (9/4 : ℝ) * (Real.exp (1/4 : ℝ)) ^ 3 else 0))
+      = (9/4) * (Real.exp (1/4 : ℝ)) ^ 3 := by
+    rw [tsum_eq_single 3 (by intro b hb; rw [if_neg hb])]
+    simp
+  rw [b2_g76_rho_eq, Summable.tsum_sub (hs_cubic.add (hs_quad.mul_left 2)) hs_pt3,
+    Summable.tsum_add hs_cubic (hs_quad.mul_left 2),
+    hs_quad.tsum_mul_left 2, tsum_shift_three _ hx0 hx1, tsum_shift_two _ hx0 hx1, hpt3]
+
+/-- Exact tilted second moment of τB. -/
+lemma tsum_b2_tauB_rho :
+    (∑' b : ℕ, (b : ℝ) ^ 2 * tauB b * (Real.exp (1/4 : ℝ)) ^ b)
+      = 2 * (6 * ((Real.exp (1/4 : ℝ)) / 2) ^ 3 / (1 - (Real.exp (1/4 : ℝ)) / 2) ^ 4
+          + 2 * (2 * ((Real.exp (1/4 : ℝ)) / 2) ^ 2 / (1 - (Real.exp (1/4 : ℝ)) / 2) ^ 3)
+          - (9/4) * (Real.exp (1/4 : ℝ)) ^ 3)
+        - 4 * (Real.exp (1/4 : ℝ)) ^ 4 - (25/4) * (Real.exp (1/4 : ℝ)) ^ 5 := by
+  have heq : (fun b : ℕ => (b : ℝ) ^ 2 * tauB b * (Real.exp (1/4 : ℝ)) ^ b)
+      = (fun b : ℕ => 2 * ((b : ℝ) ^ 2 * g76 b * (Real.exp (1/4 : ℝ)) ^ b)
+          - (1 / 4) * ((b : ℝ) ^ 2 * (if b = 4 then (1:ℝ) else 0)
+              * (Real.exp (1/4 : ℝ)) ^ b)
+          - (1 / 4) * ((b : ℝ) ^ 2 * (if b = 5 then (1:ℝ) else 0)
+              * (Real.exp (1/4 : ℝ)) ^ b)) := by
+    funext b
+    rw [tauB_eq]
+    ring
+  have hs4 : Summable (fun b : ℕ => (1 / 4 : ℝ) * ((b : ℝ) ^ 2 * (if b = 4 then (1:ℝ) else 0)
+      * (Real.exp (1/4 : ℝ)) ^ b)) := by
+    apply Summable.mul_left
+    apply summable_of_ne_finset_zero (s := {4})
+    intro b hb
+    rw [Finset.mem_singleton] at hb
+    simp [hb]
+  have hs5 : Summable (fun b : ℕ => (1 / 4 : ℝ) * ((b : ℝ) ^ 2 * (if b = 5 then (1:ℝ) else 0)
+      * (Real.exp (1/4 : ℝ)) ^ b)) := by
+    apply Summable.mul_left
+    apply summable_of_ne_finset_zero (s := {5})
+    intro b hb
+    rw [Finset.mem_singleton] at hb
+    simp [hb]
+  have h4 : (∑' b : ℕ, (1 / 4 : ℝ) * ((b : ℝ) ^ 2 * (if b = 4 then (1:ℝ) else 0)
+      * (Real.exp (1/4 : ℝ)) ^ b)) = (1 / 4) * 16 * (Real.exp (1/4 : ℝ)) ^ 4 := by
+    rw [tsum_eq_single 4 (by intro b hb; simp [hb])]
+    norm_num
+    ring
+  have h5 : (∑' b : ℕ, (1 / 4 : ℝ) * ((b : ℝ) ^ 2 * (if b = 5 then (1:ℝ) else 0)
+      * (Real.exp (1/4 : ℝ)) ^ b)) = (1 / 4) * 25 * (Real.exp (1/4 : ℝ)) ^ 5 := by
+    rw [tsum_eq_single 5 (by intro b hb; simp [hb])]
+    norm_num
+    ring
+  rw [heq, Summable.tsum_sub ((summable_b2_g76_rho.mul_left 2).sub hs4) hs5,
+    Summable.tsum_sub (summable_b2_g76_rho.mul_left 2) hs4,
+    summable_b2_g76_rho.tsum_mul_left 2, tsum_b2_g76_rho, h4, h5]
+  ring
+
+/-- The tilted second moment is at most `300`. -/
+lemma tsum_b2_tauB_rho_le :
+    (∑' b : ℕ, (b : ℝ) ^ 2 * tauB b * (Real.exp (1/4 : ℝ)) ^ b) ≤ 300 := by
+  have hρ : (Real.exp (1/4 : ℝ)) ≤ 13/10 := exp_quarter_le
+  have hx : (Real.exp (1/4 : ℝ)) / 2 ≤ 13/20 := by linarith
+  have h1x : (7/20 : ℝ) ≤ 1 - (Real.exp (1/4 : ℝ)) / 2 := by linarith
+  have hb1 : 6 * ((Real.exp (1/4 : ℝ)) / 2) ^ 3 / (1 - (Real.exp (1/4 : ℝ)) / 2) ^ 4
+      ≤ 6 * (13/20 : ℝ) ^ 3 / (7/20 : ℝ) ^ 4 := by
+    apply div_le_div₀ (by positivity) _ (by positivity) _
+    · apply mul_le_mul_of_nonneg_left _ (by norm_num)
+      exact pow_le_pow_left₀ (by positivity) hx 3
+    · exact pow_le_pow_left₀ (by norm_num) h1x 4
+  have hb2 : 2 * (2 * ((Real.exp (1/4 : ℝ)) / 2) ^ 2 / (1 - (Real.exp (1/4 : ℝ)) / 2) ^ 3)
+      ≤ 2 * (2 * (13/20 : ℝ) ^ 2 / (7/20 : ℝ) ^ 3) := by
+    apply mul_le_mul_of_nonneg_left _ (by norm_num)
+    apply div_le_div₀ (by positivity) _ (by positivity) _
+    · apply mul_le_mul_of_nonneg_left _ (by norm_num)
+      exact pow_le_pow_left₀ (by positivity) hx 2
+    · exact pow_le_pow_left₀ (by norm_num) h1x 3
+  have hS : (∑' b : ℕ, (b : ℝ) ^ 2 * tauB b * (Real.exp (1/4 : ℝ)) ^ b)
+      ≤ 2 * (6 * (13/20 : ℝ) ^ 3 / (7/20 : ℝ) ^ 4
+          + 2 * (2 * (13/20 : ℝ) ^ 2 / (7/20 : ℝ) ^ 3)) := by
+    rw [tsum_b2_tauB_rho]
+    have hneg1 : (0:ℝ) ≤ (9/4) * (Real.exp (1/4 : ℝ)) ^ 3 := by positivity
+    have hneg2 : (0:ℝ) ≤ 4 * (Real.exp (1/4 : ℝ)) ^ 4 + (25/4) * (Real.exp (1/4 : ℝ)) ^ 5 := by
+      positivity
+    linarith [hb1, hb2, hneg1, hneg2]
+  have hnum : 2 * (6 * (13/20 : ℝ) ^ 3 / (7/20 : ℝ) ^ 4
+      + 2 * (2 * (13/20 : ℝ) ^ 2 / (7/20 : ℝ) ^ 3)) ≤ 300 := by norm_num
+  linarith [hS, hnum]
+
+/-- Summability of `b * τB b`. -/
+lemma summable_b_tauB : Summable (fun b : ℕ => (b : ℝ) * tauB b) := by
+  have heq : (fun b : ℕ => (b : ℝ) * tauB b)
+      = (fun b : ℕ => 2 * ((b : ℝ) * g76 b) - (1 / 4) * ((b : ℝ) * (if b = 4 then (1:ℝ) else 0))
+          - (1 / 4) * ((b : ℝ) * (if b = 5 then (1:ℝ) else 0))) := by
+    funext b
+    rw [tauB_eq]
+    ring
+  rw [heq]
+  have hs1 : Summable (fun b : ℕ => 2 * ((b : ℝ) * g76 b)) := summable_b_g76.mul_left 2
+  have hs2 : Summable (fun b : ℕ => (1 / 4 : ℝ) * ((b : ℝ) * (if b = 4 then (1:ℝ) else 0))) :=
+    ((summable_ite_single 4).mul_left (4 : ℝ)).mul_left (1 / 4) |>.congr
+      (fun b => by by_cases h : b = 4 <;> simp [h])
+  have hs3 : Summable (fun b : ℕ => (1 / 4 : ℝ) * ((b : ℝ) * (if b = 5 then (1:ℝ) else 0))) :=
+    ((summable_ite_single 5).mul_left (5 : ℝ)).mul_left (1 / 4) |>.congr
+      (fun b => by by_cases h : b = 5 <;> simp [h])
+  exact (hs1.sub hs2).sub hs3
+
+/-- Summability of `b² * τB b * ρ^b`. -/
+lemma summable_b2_tauB_rho :
+    Summable (fun b : ℕ => (b : ℝ) ^ 2 * tauB b * (Real.exp (1/4 : ℝ)) ^ b) := by
+  have heq : (fun b : ℕ => (b : ℝ) ^ 2 * tauB b * (Real.exp (1/4 : ℝ)) ^ b)
+      = (fun b : ℕ => 2 * ((b : ℝ) ^ 2 * g76 b * (Real.exp (1/4 : ℝ)) ^ b)
+          - (1 / 4) * ((b : ℝ) ^ 2 * (if b = 4 then (1:ℝ) else 0)
+              * (Real.exp (1/4 : ℝ)) ^ b)
+          - (1 / 4) * ((b : ℝ) ^ 2 * (if b = 5 then (1:ℝ) else 0)
+              * (Real.exp (1/4 : ℝ)) ^ b)) := by
+    funext b
+    rw [tauB_eq]
+    ring
+  have hs4 : Summable (fun b : ℕ => (1 / 4 : ℝ) * ((b : ℝ) ^ 2 * (if b = 4 then (1:ℝ) else 0)
+      * (Real.exp (1/4 : ℝ)) ^ b)) := by
+    apply Summable.mul_left
+    apply summable_of_ne_finset_zero (s := {4})
+    intro b hb
+    rw [Finset.mem_singleton] at hb
+    simp [hb]
+  have hs5 : Summable (fun b : ℕ => (1 / 4 : ℝ) * ((b : ℝ) ^ 2 * (if b = 5 then (1:ℝ) else 0)
+      * (Real.exp (1/4 : ℝ)) ^ b)) := by
+    apply Summable.mul_left
+    apply summable_of_ne_finset_zero (s := {5})
+    intro b hb
+    rw [Finset.mem_singleton] at hb
+    simp [hb]
+  rw [heq]
+  exact ((summable_b2_g76_rho.mul_left 2).sub hs4).sub hs5
+
+/-- MGF envelope: `log M(θ) ≤ μθ + 150θ²` for `|θ| ≤ 1/4`, from the per-term
+Taylor bound summed against τB and the tilted second moment `≤ 300`. -/
+lemma tauB_mgf_log_le (θ : ℝ) (hθ1 : -(1/4 : ℝ) ≤ θ) (hθ2 : θ ≤ 1/4) :
+    Real.log (tauB_mgf θ) ≤ (17/4) * θ + 150 * θ ^ 2 := by
+  have hθlog : θ < Real.log 2 := by linarith [log_two_ge_half]
+  have hM : 0 < tauB_mgf θ := tauB_mgf_pos θ hθlog
+  have hexp2 : Real.exp θ < 2 := by
+    rw [← Real.exp_log (show (0:ℝ) < 2 by norm_num)]
+    exact Real.exp_lt_exp.mpr hθlog
+  have hθabs : |θ| ≤ 1/4 := abs_le.mpr ⟨hθ1, hθ2⟩
+  have hterm : ∀ b : ℕ, tauB b * (Real.exp θ) ^ b
+      ≤ tauB b + θ * ((b : ℝ) * tauB b)
+        + (θ ^ 2 / 2) * ((b : ℝ) ^ 2 * tauB b * (Real.exp (1/4 : ℝ)) ^ b) := by
+    intro b
+    have hb0 : (0:ℝ) ≤ tauB b := tauB_nonneg b
+    have hexp : (Real.exp θ) ^ b = Real.exp (θ * (b : ℝ)) := by
+      rw [← Real.exp_nat_mul, mul_comm]
+    have hexp_le : Real.exp |θ * (b : ℝ)| ≤ (Real.exp (1/4 : ℝ)) ^ b := by
+      have h1 : Real.exp |θ * (b : ℝ)| ≤ Real.exp ((b : ℝ) * (1/4 : ℝ)) := by
+        apply Real.exp_le_exp.mpr
+        have hbn : |(b : ℝ)| = (b : ℝ) := abs_of_nonneg (Nat.cast_nonneg b)
+        rw [abs_mul, hbn]
+        calc |θ| * (b : ℝ) ≤ (1/4) * (b : ℝ) :=
+              mul_le_mul_of_nonneg_right hθabs (Nat.cast_nonneg b)
+          _ = (b : ℝ) * (1/4) := by ring
+      have h2 : Real.exp ((b : ℝ) * (1/4 : ℝ)) = (Real.exp (1/4 : ℝ)) ^ b := by
+        rw [← Real.exp_nat_mul]
+      rw [h2] at h1
+      exact h1
+    rw [hexp]
+    calc tauB b * Real.exp (θ * (b : ℝ))
+        ≤ tauB b * (1 + θ * (b : ℝ)
+            + ((θ * (b : ℝ)) ^ 2 / 2) * (Real.exp (1/4 : ℝ)) ^ b) := by
+          apply mul_le_mul_of_nonneg_left _ hb0
+          calc Real.exp (θ * (b : ℝ))
+              ≤ 1 + θ * (b : ℝ) + ((θ * (b : ℝ)) ^ 2 / 2) * Real.exp |θ * (b : ℝ)| :=
+                exp_le_one_add_sq _
+            _ ≤ 1 + θ * (b : ℝ) + ((θ * (b : ℝ)) ^ 2 / 2) * (Real.exp (1/4 : ℝ)) ^ b := by
+                apply add_le_add_right
+                exact mul_le_mul_of_nonneg_left hexp_le (by positivity)
+      _ = tauB b + θ * ((b : ℝ) * tauB b)
+          + (θ ^ 2 / 2) * ((b : ℝ) ^ 2 * tauB b * (Real.exp (1/4 : ℝ)) ^ b) := by ring
+  have hsum_le : (∑' b : ℕ, tauB b * (Real.exp θ) ^ b)
+      ≤ (∑' b : ℕ, (tauB b + θ * ((b : ℝ) * tauB b)
+          + (θ ^ 2 / 2) * ((b : ℝ) ^ 2 * tauB b * (Real.exp (1/4 : ℝ)) ^ b))) := by
+    apply Summable.tsum_le_tsum hterm
+    · exact summable_tauB_r (Real.exp θ) (Real.exp_pos θ) hexp2
+    · exact (summable_tauB.add (summable_b_tauB.mul_left θ)).add
+        (summable_b2_tauB_rho.mul_left (θ ^ 2 / 2))
+  have htsum_rhs : (∑' b : ℕ, (tauB b + θ * ((b : ℝ) * tauB b)
+      + (θ ^ 2 / 2) * ((b : ℝ) ^ 2 * tauB b * (Real.exp (1/4 : ℝ)) ^ b)))
+      = 1 + θ * (17/4)
+        + (θ ^ 2 / 2) * (∑' b : ℕ, (b : ℝ) ^ 2 * tauB b * (Real.exp (1/4 : ℝ)) ^ b) := by
+    rw [Summable.tsum_add (summable_tauB.add (summable_b_tauB.mul_left θ))
+        (summable_b2_tauB_rho.mul_left (θ ^ 2 / 2)),
+      Summable.tsum_add summable_tauB (summable_b_tauB.mul_left θ),
+      (summable_b_tauB).tsum_mul_left θ,
+      (summable_b2_tauB_rho).tsum_mul_left (θ ^ 2 / 2),
+      tsum_tauB, tsum_b_tauB]
+  have hMle : tauB_mgf θ ≤ 1 + (17/4) * θ + 150 * θ ^ 2 := by
+    rw [← tauB_mgf_eq θ hθlog]
+    calc (∑' b : ℕ, tauB b * (Real.exp θ) ^ b)
+        ≤ (∑' b : ℕ, (tauB b + θ * ((b : ℝ) * tauB b)
+            + (θ ^ 2 / 2) * ((b : ℝ) ^ 2 * tauB b * (Real.exp (1/4 : ℝ)) ^ b))) := hsum_le
+      _ = 1 + θ * (17/4)
+          + (θ ^ 2 / 2) * (∑' b : ℕ, (b : ℝ) ^ 2 * tauB b * (Real.exp (1/4 : ℝ)) ^ b) :=
+            htsum_rhs
+      _ ≤ 1 + (17/4) * θ + 150 * θ ^ 2 := by
+          have hθ2nn : (0:ℝ) ≤ θ ^ 2 / 2 := by positivity
+          have hle : (θ ^ 2 / 2)
+              * (∑' b : ℕ, (b : ℝ) ^ 2 * tauB b * (Real.exp (1/4 : ℝ)) ^ b)
+              ≤ (θ ^ 2 / 2) * 300 := mul_le_mul_of_nonneg_left tsum_b2_tauB_rho_le hθ2nn
+          linarith [hle]
+  have h1y : (1:ℝ) + (17/4) * θ + 150 * θ ^ 2
+      ≤ Real.exp ((17/4) * θ + 150 * θ ^ 2) := by
+    have h := Real.add_one_le_exp ((17/4) * θ + 150 * θ ^ 2)
+    linarith [h]
+  have hlog : Real.log (tauB_mgf θ) ≤ (17/4) * θ + 150 * θ ^ 2 := by
+    have h := Real.log_le_log hM (le_trans hMle h1y)
+    rwa [Real.log_exp] at h
+  exact hlog
+
+/-- The τB local bound, by tilting: `fiberT τB n u ≤ 2500 · chernoffEnv(n, (u − μn)/32) / √(n+1)`. -/
+lemma tauB_local (n : ℕ) (hn : 1 ≤ n) (u : ℕ) :
+    fiberT tauB n u ≤ 2500 * chernoffEnv (n : ℝ) ((1/32 : ℝ) * ((u : ℝ) - (17/4) * (n : ℝ)))
+      / Real.sqrt ((n : ℝ) + 1) := by
+  set y : ℝ := (u : ℝ) - (17/4) * (n : ℝ) with hy
+  have hnR : (0:ℝ) < (n : ℝ) := by exact_mod_cast hn
+  have hnR' : (n : ℝ) ≠ 0 := ne_of_gt hnR
+  have hn1 : (0:ℝ) < (n : ℝ) + 1 := by
+    have h0 : (0:ℝ) ≤ (n : ℝ) := Nat.cast_nonneg n
+    linarith
+  have hsp : (0:ℝ) < Real.sqrt ((n : ℝ) + 1) := Real.sqrt_pos.mpr hn1
+  have hkey : ∀ θ : ℝ, |θ| ≤ 1/4 → θ < Real.log 2 →
+      fiberT tauB n u ≤ 2500 * Real.exp (-θ * y + 150 * (n : ℝ) * θ ^ 2)
+        / Real.sqrt ((n : ℝ) + 1) := by
+    intro θ hθabs hθlog
+    have hθ1 : -(1/4 : ℝ) ≤ θ := (abs_le.mp hθabs).1
+    have hθ2 : θ ≤ 1/4 := (abs_le.mp hθabs).2
+    have hpeak := tilted_peak θ hθlog hθ1 hθ2 n hn u
+    have henv := tauB_mgf_log_le θ hθ1 hθ2
+    have hident := tilt_identity θ hθlog n hn u
+    have hMle : tauB_mgf θ ≤ Real.exp ((17/4) * θ + 150 * θ ^ 2) := by
+      rw [← Real.exp_log (tauB_mgf_pos θ hθlog)]
+      exact Real.exp_le_exp.mpr henv
+    have hMn : (tauB_mgf θ) ^ n ≤ Real.exp ((n : ℝ) * ((17/4) * θ + 150 * θ ^ 2)) := by
+      rw [Real.exp_nat_mul]
+      exact pow_le_pow_left₀ (le_of_lt (tauB_mgf_pos θ hθlog)) hMle n
+    rw [hident]
+    calc Real.exp (-θ * (u : ℝ)) * (tauB_mgf θ) ^ n * fiberT (tauB_tilt θ) n u
+        ≤ Real.exp (-θ * (u : ℝ)) * Real.exp ((n : ℝ) * ((17/4) * θ + 150 * θ ^ 2))
+            * (2500 / Real.sqrt ((n : ℝ) + 1)) := by
+          exact mul_le_mul (mul_le_mul_of_nonneg_left hMn (Real.exp_nonneg _)) hpeak
+            (fiberT_nonneg (tauB_tilt θ) (tauB_tilt_nonneg θ hθlog) n u) (by positivity)
+      _ = 2500 * Real.exp (-θ * y + 150 * (n : ℝ) * θ ^ 2) / Real.sqrt ((n : ℝ) + 1) := by
+          have hexp : Real.exp (-θ * (u : ℝ))
+              * Real.exp ((n : ℝ) * ((17/4) * θ + 150 * θ ^ 2))
+              = Real.exp (-θ * y + 150 * (n : ℝ) * θ ^ 2) := by
+            rw [← Real.exp_add]
+            congr 1
+            have hu : (u : ℝ) = y + (17/4) * (n : ℝ) := by rw [hy]; ring
+            rw [hu]
+            ring
+          rw [hexp]
+          ring
+  have hfin : ∀ θ : ℝ, |θ| ≤ 1/4 → θ < Real.log 2 →
+      (-θ * y + 150 * (n : ℝ) * θ ^ 2)
+        ≤ -min (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y| →
+      fiberT tauB n u ≤ 2500 * chernoffEnv (n : ℝ) ((1/32 : ℝ) * y)
+        / Real.sqrt ((n : ℝ) + 1) := by
+    intro θ hθabs hθlog hexp
+    have hb := hkey θ hθabs hθlog
+    have henv : Real.exp (-θ * y + 150 * (n : ℝ) * θ ^ 2)
+        ≤ chernoffEnv (n : ℝ) ((1/32 : ℝ) * y) := by
+      unfold chernoffEnv
+      exact Real.exp_le_exp.mpr hexp
+    calc fiberT tauB n u
+        ≤ 2500 * Real.exp (-θ * y + 150 * (n : ℝ) * θ ^ 2) / Real.sqrt ((n : ℝ) + 1) := hb
+      _ ≤ 2500 * chernoffEnv (n : ℝ) ((1/32 : ℝ) * y) / Real.sqrt ((n : ℝ) + 1) := by
+          rw [div_eq_mul_inv, div_eq_mul_inv]
+          exact mul_le_mul_of_nonneg_right
+            (mul_le_mul_of_nonneg_left henv (by norm_num)) (inv_nonneg.mpr (le_of_lt hsp))
+  by_cases hsmall : |y| ≤ 75 * (n : ℝ)
+  · -- small deviation: θ = y / (300n), Gaussian regime
+    have hθabs : |y / (300 * (n : ℝ))| ≤ 1/4 := by
+      rw [abs_div,
+        abs_of_pos (show (0:ℝ) < 300 * (n : ℝ) from mul_pos (by norm_num) hnR),
+        div_le_iff₀ (show (0:ℝ) < 300 * (n : ℝ) from mul_pos (by norm_num) hnR)]
+      have e : (1/4 : ℝ) * (300 * (n : ℝ)) = 75 * (n : ℝ) := by ring
+      rw [e]
+      exact hsmall
+    have hθlog : y / (300 * (n : ℝ)) < Real.log 2 := by
+      have hθle : y / (300 * (n : ℝ)) ≤ 1/4 := le_trans (le_abs_self _) hθabs
+      linarith [log_two_ge_half]
+    have hexp_eq : -(y / (300 * (n : ℝ))) * y + 150 * (n : ℝ) * (y / (300 * (n : ℝ))) ^ 2
+        = -(y ^ 2 / (600 * (n : ℝ))) := by
+      field_simp
+      ring
+    have hA : ((1/32 : ℝ) * y) ^ 2 / (n : ℝ) = y ^ 2 / (1024 * (n : ℝ)) := by
+      have hsq : ((1/32 : ℝ) * y) ^ 2 = y ^ 2 / 1024 := by ring
+      rw [hsq, div_div]
+    have hexp_le2 : -(y ^ 2 / (600 * (n : ℝ)))
+        ≤ -min (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y| := by
+      have hle : y ^ 2 / (1024 * (n : ℝ)) ≤ y ^ 2 / (600 * (n : ℝ)) := by
+        apply div_le_div_of_nonneg_left (by positivity) _ _
+        · exact mul_pos (by norm_num) hnR
+        · exact mul_le_mul_of_nonneg_right (by norm_num) (le_of_lt hnR)
+      have h1 : -(y ^ 2 / (600 * (n : ℝ))) ≤ -(((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) := by
+        rw [hA]
+        linarith [hle]
+      exact le_trans h1 (by linarith [min_le_left (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y|])
+    have hexp_le : -(y / (300 * (n : ℝ))) * y + 150 * (n : ℝ) * (y / (300 * (n : ℝ))) ^ 2
+        ≤ -min (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y| := by
+      rw [hexp_eq]
+      exact hexp_le2
+    exact hfin _ hθabs hθlog hexp_le
+  · -- large deviation: θ = ±1/4, linear regime
+    by_cases hy0 : 0 ≤ y
+    · have hθabs : |(1/4 : ℝ)| ≤ 1/4 := by
+        rw [abs_of_pos (by norm_num : (0:ℝ) < 1/4)]
+      have hθlog : (1/4 : ℝ) < Real.log 2 := by linarith [log_two_ge_half]
+      have hy75 : (75 : ℝ) * (n : ℝ) ≤ y := by
+        rw [abs_of_nonneg hy0] at hsmall
+        linarith [hsmall]
+      have hexp1 : -(1/4 : ℝ) * y + 150 * (n : ℝ) * (1/4 : ℝ) ^ 2 ≤ -y / 8 := by
+        have e : -(1/4 : ℝ) * y + 150 * (n : ℝ) * (1/4 : ℝ) ^ 2 = -y / 4 + 75 * (n : ℝ) / 8 := by
+          ring
+        rw [e]
+        linarith [hy75]
+      have hexp2 : -y / 8 ≤ -min (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y| := by
+        have hB : |(1/32 : ℝ) * y| = y / 32 := by
+          rw [abs_mul, abs_of_nonneg hy0, abs_of_nonneg (show (0:ℝ) ≤ 1/32 by norm_num)]
+          ring
+        have hmin : min (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y| ≤ y / 8 := by
+          calc min (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y|
+              ≤ |(1/32 : ℝ) * y| := min_le_right _ _
+            _ = y / 32 := hB
+            _ ≤ y / 8 := by linarith [hy0]
+        linarith [hmin]
+      exact hfin _ hθabs hθlog (le_trans hexp1 hexp2)
+    · have hθabs : |(-1/4 : ℝ)| ≤ 1/4 := by
+        rw [abs_of_neg (by norm_num : (-1/4:ℝ) < 0)]
+        norm_num
+      have hθlog : (-1/4 : ℝ) < Real.log 2 := by linarith [log_two_ge_half]
+      have hylt : y < 0 := lt_of_not_ge hy0
+      have hy75 : (75 : ℝ) * (n : ℝ) ≤ -y := by
+        rw [abs_of_neg hylt] at hsmall
+        linarith [hsmall]
+      have hexp1 : -(-1/4 : ℝ) * y + 150 * (n : ℝ) * (-1/4 : ℝ) ^ 2 ≤ -|y| / 8 := by
+        rw [abs_of_neg hylt]
+        have e : -(-1/4 : ℝ) * y + 150 * (n : ℝ) * (-1/4 : ℝ) ^ 2 = y / 4 + 75 * (n : ℝ) / 8 := by
+          ring
+        rw [e]
+        linarith [hy75]
+      have hexp2 : -|y| / 8 ≤ -min (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y| := by
+        have hB : |(1/32 : ℝ) * y| = |y| / 32 := by
+          rw [abs_mul, abs_of_nonneg (show (0:ℝ) ≤ 1/32 by norm_num)]
+          ring
+        have hmin : min (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y| ≤ |y| / 8 := by
+          calc min (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y|
+              ≤ |(1/32 : ℝ) * y| := min_le_right _ _
+            _ = |y| / 32 := hB
+            _ ≤ |y| / 8 := by
+                have hnn : (0:ℝ) ≤ |y| := abs_nonneg y
+                linarith [hnn]
+        linarith [hmin]
+      exact hfin _ hθabs hθlog (le_trans hexp1 hexp2)
+
+/-! ### The NegBinom factor: the geometric law `geomQ` (Geom(1/4)).
+
+`holdProb j l = geomQ j * fiberT muB (j-1) (l-3)` in substance, so the
+`k`-fold Hold sum factors (next step) as `fiberT geomQ k j * fiberT muB (j-k) (l-3k)`.
+`fiberT geomQ k j` is the NegBinom(k, 1/4) PMF `C(j-1,k-1) (1/4)^k (3/4)^(j-k)`
+(the sum of `k` iid Geom(1/4) variables, mean `4k`); this section proves its
+local bound by the same tilting template as `tauB_local`, with a `{1,2}`
+Bernoulli component in place of the `{2,4}` one.
+-/
+
+/-- The Geom(1/4) law (trials-counting): `P(J = b) = (1/4)(3/4)^(b-1)`. -/
+noncomputable def geomQ (b : ℕ) : ℝ := if 1 ≤ b then (1/4) * (3/4) ^ (b - 1) else 0
+
+lemma geomQ_nonneg (b : ℕ) : 0 ≤ geomQ b := by
+  unfold geomQ
+  split_ifs <;> positivity
+
+lemma geomQ_zero : geomQ 0 = 0 := by simp [geomQ]
+
+lemma geomQ_one : geomQ 1 = 1/4 := by simp [geomQ]
+
+/-- Shifting a tsum by one: the `b = 0` term vanishes. -/
+lemma tsum_shift_one_add (F : ℕ → ℝ) :
+    (∑' b : ℕ, if 1 ≤ b then F (b - 1) else 0) = ∑' n : ℕ, F n := by
+  apply tsum_eq_tsum_of_ne_zero_bij
+    (fun p : Function.support (fun n : ℕ => F n) => (p : ℕ) + 1)
+  · intro ⟨a, _⟩ ⟨b, _⟩ h
+    have h2 : a + 1 = b + 1 := h
+    have hab : a = b := by omega
+    exact Subtype.ext hab
+  · intro b hb
+    have hb1 : 1 ≤ b := by
+      by_contra hcon
+      exact hb (by simp [hcon])
+    refine ⟨⟨b - 1, ?_⟩, Nat.sub_add_cancel hb1⟩
+    intro hF0
+    apply hb
+    show (if 1 ≤ b then F (b - 1) else 0) = 0
+    rw [if_pos hb1]
+    exact hF0
+  · intro ⟨n, _⟩
+    show (if 1 ≤ n + 1 then F (n + 1 - 1) else 0) = F n
+    rw [if_pos (by omega : 1 ≤ n + 1)]
+    simp
+
+lemma summable_geomQ_r (r : ℝ) (hr0 : 0 < r) (hr1 : r < 4/3) :
+    Summable (fun b : ℕ => geomQ b * r ^ b) := by
+  have hnorm : ‖(3/4 : ℝ) * r‖ < 1 := by
+    rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+    calc (3/4 : ℝ) * r < (3/4) * (4/3) := mul_lt_mul_of_pos_left hr1 (by norm_num)
+      _ = 1 := by norm_num
+  have hshift : Summable (fun n : ℕ => geomQ (n + 1) * r ^ (n + 1)) := by
+    have heq : (fun n : ℕ => geomQ (n + 1) * r ^ (n + 1))
+        = fun n : ℕ => ((1/4 : ℝ) * r) * ((3/4 : ℝ) * r) ^ n := by
+      funext n
+      have h1 : geomQ (n + 1) = (1/4) * (3/4) ^ n := by
+        unfold geomQ
+        rw [if_pos (by omega : 1 ≤ n + 1), show n + 1 - 1 = n by omega]
+      rw [h1, pow_succ, mul_pow]
+      ring
+    rw [heq]
+    have hgeo : Summable (fun n : ℕ => ((3/4 : ℝ) * r) ^ n) := by
+      have h := summable_pow_mul_geometric_of_norm_lt_one (R := ℝ) 0 hnorm
+      simpa using h
+    exact hgeo.mul_left _
+  exact (summable_nat_add_iff 1).mp hshift
+
+/-- Exact MGF of Geom(1/4): `∑' b, geomQ b * r^b = (r/4)/(1 - 3r/4)`. -/
+lemma tsum_geomQ_r (r : ℝ) (hr0 : 0 < r) (hr1 : r < 4/3) :
+    (∑' b : ℕ, geomQ b * r ^ b) = (1/4) * r / (1 - (3/4) * r) := by
+  have hnorm : ‖(3/4 : ℝ) * r‖ < 1 := by
+    rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+    calc (3/4 : ℝ) * r < (3/4) * (4/3) := mul_lt_mul_of_pos_left hr1 (by norm_num)
+      _ = 1 := by norm_num
+  have heq : (fun b : ℕ => geomQ b * r ^ b)
+      = fun b : ℕ => if 1 ≤ b then ((1/4 : ℝ) * r) * ((3/4 : ℝ) * r) ^ (b - 1) else 0 := by
+    funext b
+    by_cases hb : 1 ≤ b
+    · rw [if_pos hb]
+      have h1 : geomQ b = (1/4) * (3/4) ^ (b - 1) := by
+        unfold geomQ; rw [if_pos hb]
+      have hrw : r ^ b = r * r ^ (b - 1) := by
+        conv_lhs => rw [show b = (b - 1) + 1 by omega, pow_succ']
+      rw [h1, hrw, mul_pow]
+      ring
+    · rw [if_neg hb]
+      unfold geomQ
+      rw [if_neg hb]
+      simp
+  rw [heq, tsum_shift_one_add (fun n : ℕ => ((1/4 : ℝ) * r) * ((3/4 : ℝ) * r) ^ n),
+    tsum_mul_left, tsum_geometric_of_norm_lt_one hnorm,
+    div_eq_mul_inv ((1/4 : ℝ) * r) (1 - (3/4) * r)]
+
+lemma summable_geomQ : Summable geomQ := by
+  have h := summable_geomQ_r 1 (by norm_num) (by norm_num)
+  simpa using h
+
+lemma tsum_geomQ : (∑' b : ℕ, geomQ b) = 1 := by
+  have h := tsum_geomQ_r 1 (by norm_num) (by norm_num)
+  rw [show (∑' b : ℕ, geomQ b * (1:ℝ) ^ b) = ∑' b : ℕ, geomQ b from by simp] at h
+  rw [h]
+  norm_num
+
+lemma summable_b_geomQ : Summable (fun b : ℕ => (b : ℝ) * geomQ b) := by
+  have hnorm : ‖(3/4 : ℝ)‖ < 1 := by rw [Real.norm_eq_abs]; norm_num
+  have hshift : Summable (fun n : ℕ => ((n + 1 : ℕ) : ℝ) * geomQ (n + 1)) := by
+    have heq : (fun n : ℕ => ((n + 1 : ℕ) : ℝ) * geomQ (n + 1))
+        = fun n : ℕ => (1/4) * (((n : ℝ) * (3/4) ^ n) + (3/4) ^ n) := by
+      funext n
+      have h1 : geomQ (n + 1) = (1/4) * (3/4) ^ n := by
+        unfold geomQ
+        rw [if_pos (by omega : 1 ≤ n + 1), show n + 1 - 1 = n by omega]
+      rw [h1]
+      push_cast
+      ring
+    rw [heq]
+    have h1 := summable_pow_mul_geometric_of_norm_lt_one (R := ℝ) 1 hnorm
+    have h1' : Summable (fun n : ℕ => (n : ℝ) * (3/4) ^ n) := by
+      simpa using h1
+    have h0 : Summable (fun n : ℕ => (3/4 : ℝ) ^ n) := by
+      have h := summable_pow_mul_geometric_of_norm_lt_one (R := ℝ) 0 hnorm
+      simpa using h
+    exact ((h1'.add h0).mul_left (1/4))
+  exact (summable_nat_add_iff 1).mp hshift
+
+/-- The Geom(1/4) mean is `4`. -/
+lemma tsum_b_geomQ : (∑' b : ℕ, (b : ℝ) * geomQ b) = 4 := by
+  have hnorm : ‖(3/4 : ℝ)‖ < 1 := by rw [Real.norm_eq_abs]; norm_num
+  have heq : (fun b : ℕ => (b : ℝ) * geomQ b)
+      = fun b : ℕ => if 1 ≤ b then (1/4 : ℝ) * ((((b - 1 : ℕ)) : ℝ) + 1) * (3/4) ^ (b - 1)
+        else 0 := by
+    funext b
+    by_cases hb : 1 ≤ b
+    · rw [if_pos hb]
+      have h1 : geomQ b = (1/4) * (3/4) ^ (b - 1) := by
+        unfold geomQ; rw [if_pos hb]
+      rw [h1]
+      have hcast : ((b - 1 : ℕ) : ℝ) = (b : ℝ) - 1 := Nat.cast_sub hb
+      rw [hcast]
+      ring
+    · rw [if_neg hb]
+      unfold geomQ; rw [if_neg hb]; simp
+  rw [heq, tsum_shift_one_add (fun n : ℕ => (1/4 : ℝ) * ((((n : ℕ)) : ℝ) + 1) * (3/4) ^ n)]
+  have hchoose : (∑' n : ℕ, ((n : ℝ) + 1) * (3/4) ^ n) = 1 / (1 - (3/4 : ℝ)) ^ 2 := by
+    have h := tsum_choose_mul_geometric_of_norm_lt_one (𝕜 := ℝ) 1 hnorm
+    simpa [Nat.choose_one_right] using h
+  have hsum : (∑' n : ℕ, (1/4 : ℝ) * ((((n : ℕ)) : ℝ) + 1) * (3/4) ^ n)
+      = (1/4) * (∑' n : ℕ, ((n : ℝ) + 1) * (3/4) ^ n) := by
+    rw [← tsum_mul_left]
+    apply tsum_congr
+    intro n
+    ring
+  rw [hsum, hchoose]
+  norm_num
+
+/-- Exact quadratic geometric series: `∑' n, (n+1)² x^n = 2/(1-x)³ - 1/(1-x)²`. -/
+lemma tsum_succ_sq_geom (x : ℝ) (hx0 : 0 < x) (hx1 : x < 1) :
+    (∑' n : ℕ, ((n : ℝ) + 1) ^ 2 * x ^ n) = 2 / (1 - x) ^ 3 - 1 / (1 - x) ^ 2 := by
+  have hnorm : ‖x‖ < 1 := by rw [Real.norm_eq_abs, abs_of_pos hx0]; exact hx1
+  have h2 : (∑' n : ℕ, ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ n) = 2 / (1 - x) ^ 3 := by
+    have h := tsum_choose_mul_geometric_of_norm_lt_one (𝕜 := ℝ) 2 hnorm
+    have h2' : (∑' n : ℕ, ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ n)
+        = 2 * ∑' n : ℕ, ((n + 2 : ℕ).choose 2 : ℝ) * x ^ n := by
+      rw [← tsum_mul_left]
+      apply tsum_congr
+      intro n
+      rw [← two_mul_choose_two n]
+      ring
+    rw [h2', h]
+    ring
+  have h1 : (∑' n : ℕ, ((n : ℝ) + 1) * x ^ n) = 1 / (1 - x) ^ 2 := by
+    have h := tsum_choose_mul_geometric_of_norm_lt_one (𝕜 := ℝ) 1 hnorm
+    simpa [Nat.choose_one_right] using h
+  have hsum2 : Summable (fun n : ℕ => ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ n) := by
+    have h2s := summable_pow_mul_geometric_of_norm_lt_one (R := ℝ) 2 hnorm
+    have h1s := summable_pow_mul_geometric_of_norm_lt_one (R := ℝ) 1 hnorm
+    have h0s : Summable (fun n : ℕ => x ^ n) := by
+      have h := summable_pow_mul_geometric_of_norm_lt_one (R := ℝ) 0 hnorm
+      simpa using h
+    have heq : (fun n : ℕ => ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ n)
+        = fun n : ℕ => ((n : ℝ) ^ 2 * x ^ n + 3 * ((n : ℝ) ^ 1 * x ^ n) + 2 * x ^ n) := by
+      funext n; rw [pow_one]; ring
+    rw [heq]
+    exact ((h2s.add (h1s.mul_left 3)).add (h0s.mul_left 2))
+  have hsum1 : Summable (fun n : ℕ => ((n : ℝ) + 1) * x ^ n) := by
+    have h1s := summable_pow_mul_geometric_of_norm_lt_one (R := ℝ) 1 hnorm
+    have h0s : Summable (fun n : ℕ => x ^ n) := by
+      have h := summable_pow_mul_geometric_of_norm_lt_one (R := ℝ) 0 hnorm
+      simpa using h
+    have heq : (fun n : ℕ => ((n : ℝ) + 1) * x ^ n)
+        = fun n : ℕ => ((n : ℝ) ^ 1 * x ^ n + x ^ n) := by
+      funext n; rw [pow_one]; ring
+    rw [heq]
+    exact h1s.add h0s
+  have hdecomp : (fun n : ℕ => ((n : ℝ) + 1) ^ 2 * x ^ n)
+      = fun n : ℕ => ((n : ℝ) + 2) * ((n : ℝ) + 1) * x ^ n - ((n : ℝ) + 1) * x ^ n := by
+    funext n; ring
+  rw [hdecomp, hsum2.tsum_sub hsum1, h2, h1]
+
+lemma summable_b2_geomQ_rho :
+    Summable (fun b : ℕ => (b : ℝ) ^ 2 * geomQ b * (Real.exp (1/4 : ℝ)) ^ b) := by
+  have hx : (3/4 : ℝ) * Real.exp (1/4 : ℝ) < 1 := by
+    have h := exp_quarter_le; linarith
+  have hnorm : ‖(3/4 : ℝ) * Real.exp (1/4 : ℝ)‖ < 1 := by
+    rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]; exact hx
+  have hshift : Summable (fun n : ℕ => ((n + 1 : ℕ) : ℝ) ^ 2 * geomQ (n + 1)
+      * (Real.exp (1/4 : ℝ)) ^ (n + 1)) := by
+    have heq : (fun n : ℕ => ((n + 1 : ℕ) : ℝ) ^ 2 * geomQ (n + 1)
+        * (Real.exp (1/4 : ℝ)) ^ (n + 1))
+        = fun n : ℕ => (Real.exp (1/4 : ℝ) / 4) * ((((n : ℝ) + 1) ^ 2)
+          * ((3/4 : ℝ) * Real.exp (1/4 : ℝ)) ^ n) := by
+      funext n
+      have h1 : geomQ (n + 1) = (1/4) * (3/4) ^ n := by
+        unfold geomQ
+        rw [if_pos (by omega : 1 ≤ n + 1), show n + 1 - 1 = n by omega]
+      rw [h1, pow_succ]
+      push_cast
+      rw [mul_pow]
+      ring
+    rw [heq]
+    have h2 := summable_pow_mul_geometric_of_norm_lt_one (R := ℝ) 2 hnorm
+    have h1 := summable_pow_mul_geometric_of_norm_lt_one (R := ℝ) 1 hnorm
+    have h0 : Summable (fun n : ℕ => ((3/4 : ℝ) * Real.exp (1/4 : ℝ)) ^ n) := by
+      have h := summable_pow_mul_geometric_of_norm_lt_one (R := ℝ) 0 hnorm
+      simpa using h
+    have hsq : Summable (fun n : ℕ => ((n : ℝ) + 1) ^ 2
+        * ((3/4 : ℝ) * Real.exp (1/4 : ℝ)) ^ n) := by
+      have heq2 : (fun n : ℕ => ((n : ℝ) + 1) ^ 2 * ((3/4 : ℝ) * Real.exp (1/4 : ℝ)) ^ n)
+          = fun n : ℕ => ((n : ℝ) ^ 2 * ((3/4 : ℝ) * Real.exp (1/4 : ℝ)) ^ n
+            + 2 * ((n : ℝ) ^ 1 * ((3/4 : ℝ) * Real.exp (1/4 : ℝ)) ^ n)
+            + ((3/4 : ℝ) * Real.exp (1/4 : ℝ)) ^ n) := by
+        funext n; rw [pow_one]; ring
+      rw [heq2]
+      exact ((h2.add (h1.mul_left 2)).add h0)
+    exact hsq.mul_left _
+  exact (summable_nat_add_iff 1).mp hshift
+
+/-- Exact tilted second moment of Geom(1/4) at `ρ = e^{1/4}`. -/
+lemma tsum_b2_geomQ_rho :
+    (∑' b : ℕ, (b : ℝ) ^ 2 * geomQ b * (Real.exp (1/4 : ℝ)) ^ b)
+      = (Real.exp (1/4 : ℝ) / 4) * (2 / (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 3
+          - 1 / (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 2) := by
+  have hρ : (0:ℝ) < Real.exp (1/4 : ℝ) := Real.exp_pos _
+  have hx : (3/4 : ℝ) * Real.exp (1/4 : ℝ) < 1 := by
+    have h := exp_quarter_le; linarith
+  have hx0 : (0:ℝ) < (3/4) * Real.exp (1/4 : ℝ) := by positivity
+  have heq : (fun b : ℕ => (b : ℝ) ^ 2 * geomQ b * (Real.exp (1/4 : ℝ)) ^ b)
+      = fun b : ℕ => if 1 ≤ b then (((((b - 1 : ℕ)) : ℝ) + 1) ^ 2 * (Real.exp (1/4 : ℝ) / 4)
+          * ((3/4 : ℝ) * Real.exp (1/4 : ℝ)) ^ (b - 1)) else 0 := by
+    funext b
+    by_cases hb : 1 ≤ b
+    · rw [if_pos hb]
+      have h1 : geomQ b = (1/4) * (3/4) ^ (b - 1) := by
+        unfold geomQ; rw [if_pos hb]
+      have hrw : (Real.exp (1/4 : ℝ)) ^ b
+          = Real.exp (1/4 : ℝ) * (Real.exp (1/4 : ℝ)) ^ (b - 1) := by
+        conv_lhs => rw [show b = (b - 1) + 1 by omega, pow_succ']
+      rw [h1, hrw, mul_pow]
+      have hcast : ((b - 1 : ℕ) : ℝ) = (b : ℝ) - 1 := Nat.cast_sub hb
+      rw [hcast]
+      ring
+    · rw [if_neg hb]
+      unfold geomQ; rw [if_neg hb]; simp
+  rw [heq, tsum_shift_one_add (fun n : ℕ => ((n : ℝ) + 1) ^ 2 * (Real.exp (1/4 : ℝ) / 4)
+    * ((3/4 : ℝ) * Real.exp (1/4 : ℝ)) ^ n)]
+  have hsq := tsum_succ_sq_geom ((3/4) * Real.exp (1/4 : ℝ)) hx0 hx
+  have hmass : (∑' n : ℕ, ((n : ℝ) + 1) ^ 2 * (Real.exp (1/4 : ℝ) / 4)
+        * ((3/4 : ℝ) * Real.exp (1/4 : ℝ)) ^ n)
+      = (Real.exp (1/4 : ℝ) / 4) * (∑' n : ℕ, ((n : ℝ) + 1) ^ 2
+          * ((3/4 : ℝ) * Real.exp (1/4 : ℝ)) ^ n) := by
+    rw [← tsum_mul_left]
+    apply tsum_congr
+    intro n
+    ring
+  rw [hmass, hsq]
+
+/-- The tilted second moment of Geom(1/4) is at most `50000`. -/
+lemma tsum_b2_geomQ_rho_le :
+    (∑' b : ℕ, (b : ℝ) ^ 2 * geomQ b * (Real.exp (1/4 : ℝ)) ^ b) ≤ 50000 := by
+  rw [tsum_b2_geomQ_rho]
+  have hρ : Real.exp (1/4 : ℝ) ≤ 13/10 := exp_quarter_le
+  have hx : (3/4 : ℝ) * Real.exp (1/4 : ℝ) ≤ 39/40 := by linarith
+  have h1x : (1/40 : ℝ) ≤ 1 - (3/4) * Real.exp (1/4 : ℝ) := by linarith
+  have hpos : (0:ℝ) < 1 - (3/4) * Real.exp (1/4 : ℝ) := by linarith
+  have hc0 : (0:ℝ) ≤ 2 / (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 3
+      - 1 / (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 2 := by
+    have hle : 1 / (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 2
+        ≤ 2 / (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 3 := by
+      rw [div_le_div_iff₀ (by positivity) (by positivity)]
+      calc (1:ℝ) * (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 3
+          = (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 2
+              * (1 - (3/4) * Real.exp (1/4 : ℝ)) := by ring
+        _ ≤ (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 2 * 1 := by
+            apply mul_le_mul_of_nonneg_left _ (by positivity)
+            have hx0 : (0:ℝ) ≤ (3/4) * Real.exp (1/4 : ℝ) := by positivity
+            linarith
+        _ = (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 2 := by ring
+        _ ≤ 2 * (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 2 := by
+            have h1x2 : (0:ℝ) ≤ (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 2 := by positivity
+            linarith
+    linarith [hle]
+  have hb : 2 / (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 3
+      - 1 / (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 2 ≤ 2 * (40:ℝ)^3 := by
+    have h2 : (1:ℝ) / (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 3 ≤ 40^3 := by
+      rw [div_le_iff₀ (by positivity : (0:ℝ) < (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 3)]
+      have hcube : ((1/40 : ℝ)) ^ 3 ≤ (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 3 :=
+        pow_le_pow_left₀ (by norm_num) h1x 3
+      have hmul := mul_le_mul_of_nonneg_left hcube (show (0:ℝ) ≤ (40:ℝ)^3 by positivity)
+      rw [show (40:ℝ)^3 * (1/40)^3 = 1 by norm_num] at hmul
+      exact hmul
+    have h1 : 2 / (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 3 ≤ 2 * (40:ℝ)^3 := by
+      calc 2 / (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 3
+          = 2 * (1 / (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 3) := by
+            rw [div_eq_mul_inv]; ring
+        _ ≤ 2 * 40^3 := mul_le_mul_of_nonneg_left h2 (by norm_num)
+    have h2nn : (0:ℝ) ≤ 1 / (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 2 := by positivity
+    linarith [h1, h2nn]
+  calc (Real.exp (1/4 : ℝ) / 4) * (2 / (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 3
+        - 1 / (1 - (3/4) * Real.exp (1/4 : ℝ)) ^ 2)
+      ≤ (13/10 / 4) * (2 * (40:ℝ)^3) :=
+        mul_le_mul (by linarith [Real.exp_pos (1/4 : ℝ)]) hb hc0 (by norm_num)
+    _ = 41600 := by norm_num
+    _ ≤ 50000 := by norm_num
+
+/-! ### Tilting Geom(1/4).
+
+Mirror of the τB tilting section: the MGF `M(θ) = (e^θ/4)/(1 - 3e^θ/4)`,
+defined for `θ < log(4/3)` (note `log(4/3) > 1/4` since `e^{1/4} ≤ 13/10 < 4/3`),
+and the tilt identity for `geomQ` fibers.
+-/
+
+/-- The Geom(1/4) moment-generating function, in closed form. -/
+noncomputable def geomQ_mgf (θ : ℝ) : ℝ :=
+  (1/4) * Real.exp θ / (1 - (3/4) * Real.exp θ)
+
+lemma geomQ_mgf_eq (θ : ℝ) (hθ : θ < Real.log (4/3)) :
+    (∑' b : ℕ, geomQ b * (Real.exp θ) ^ b) = geomQ_mgf θ := by
+  have hexp : 0 < Real.exp θ := Real.exp_pos θ
+  have hexp2 : Real.exp θ < 4/3 := by
+    rw [← Real.exp_log (show (0:ℝ) < 4/3 by norm_num)]
+    exact Real.exp_lt_exp.mpr hθ
+  exact tsum_geomQ_r (Real.exp θ) hexp hexp2
+
+lemma geomQ_mgf_pos (θ : ℝ) (hθ : θ < Real.log (4/3)) : 0 < geomQ_mgf θ := by
+  rw [← geomQ_mgf_eq θ hθ]
+  have hexp2 : Real.exp θ < 4/3 := by
+    rw [← Real.exp_log (show (0:ℝ) < 4/3 by norm_num)]
+    exact Real.exp_lt_exp.mpr hθ
+  have hsum := summable_geomQ_r (Real.exp θ) (Real.exp_pos θ) hexp2
+  have h1 : geomQ 1 * (Real.exp θ) ^ 1 ≤ ∑' b : ℕ, geomQ b * (Real.exp θ) ^ b := by
+    apply hsum.le_tsum 1
+    intro j _
+    exact mul_nonneg (geomQ_nonneg j) (by positivity)
+  have h1pos : 0 < geomQ 1 * (Real.exp θ) ^ 1 := by
+    rw [geomQ_one]
+    positivity
+  linarith [h1, h1pos]
+
+/-- The exponentially tilted Geom(1/4). -/
+noncomputable def geomQ_tilt (θ : ℝ) (b : ℕ) : ℝ :=
+  geomQ b * Real.exp (θ * (b : ℝ)) / geomQ_mgf θ
+
+lemma geomQ_tilt_nonneg (θ : ℝ) (hθ : θ < Real.log (4/3)) (b : ℕ) :
+    0 ≤ geomQ_tilt θ b := by
+  unfold geomQ_tilt
+  apply div_nonneg _ (le_of_lt (geomQ_mgf_pos θ hθ))
+  exact mul_nonneg (geomQ_nonneg b) (Real.exp_nonneg _)
+
+lemma geomQ_tilt_zero (θ : ℝ) (hθ : θ < Real.log (4/3)) : geomQ_tilt θ 0 = 0 := by
+  unfold geomQ_tilt
+  rw [geomQ_zero]
+  simp
+
+lemma summable_geomQ_tilt (θ : ℝ) (hθ : θ < Real.log (4/3)) :
+    Summable (geomQ_tilt θ) := by
+  have hexp2 : Real.exp θ < 4/3 := by
+    rw [← Real.exp_log (show (0:ℝ) < 4/3 by norm_num)]
+    exact Real.exp_lt_exp.mpr hθ
+  have hsum : Summable (fun b : ℕ => geomQ b * (Real.exp θ) ^ b) :=
+    summable_geomQ_r (Real.exp θ) (Real.exp_pos θ) hexp2
+  have heq : geomQ_tilt θ = fun b : ℕ => (geomQ b * (Real.exp θ) ^ b) / geomQ_mgf θ := by
+    funext b
+    unfold geomQ_tilt
+    rw [mul_comm θ (b:ℝ), Real.exp_nat_mul]
+  rw [heq]
+  exact hsum.div_const _
+
+lemma tsum_geomQ_tilt (θ : ℝ) (hθ : θ < Real.log (4/3)) :
+    (∑' b : ℕ, geomQ_tilt θ b) = 1 := by
+  have hM : geomQ_mgf θ ≠ 0 := ne_of_gt (geomQ_mgf_pos θ hθ)
+  have hexp2 : Real.exp θ < 4/3 := by
+    rw [← Real.exp_log (show (0:ℝ) < 4/3 by norm_num)]
+    exact Real.exp_lt_exp.mpr hθ
+  have hsum : Summable (fun b : ℕ => geomQ b * (Real.exp θ) ^ b) :=
+    summable_geomQ_r (Real.exp θ) (Real.exp_pos θ) hexp2
+  have heq : geomQ_tilt θ = fun b : ℕ => (geomQ b * (Real.exp θ) ^ b) / geomQ_mgf θ := by
+    funext b
+    unfold geomQ_tilt
+    rw [mul_comm θ (b:ℝ), Real.exp_nat_mul]
+  have heq2 : (fun b : ℕ => geomQ b * (Real.exp θ) ^ b / geomQ_mgf θ)
+      = fun b : ℕ => (geomQ_mgf θ)⁻¹ * (geomQ b * (Real.exp θ) ^ b) := by
+    funext b; rw [div_eq_inv_mul]
+  rw [heq, heq2, hsum.tsum_mul_left, geomQ_mgf_eq θ hθ, inv_mul_cancel₀ hM]
+
+/-- Exponential tilting identity for Geom(1/4) fibers. -/
+lemma geomQ_tilt_identity (θ : ℝ) (hθ : θ < Real.log (4/3)) :
+    ∀ n : ℕ, 1 ≤ n → ∀ u : ℕ,
+      fiberT geomQ n u
+        = Real.exp (-θ * (u:ℝ)) * (geomQ_mgf θ) ^ n * fiberT (geomQ_tilt θ) n u := by
+  have hM : geomQ_mgf θ ≠ 0 := ne_of_gt (geomQ_mgf_pos θ hθ)
+  intro n hn
+  induction n, hn using Nat.le_induction with
+  | base =>
+    intro u
+    rw [fiberT_one, fiberT_one]
+    show geomQ u = Real.exp (-θ * (u:ℝ)) * (geomQ_mgf θ) ^ 1 * geomQ_tilt θ u
+    have hexp : Real.exp (-θ * (u:ℝ)) * Real.exp (θ * (u:ℝ)) = 1 := by
+      rw [← Real.exp_add]
+      simp
+    rw [pow_one]
+    calc geomQ u = Real.exp (-θ * (u:ℝ)) * Real.exp (θ * (u:ℝ)) * geomQ u := by
+            rw [hexp]; simp
+      _ = Real.exp (-θ * (u:ℝ)) * (geomQ_mgf θ) * geomQ_tilt θ u := by
+            unfold geomQ_tilt
+            rw [mul_assoc (Real.exp (-θ * (u:ℝ))) (geomQ_mgf θ)
+              (geomQ u * Real.exp (θ * (u:ℝ)) / geomQ_mgf θ), mul_div_cancel₀ _ hM]
+            ring
+  | succ n hn ih =>
+    intro u
+    rw [fiberT_cons_sub geomQ summable_geomQ geomQ_nonneg geomQ_zero hn u,
+      fiberT_cons_sub (geomQ_tilt θ) (summable_geomQ_tilt θ hθ) (geomQ_tilt_nonneg θ hθ)
+        (geomQ_tilt_zero θ hθ) hn u]
+    have hsum1 : Summable (fun b : ℕ => geomQ b * fiberT geomQ n (u - b)) := by
+      apply Summable.of_nonneg_of_le (f := geomQ)
+      · intro b
+        exact mul_nonneg (geomQ_nonneg b) (fiberT_nonneg geomQ geomQ_nonneg n (u - b))
+      · intro b
+        calc geomQ b * fiberT geomQ n (u - b) ≤ geomQ b * 1 :=
+              mul_le_mul_of_nonneg_left
+                (fiberT_le_one geomQ geomQ_nonneg summable_geomQ tsum_geomQ n (u - b))
+                (geomQ_nonneg b)
+          _ = geomQ b := mul_one _
+      · exact summable_geomQ
+    have hsum2 : Summable (fun b : ℕ => geomQ_tilt θ b * fiberT (geomQ_tilt θ) n (u - b)) := by
+      apply Summable.of_nonneg_of_le (f := geomQ_tilt θ)
+      · intro b
+        exact mul_nonneg (geomQ_tilt_nonneg θ hθ b)
+          (fiberT_nonneg (geomQ_tilt θ) (geomQ_tilt_nonneg θ hθ) n (u - b))
+      · intro b
+        calc geomQ_tilt θ b * fiberT (geomQ_tilt θ) n (u - b) ≤ geomQ_tilt θ b * 1 :=
+              mul_le_mul_of_nonneg_left
+                (fiberT_le_one (geomQ_tilt θ) (geomQ_tilt_nonneg θ hθ)
+                  (summable_geomQ_tilt θ hθ) (tsum_geomQ_tilt θ hθ) n (u - b))
+                (geomQ_tilt_nonneg θ hθ b)
+          _ = geomQ_tilt θ b := mul_one _
+      · exact summable_geomQ_tilt θ hθ
+    have hpt : ∀ b : ℕ, geomQ b * fiberT geomQ n (u - b)
+        = Real.exp (-θ * (u:ℝ)) * (geomQ_mgf θ) ^ (n + 1)
+          * (geomQ_tilt θ b * fiberT (geomQ_tilt θ) n (u - b)) := by
+      intro b
+      by_cases hle : b ≤ u
+      · have hcast : ((u - b : ℕ) : ℝ) = (u:ℝ) - (b:ℝ) := Nat.cast_sub hle
+        have hih := ih (u - b)
+        rw [hcast] at hih
+        have hexp1 : Real.exp (-θ * ((u:ℝ) - (b:ℝ)))
+            = Real.exp (-θ * (u:ℝ)) * Real.exp (θ * (b:ℝ)) := by
+          rw [← Real.exp_add]
+          congr 1
+          ring
+        have htilt : geomQ b * Real.exp (θ * (b:ℝ)) = geomQ_mgf θ * geomQ_tilt θ b := by
+          unfold geomQ_tilt
+          rw [mul_div_cancel₀ _ hM]
+        calc geomQ b * fiberT geomQ n (u - b)
+            = geomQ b * (Real.exp (-θ * ((u:ℝ) - (b:ℝ))) * (geomQ_mgf θ) ^ n
+                * fiberT (geomQ_tilt θ) n (u - b)) := by rw [hih]
+          _ = Real.exp (-θ * (u:ℝ)) * (geomQ b * Real.exp (θ * (b:ℝ))) * (geomQ_mgf θ) ^ n
+                * fiberT (geomQ_tilt θ) n (u - b) := by
+              rw [hexp1]; ring
+          _ = Real.exp (-θ * (u:ℝ)) * (geomQ_mgf θ * geomQ_tilt θ b) * (geomQ_mgf θ) ^ n
+                * fiberT (geomQ_tilt θ) n (u - b) := by rw [htilt]
+          _ = Real.exp (-θ * (u:ℝ)) * (geomQ_mgf θ) ^ (n + 1)
+                * (geomQ_tilt θ b * fiberT (geomQ_tilt θ) n (u - b)) := by
+              rw [pow_succ]; ring
+      · have hub : u - b = 0 := by omega
+        rw [hub, fiberT_zero_sum geomQ geomQ_zero hn,
+          fiberT_zero_sum (geomQ_tilt θ) (geomQ_tilt_zero θ hθ) hn]
+        simp
+    rw [tsum_congr hpt]
+    exact hsum2.tsum_mul_left _
+
+/-! ### The tilted peak for Geom(1/4): the `{1,2}` Bernoulli component.
+
+The tilted Geom(1/4) has a Bernoulli component on `{1,2}` with success
+probability `aQθ = 1 / (1 + (3/4) e^θ)` (≈ 4/7 at θ = 0), so the general-`a`
+binomial peak applies. This section mirrors the `{2,4}` `bern` section.
+-/
+
+/-- Bernoulli law on `{1, 2}`: mass `a` at 1, `1 - a` at 2. -/
+noncomputable def bern12 (a : ℝ) (b : ℕ) : ℝ :=
+  if b = 1 then a else if b = 2 then 1 - a else 0
+
+lemma bern12_nonneg (a : ℝ) (ha0 : 0 ≤ a) (ha1 : a ≤ 1) (b : ℕ) : 0 ≤ bern12 a b := by
+  unfold bern12
+  split_ifs <;> linarith
+
+lemma summable_bern12 (a : ℝ) : Summable (bern12 a) := by
+  have h : bern12 a = fun b : ℕ => a * (if b = 1 then (1 : ℝ) else 0)
+      + (1 - a) * (if b = 2 then (1 : ℝ) else 0) := by
+    funext b
+    unfold bern12
+    by_cases h1 : b = 1 <;> by_cases h2 : b = 2 <;> simp [h1, h2]
+  rw [h]
+  exact Summable.add ((summable_ite_single 1).mul_left _)
+    ((summable_ite_single 2).mul_left _)
+
+/-- A tsum against `bern12` collapses to the two supporting points. -/
+lemma bern12_tsum_collapse (a : ℝ) (F : ℕ → ℝ) :
+    (∑' b : ℕ, bern12 a b * F b) = a * F 1 + (1 - a) * F 2 := by
+  calc (∑' b : ℕ, bern12 a b * F b)
+      = ∑ b ∈ ({1, 2} : Finset ℕ), bern12 a b * F b := by
+        apply tsum_eq_sum
+        intro b hb
+        simp only [Finset.mem_insert, Finset.mem_singleton] at hb
+        unfold bern12
+        rw [if_neg (by omega : ¬ b = 1), if_neg (by omega : ¬ b = 2)]
+        simp
+    _ = a * F 1 + (1 - a) * F 2 := by
+        rw [Finset.sum_insert (by simp), Finset.sum_singleton]
+        simp [bern12]
+
+/-- A `bern12` fiber vanishes below the minimum sum `g`. -/
+lemma bern12_fiber_eq_zero_of_lt (a : ℝ) (g s : ℕ) (h : s < g) :
+    fiberT (bern12 a) g s = 0 := by
+  show (∑' bs : List ℕ, if bs.length = g ∧ bs.sum = s then (bs.map (bern12 a)).prod else 0) = 0
+  have hfun : (fun bs : List ℕ => if bs.length = g ∧ bs.sum = s then (bs.map (bern12 a)).prod else 0)
+      = fun _ => 0 := by
+    funext bs
+    by_cases hcond : bs.length = g ∧ bs.sum = s
+    · have hex : ∃ x ∈ bs, x < 1 := by
+        by_contra hcon
+        push_neg at hcon
+        have hsum : bs.length * 1 ≤ bs.sum := by
+          have h := List.sum_le_sum (l := bs) (f := fun _ => 1) (g := fun x => x)
+            (fun x hx => hcon x hx)
+          simpa using h
+        omega
+      obtain ⟨x, hxmem, hxlt⟩ := hex
+      have h0 : bern12 a x = 0 := by
+        unfold bern12
+        rw [if_neg (by omega : ¬ x = 1), if_neg (by omega : ¬ x = 2)]
+      have h0mem : (0 : ℝ) ∈ bs.map (bern12 a) := List.mem_map.mpr ⟨x, hxmem, h0⟩
+      rw [ite_eq_left hcond, List.prod_eq_zero_iff.mpr h0mem]
+    · rw [ite_eq_right hcond]
+  rw [hfun, tsum_zero]
+
+/-- A `bern12` fiber vanishes above the maximum sum `2g`. -/
+lemma bern12_fiber_eq_zero_of_gt (a : ℝ) (g s : ℕ) (h : 2 * g < s) :
+    fiberT (bern12 a) g s = 0 := by
+  show (∑' bs : List ℕ, if bs.length = g ∧ bs.sum = s then (bs.map (bern12 a)).prod else 0) = 0
+  have hfun : (fun bs : List ℕ => if bs.length = g ∧ bs.sum = s then (bs.map (bern12 a)).prod else 0)
+      = fun _ => 0 := by
+    funext bs
+    by_cases hcond : bs.length = g ∧ bs.sum = s
+    · have hex : ∃ x ∈ bs, 2 < x := by
+        by_contra hcon
+        push_neg at hcon
+        have hsum : bs.sum ≤ bs.length * 2 := by
+          have h := List.sum_le_sum (l := bs) (f := fun x => x) (g := fun _ => 2)
+            (fun x hx => hcon x hx)
+          simpa using h
+        omega
+      obtain ⟨x, hxmem, hxlt⟩ := hex
+      have h0 : bern12 a x = 0 := by
+        unfold bern12
+        rw [if_neg (by omega : ¬ x = 1), if_neg (by omega : ¬ x = 2)]
+      have h0mem : (0 : ℝ) ∈ bs.map (bern12 a) := List.mem_map.mpr ⟨x, hxmem, h0⟩
+      rw [ite_eq_left hcond, List.prod_eq_zero_iff.mpr h0mem]
+    · rw [ite_eq_right hcond]
+  rw [hfun, tsum_zero]
+
+/-- Exact fiber formula for the `{1,2}` Bernoulli component: `k` entries equal
+to 2 among `g` entries, the rest equal to 1. -/
+lemma bern12_fiber (a : ℝ) (ha0 : 0 ≤ a) (ha1 : a ≤ 1) (g k : ℕ) (hk : k ≤ g) :
+    fiberT (bern12 a) g (g + k)
+      = (Nat.choose g k : ℝ) * a ^ (g - k) * (1 - a) ^ k := by
+  have hbern0 : bern12 a 0 = 0 := by unfold bern12; simp
+  induction g generalizing k with
+  | zero =>
+    have hk0 : k = 0 := by omega
+    subst hk0
+    show fiberT (bern12 a) 0 (0 + 0) = _
+    rw [fiberT_zero]
+    simp
+  | succ g ih =>
+    by_cases hg0 : g = 0
+    · subst hg0
+      rw [fiberT_one]
+      interval_cases k <;> simp [bern12]
+    · have hcons := fiberT_cons_sub (bern12 a) (summable_bern12 a) (bern12_nonneg a ha0 ha1)
+        hbern0 (m := g) (by omega) ((g + 1) + k)
+      rw [hcons, bern12_tsum_collapse]
+      have e1 : (g + 1) + k - 1 = g + k := by omega
+      rw [e1]
+      by_cases hk0 : k = 0
+      · subst hk0
+        have h2 : (g + 1) + 0 - 2 = g - 1 := by omega
+        rw [h2, bern12_fiber_eq_zero_of_lt a g (g - 1) (by omega), ih 0 (by omega)]
+        simp only [Nat.choose_zero_right, Nat.cast_one, Nat.sub_zero, pow_zero, mul_one,
+          mul_zero, add_zero]
+        rw [pow_succ]
+        ring
+      · by_cases hkg : k = g + 1
+        · subst hkg
+          have h3 : (g + 1) + (g + 1) - 2 = g + g := by omega
+          rw [h3, bern12_fiber_eq_zero_of_gt a g (g + (g + 1)) (by omega),
+            ih g (by omega)]
+          simp only [Nat.choose_self, Nat.cast_one, Nat.sub_self, pow_zero, mul_one,
+            mul_zero, add_zero]
+          rw [pow_succ]
+          ring
+        · have hk' : k ≤ g := by omega
+          have e2 : (g + 1) + k - 2 = g + (k - 1) := by omega
+          rw [e2, ih k hk', ih (k - 1) (by omega)]
+          have hPascal : (Nat.choose (g + 1) k : ℝ)
+              = (Nat.choose g k : ℝ) + (Nat.choose g (k - 1) : ℝ) := by
+            have h := Nat.choose_succ_succ g (k - 1)
+            have hk1 : (k - 1).succ = k := by omega
+            rw [hk1] at h
+            have h' : (Nat.choose (g + 1) k : ℝ)
+                = (Nat.choose g (k - 1) : ℝ) + (Nat.choose g k : ℝ) := by exact_mod_cast h
+            rw [h', add_comm]
+          rw [hPascal]
+          have hexp1 : g - (k - 1) = (g - k) + 1 := by omega
+          have hexp2 : (g + 1) - k = (g - k) + 1 := by omega
+          rw [hexp1, hexp2, pow_succ]
+          have hkey : (1 - a) ^ k = (1 - a) ^ (k - 1) * (1 - a) := by
+            conv_lhs => rw [show k = (k - 1) + 1 by omega, pow_succ]
+          rw [hkey]
+          ring
+
+/-- A list with all entries in `{1, 2}` has sum `length + (# of 2s)`. -/
+lemma bern12_sum_form (bs : List ℕ) (h : ∀ x ∈ bs, x = 1 ∨ x = 2) :
+    ∃ m, m ≤ bs.length ∧ bs.sum = bs.length + m := by
+  induction bs with
+  | nil => exact ⟨0, by simp, by simp⟩
+  | cons x xs ih =>
+    have hx : x = 1 ∨ x = 2 := h x (by simp)
+    obtain ⟨m, hm, hsum⟩ := ih (fun y hy => h y (by simp [hy]))
+    cases hx with
+    | inl hx1 =>
+      refine ⟨m, Nat.le_succ_of_le hm, ?_⟩
+      simp only [List.sum_cons, List.length_cons]
+      rw [hx1]
+      omega
+    | inr hx2 =>
+      refine ⟨m + 1, Nat.succ_le_succ hm, ?_⟩
+      simp only [List.sum_cons, List.length_cons]
+      rw [hx2]
+      omega
+
+/-- A `bern12` fiber vanishes unless the sum has the form `k + m`. -/
+lemma bern12_fiber_eq_zero (a : ℝ) (k t : ℕ) (h : ¬∃ m, m ≤ k ∧ t = k + m) :
+    fiberT (bern12 a) k t = 0 := by
+  show (∑' bs : List ℕ, if bs.length = k ∧ bs.sum = t then (bs.map (bern12 a)).prod else 0) = 0
+  have hfun : (fun bs : List ℕ => if bs.length = k ∧ bs.sum = t then (bs.map (bern12 a)).prod else 0)
+      = fun _ => 0 := by
+    funext bs
+    by_cases hcond : bs.length = k ∧ bs.sum = t
+    · rw [ite_eq_left hcond]
+      by_contra hprod
+      have hne : ∀ x ∈ bs, bern12 a x ≠ 0 := by
+        intro x hx h0
+        apply hprod
+        exact List.prod_eq_zero_iff.mpr (List.mem_map.mpr ⟨x, hx, h0⟩)
+      have hall : ∀ x ∈ bs, x = 1 ∨ x = 2 := by
+        intro x hx
+        by_contra hcon
+        apply hne x hx
+        unfold bern12
+        push_neg at hcon
+        rw [if_neg hcon.1, if_neg hcon.2]
+      obtain ⟨m, hm, hsum⟩ := bern12_sum_form bs hall
+      apply h
+      rw [hcond.1] at hm
+      rw [hcond.1, hcond.2] at hsum
+      exact ⟨m, hm, hsum⟩
+    · rw [ite_eq_right hcond]
+  rw [hfun, tsum_zero]
+
+/-- Peak bound for the `{1,2}` Bernoulli fiber, from the general-`a` binomial peak. -/
+lemma bern12_peak (a : ℝ) (ha10 : (1 : ℝ) / 10 ≤ a) (ha90 : a ≤ 9 / 10) (k t : ℕ) :
+    fiberT (bern12 a) k t ≤ 500 / Real.sqrt ((k : ℝ) + 1) := by
+  have ha0 : (0 : ℝ) < a := by linarith
+  have ha1 : a < 1 := by linarith
+  by_cases ht : ∃ m, m ≤ k ∧ t = k + m
+  · obtain ⟨m, hm, rfl⟩ := ht
+    rw [bern12_fiber a (by linarith) (by linarith) k m hm]
+    have h := binom_gen_peak k a ha10 ha90 (k - m) (by omega)
+    have hC : (Nat.choose k (k - m) : ℝ) = (Nat.choose k m : ℝ) := by
+      have h' : Nat.choose k (k - m) = Nat.choose k m := by
+        have h1 := Nat.choose_symm (show k - m ≤ k by omega)
+        have h2 : k - (k - m) = m := by omega
+        rw [h2] at h1
+        exact h1.symm
+      exact_mod_cast h'
+    have h2 : k - (k - m) = m := by omega
+    rw [hC, h2] at h
+    exact h
+  · rw [bern12_fiber_eq_zero a k t ht]
+    positivity
+
+lemma bern12_zero (a : ℝ) : bern12 a 0 = 0 := by simp [bern12]
+
+lemma tsum_bern12 (a : ℝ) : (∑' b : ℕ, bern12 a b) = 1 := by
+  rw [tsum_eq_sum (s := ({1, 2} : Finset ℕ)) (by
+    intro b hb
+    simp only [Finset.mem_insert, Finset.mem_singleton, not_or] at hb
+    simp [bern12, hb.1, hb.2])]
+  rw [Finset.sum_insert (by decide), Finset.sum_singleton]
+  have h1 : bern12 a 1 = a := by simp [bern12]
+  have h2 : bern12 a 2 = 1 - a := by simp [bern12]
+  rw [h1, h2]
+  ring
+
+/-! ### The tilted Geom(1/4) as a mixture.
+
+`geomQ_tilt θ 1 + geomQ_tilt θ 2 = 1 - (9/16) e^{2θ} ≥ 1/16` for `|θ| ≤ 1/4`
+(the identity is exact; the bound uses `e^{1/2} ≤ 5/3`), so the tilted law
+is a mixture of `bern12 (aQθ θ)` with mass `pQθ θ ≥ 1/25` and a remainder.
+-/
+
+lemma exp_half_le_five_thirds : Real.exp (1/2 : ℝ) ≤ 5/3 := by
+  have hle : Real.exp (1/2 : ℝ) ^ 2 ≤ (5/3 : ℝ) ^ 2 := by
+    have h1 : Real.exp (1/2 : ℝ) ^ 2 = Real.exp (1:ℝ) := by
+      rw [← Real.exp_nat_mul]
+      congr 1
+      push_cast
+      ring
+    rw [h1]
+    have h2 : (5/3 : ℝ) ^ 2 = 25/9 := by norm_num
+    rw [h2]
+    linarith [Real.exp_one_lt_d9]
+  exact le_of_pow_le_pow_left₀ (by norm_num : (2:ℕ) ≠ 0) (by norm_num : (0:ℝ) ≤ 5/3) hle
+
+lemma geomQ_tilt_one (θ : ℝ) : geomQ_tilt θ 1 = (1/4) * Real.exp θ / geomQ_mgf θ := by
+  have h : θ * ((1 : ℕ) : ℝ) = θ := by push_cast; ring
+  unfold geomQ_tilt
+  rw [geomQ_one, h]
+
+lemma geomQ_tilt_two (θ : ℝ) :
+    geomQ_tilt θ 2 = (3/16) * Real.exp (2 * θ) / geomQ_mgf θ := by
+  have h : θ * ((2 : ℕ) : ℝ) = 2 * θ := by push_cast; ring
+  have h2 : geomQ 2 = 3/16 := by norm_num [geomQ]
+  unfold geomQ_tilt
+  rw [h2, h]
+
+lemma geomQ_three : geomQ 3 = 9/64 := by norm_num [geomQ]
+
+/-- The Bernoulli parameter of the tilted `{1,2}` component. -/
+noncomputable def aQθ (θ : ℝ) : ℝ := geomQ_tilt θ 1 / (geomQ_tilt θ 1 + geomQ_tilt θ 2)
+
+/-- The mass of the tilted `{1,2}` component. -/
+noncomputable def pQθ (θ : ℝ) : ℝ := geomQ_tilt θ 1 + geomQ_tilt θ 2
+
+lemma aQθ_form (θ : ℝ) (hθ : θ < Real.log (4/3)) :
+    aQθ θ = 1 / (1 + (3/4) * Real.exp θ) := by
+  have hM : geomQ_mgf θ ≠ 0 := ne_of_gt (geomQ_mgf_pos θ hθ)
+  have hD : (1:ℝ) + (3/4) * Real.exp θ ≠ 0 := ne_of_gt (by positivity)
+  have h22 : Real.exp (2 * θ) = (Real.exp θ) ^ 2 := by
+    rw [show (2:ℝ) * θ = (2:ℕ) * θ by push_cast; ring, Real.exp_nat_mul]
+  unfold aQθ
+  rw [geomQ_tilt_one, geomQ_tilt_two, h22]
+  field_simp
+  ring
+
+lemma exp_theta_bounds (θ : ℝ) (hθ1 : -(1/4 : ℝ) ≤ θ) (hθ2 : θ ≤ 1/4) :
+    (10/13 : ℝ) ≤ Real.exp θ ∧ Real.exp θ ≤ 13/10 := by
+  have h1 : Real.exp (-(1/4) : ℝ) ≤ Real.exp θ := Real.exp_le_exp.mpr (by linarith)
+  have h2 : Real.exp θ ≤ Real.exp (1/4 : ℝ) := Real.exp_le_exp.mpr (by linarith)
+  have h3 : (10/13 : ℝ) ≤ Real.exp (-(1/4) : ℝ) := by
+    rw [Real.exp_neg, show (10/13 : ℝ) = 1 / (13/10) by norm_num, inv_eq_one_div]
+    exact one_div_le_one_div_of_le (Real.exp_pos _) exp_quarter_le
+  exact ⟨le_trans h3 h1, le_trans h2 exp_quarter_le⟩
+
+lemma aQθ_bounds (θ : ℝ) (hθ : θ < Real.log (4/3)) (hθ1 : -(1/4 : ℝ) ≤ θ) (hθ2 : θ ≤ 1/4) :
+    (40/79 : ℝ) ≤ aQθ θ ∧ aQθ θ ≤ 26/41 := by
+  rw [aQθ_form θ hθ]
+  obtain ⟨hlo, hhi⟩ := exp_theta_bounds θ hθ1 hθ2
+  have hd : (0:ℝ) < 1 + (3/4) * Real.exp θ := by positivity
+  constructor
+  · rw [le_div_iff₀ hd]
+    have hle : (40/79 : ℝ) * (1 + (3/4) * Real.exp θ) ≤ (40/79) * (1 + (3/4) * (13/10)) := by
+      apply mul_le_mul_of_nonneg_left _ (by norm_num)
+      linarith
+    have hval : (40/79 : ℝ) * (1 + (3/4) * (13/10)) = 1 := by norm_num
+    linarith
+  · rw [div_le_iff₀ hd]
+    have hle : (26/41 : ℝ) * (1 + (3/4) * (10/13)) ≤ (26/41) * (1 + (3/4) * Real.exp θ) := by
+      apply mul_le_mul_of_nonneg_left _ (by norm_num)
+      linarith
+    have hval : (26/41 : ℝ) * (1 + (3/4) * (10/13)) = 1 := by norm_num
+    linarith
+
+/-- Exact mass of the tilted `{1,2}` component: `1 - (9/16) e^{2θ}`. -/
+lemma pQθ_form (θ : ℝ) (hθ : θ < Real.log (4/3)) :
+    pQθ θ = 1 - (9/16) * Real.exp (2 * θ) := by
+  have hM : geomQ_mgf θ ≠ 0 := ne_of_gt (geomQ_mgf_pos θ hθ)
+  have hexp2 : Real.exp θ < 4/3 := by
+    rw [← Real.exp_log (show (0:ℝ) < 4/3 by norm_num)]
+    exact Real.exp_lt_exp.mpr hθ
+  have hden : (1:ℝ) - (3/4) * Real.exp θ ≠ 0 := ne_of_gt (by linarith)
+  have h22 : Real.exp (2 * θ) = (Real.exp θ) ^ 2 := by
+    rw [show (2:ℝ) * θ = (2:ℕ) * θ by push_cast; ring, Real.exp_nat_mul]
+  unfold pQθ
+  rw [geomQ_tilt_one, geomQ_tilt_two, h22]
+  unfold geomQ_mgf
+  field_simp
+  ring
+
+lemma pQθ_ge (θ : ℝ) (hθ : θ < Real.log (4/3)) (hθ1 : -(1/4 : ℝ) ≤ θ) (hθ2 : θ ≤ 1/4) :
+    (1/25 : ℝ) ≤ pQθ θ := by
+  rw [pQθ_form θ hθ]
+  have h2 : Real.exp (2 * θ) ≤ 5/3 := by
+    have h : Real.exp (2 * θ) ≤ Real.exp (1/2 : ℝ) := Real.exp_le_exp.mpr (by linarith)
+    exact le_trans h exp_half_le_five_thirds
+  have hle : (9/16 : ℝ) * Real.exp (2 * θ) ≤ (9/16) * (5/3) :=
+    mul_le_mul_of_nonneg_left h2 (by norm_num)
+  have hval : (1:ℝ) - (9/16) * (5/3) = 1/16 := by norm_num
+  linarith
+
+lemma geomQ_tilt_three_pos (θ : ℝ) (hθ : θ < Real.log (4/3)) : 0 < geomQ_tilt θ 3 := by
+  unfold geomQ_tilt
+  rw [geomQ_three]
+  apply div_pos _ (geomQ_mgf_pos θ hθ)
+  apply mul_pos (by norm_num)
+  exact Real.exp_pos _
+
+/-- The tilted `{1,2}` mass is strictly below 1 (there is mass at 3). -/
+lemma pQθ_lt_one (θ : ℝ) (hθ : θ < Real.log (4/3)) : pQθ θ < 1 := by
+  have h3 : 0 < geomQ_tilt θ 3 := geomQ_tilt_three_pos θ hθ
+  have hfin : geomQ_tilt θ 1 + geomQ_tilt θ 2 + geomQ_tilt θ 3 ≤ 1 := by
+    have hle := (summable_geomQ_tilt θ hθ).sum_le_tsum {1, 2, 3}
+      (fun b _ => geomQ_tilt_nonneg θ hθ b)
+    rw [tsum_geomQ_tilt θ hθ] at hle
+    have hsum3 : (∑ b ∈ ({1, 2, 3} : Finset ℕ), geomQ_tilt θ b)
+        = geomQ_tilt θ 1 + geomQ_tilt θ 2 + geomQ_tilt θ 3 := by
+      rw [Finset.sum_insert (by decide), Finset.sum_insert (by decide), Finset.sum_singleton]
+      ring
+    rw [hsum3] at hle
+    exact hle
+  unfold pQθ
+  linarith
+
+/-- The remainder law in the tilted mixture. -/
+noncomputable def tiltRestQ (θ : ℝ) (b : ℕ) : ℝ :=
+  if b = 1 then 0 else if b = 2 then 0 else geomQ_tilt θ b / (1 - pQθ θ)
+
+lemma tiltRestQ_eq (θ : ℝ) (b : ℕ) : tiltRestQ θ b
+    = (if b = 1 then (0:ℝ) else if b = 2 then 0 else geomQ_tilt θ b) * (1 - pQθ θ)⁻¹ := by
+  unfold tiltRestQ
+  split_ifs with hb1 hb2
+  · simp
+  · simp
+  · rw [div_eq_mul_inv]
+
+lemma tiltRestQ_nonneg (θ : ℝ) (hθ : θ < Real.log (4/3)) (b : ℕ) : 0 ≤ tiltRestQ θ b := by
+  rw [tiltRestQ_eq]
+  apply mul_nonneg _ (inv_nonneg.mpr (by have := pQθ_lt_one θ hθ; linarith))
+  split_ifs
+  · exact le_refl 0
+  · exact le_refl 0
+  · exact geomQ_tilt_nonneg θ hθ b
+
+lemma tiltRestQ_zero (θ : ℝ) (hθ : θ < Real.log (4/3)) : tiltRestQ θ 0 = 0 := by
+  unfold tiltRestQ
+  rw [if_neg (by norm_num), if_neg (by norm_num), geomQ_tilt_zero θ hθ, zero_div]
+
+lemma summable_tiltRestQ (θ : ℝ) (hθ : θ < Real.log (4/3)) : Summable (tiltRestQ θ) := by
+  have hsum_g : Summable (fun b : ℕ => if b = 1 then (0:ℝ) else if b = 2 then 0 else geomQ_tilt θ b) := by
+    apply Summable.of_nonneg_of_le (f := geomQ_tilt θ)
+    · intro b
+      split_ifs
+      · exact le_refl 0
+      · exact le_refl 0
+      · exact geomQ_tilt_nonneg θ hθ b
+    · intro b
+      split_ifs
+      · exact geomQ_tilt_nonneg θ hθ b
+      · exact geomQ_tilt_nonneg θ hθ b
+      · exact le_refl _
+    · exact summable_geomQ_tilt θ hθ
+  have h2 : Summable (fun b : ℕ => (if b = 1 then (0:ℝ) else if b = 2 then 0 else geomQ_tilt θ b) * (1 - pQθ θ)⁻¹) :=
+    hsum_g.mul_right _
+  exact h2.congr (fun b => (tiltRestQ_eq θ b).symm)
+
+lemma tiltRestQ_tsum (θ : ℝ) (hθ : θ < Real.log (4/3)) : (∑' b : ℕ, tiltRestQ θ b) = 1 := by
+  have hp0 : (0:ℝ) < 1 - pQθ θ := by have := pQθ_lt_one θ hθ; linarith
+  have hdecomp : ∀ b : ℕ, geomQ_tilt θ b
+      = (if b = 1 then (0:ℝ) else if b = 2 then 0 else geomQ_tilt θ b)
+        + (if b = 1 then geomQ_tilt θ 1 else 0) + (if b = 2 then geomQ_tilt θ 2 else 0) := by
+    intro b
+    by_cases hb1 : b = 1
+    · simp [hb1]
+    · by_cases hb2 : b = 2
+      · simp [hb2]
+      · simp [hb1, hb2]
+  have hs1 : (∑' b : ℕ, (if b = 1 then geomQ_tilt θ 1 else (0:ℝ))) = geomQ_tilt θ 1 :=
+    tsum_ite_eq 1 (fun _ => geomQ_tilt θ 1)
+  have hs2 : (∑' b : ℕ, (if b = 2 then geomQ_tilt θ 2 else (0:ℝ))) = geomQ_tilt θ 2 :=
+    tsum_ite_eq 2 (fun _ => geomQ_tilt θ 2)
+  have hsum_g : Summable (fun b : ℕ => if b = 1 then (0:ℝ) else if b = 2 then 0 else geomQ_tilt θ b) := by
+    apply Summable.of_nonneg_of_le (f := geomQ_tilt θ)
+    · intro b
+      split_ifs
+      · exact le_refl 0
+      · exact le_refl 0
+      · exact geomQ_tilt_nonneg θ hθ b
+    · intro b
+      split_ifs
+      · exact geomQ_tilt_nonneg θ hθ b
+      · exact geomQ_tilt_nonneg θ hθ b
+      · exact le_refl _
+    · exact summable_geomQ_tilt θ hθ
+  have hsum_s1 : Summable (fun b : ℕ => (if b = 1 then geomQ_tilt θ 1 else (0:ℝ))) :=
+    summable_of_ne_finset_zero (s := {1}) (by
+      intro b hb
+      rw [Finset.mem_singleton] at hb
+      rw [if_neg hb])
+  have hsum_s2 : Summable (fun b : ℕ => (if b = 2 then geomQ_tilt θ 2 else (0:ℝ))) :=
+    summable_of_ne_finset_zero (s := {2}) (by
+      intro b hb
+      rw [Finset.mem_singleton] at hb
+      rw [if_neg hb])
+  have htot2 : (∑' b : ℕ, geomQ_tilt θ b)
+      = (∑' b : ℕ, (if b = 1 then (0:ℝ) else if b = 2 then 0 else geomQ_tilt θ b))
+        + (∑' b : ℕ, (if b = 1 then geomQ_tilt θ 1 else (0:ℝ)))
+        + (∑' b : ℕ, (if b = 2 then geomQ_tilt θ 2 else (0:ℝ))) := by
+    rw [← Summable.tsum_add hsum_g hsum_s1, ← Summable.tsum_add (hsum_g.add hsum_s1) hsum_s2]
+    exact tsum_congr hdecomp
+  rw [tsum_geomQ_tilt θ hθ, hs1, hs2] at htot2
+  have htot : (∑' b : ℕ, (if b = 1 then (0:ℝ) else if b = 2 then 0 else geomQ_tilt θ b))
+      = 1 - pQθ θ := by
+    show (∑' b : ℕ, (if b = 1 then (0:ℝ) else if b = 2 then 0 else geomQ_tilt θ b))
+      = 1 - (geomQ_tilt θ 1 + geomQ_tilt θ 2)
+    linarith
+  rw [tsum_congr (tiltRestQ_eq θ), tsum_mul_right, htot]
+  exact mul_inv_cancel₀ (ne_of_gt hp0)
+
+/-- The tilted Geom(1/4) is a mixture of a Bernoulli on `{1,2}` and the remainder. -/
+lemma geomQ_tilt_mixture (θ : ℝ) (hθ : θ < Real.log (4/3)) (_hθ1 : -(1/4 : ℝ) ≤ θ) (_hθ2 : θ ≤ 1/4) (b : ℕ) :
+    geomQ_tilt θ b = pQθ θ * bern12 (aQθ θ) b + (1 - pQθ θ) * tiltRestQ θ b := by
+  have hsum : geomQ_tilt θ 1 + geomQ_tilt θ 2 ≠ 0 := by
+    have h1 : 0 < geomQ_tilt θ 1 := by
+      rw [geomQ_tilt_one]
+      apply div_pos _ (geomQ_mgf_pos θ hθ)
+      apply mul_pos (by norm_num)
+      exact Real.exp_pos _
+    have h2 : 0 ≤ geomQ_tilt θ 2 := geomQ_tilt_nonneg θ hθ 2
+    exact ne_of_gt (by linarith)
+  have h1p : (1:ℝ) - pQθ θ ≠ 0 := ne_of_gt (by have := pQθ_lt_one θ hθ; linarith)
+  by_cases hb1 : b = 1
+  · subst hb1
+    have hbern : bern12 (aQθ θ) 1 = aQθ θ := by simp [bern12]
+    have hrest : tiltRestQ θ 1 = 0 := by simp [tiltRestQ]
+    rw [hbern, hrest, mul_zero, add_zero]
+    have hpa : pQθ θ * aQθ θ = geomQ_tilt θ 1 := by
+      unfold pQθ aQθ
+      rw [← mul_div_assoc, div_eq_iff hsum]
+      ring
+    exact hpa.symm
+  · by_cases hb2 : b = 2
+    · subst hb2
+      have hbern : bern12 (aQθ θ) 2 = 1 - aQθ θ := by simp [bern12]
+      have hrest : tiltRestQ θ 2 = 0 := by simp [tiltRestQ]
+      rw [hbern, hrest, mul_zero, add_zero]
+      have hpa : pQθ θ * (1 - aQθ θ) = geomQ_tilt θ 2 := by
+        have h1 : 1 - geomQ_tilt θ 1 / (geomQ_tilt θ 1 + geomQ_tilt θ 2)
+            = geomQ_tilt θ 2 / (geomQ_tilt θ 1 + geomQ_tilt θ 2) := by
+          rw [eq_div_iff hsum, sub_mul, one_mul, div_mul_cancel₀ _ hsum]
+          ring
+        unfold pQθ aQθ
+        rw [h1, ← mul_div_assoc, div_eq_iff hsum]
+        ring
+      exact hpa.symm
+    · have hbern : bern12 (aQθ θ) b = 0 := by simp [bern12, hb1, hb2]
+      have hrest : tiltRestQ θ b = geomQ_tilt θ b / (1 - pQθ θ) := by simp [tiltRestQ, hb1, hb2]
+      rw [hbern, hrest, mul_zero, zero_add, ← mul_div_assoc, eq_comm, div_eq_iff h1p]
+      ring
+
+/-- The tilted peak: the tilted Geom(1/4) fiber is at most `2500 / √(n+1)`. -/
+lemma geomQ_tilted_peak (θ : ℝ) (hθ : θ < Real.log (4/3)) (hθ1 : -(1/4 : ℝ) ≤ θ) (hθ2 : θ ≤ 1/4) :
+    ∀ n : ℕ, 1 ≤ n → ∀ u : ℕ,
+      fiberT (geomQ_tilt θ) n u ≤ 2500 / Real.sqrt ((n:ℝ) + 1) := by
+  have haQθ : (1/10 : ℝ) ≤ aQθ θ ∧ aQθ θ ≤ 9/10 := by
+    obtain ⟨hlo, hhi⟩ := aQθ_bounds θ hθ hθ1 hθ2
+    constructor <;> linarith
+  have hpQθ0 : (0:ℝ) < pQθ θ := lt_of_lt_of_le (by norm_num : (0:ℝ) < 1/25) (pQθ_ge θ hθ hθ1 hθ2)
+  have hpQθ1 : pQθ θ ≤ 1 := le_of_lt (pQθ_lt_one θ hθ)
+  intro n hn u
+  have hfun : geomQ_tilt θ = fun b => pQθ θ * bern12 (aQθ θ) b + (1 - pQθ θ) * tiltRestQ θ b := by
+    funext b
+    exact geomQ_tilt_mixture θ hθ hθ1 hθ2 b
+  rw [hfun]
+  rw [fiberT_mixture (bern12 (aQθ θ)) (tiltRestQ θ) (summable_bern12 (aQθ θ))
+    (bern12_nonneg (aQθ θ) (by linarith) (by linarith)) (bern12_zero (aQθ θ)) (tsum_bern12 (aQθ θ))
+    (summable_tiltRestQ θ hθ) (tiltRestQ_nonneg θ hθ) (tiltRestQ_zero θ hθ) (tiltRestQ_tsum θ hθ)
+    (pQθ θ) (le_of_lt hpQθ0) hpQθ1 n hn u]
+  have hn1 : (0:ℝ) < (n:ℝ) + 1 := by
+    have h0 : (0:ℝ) ≤ (n:ℝ) := Nat.cast_nonneg _
+    linarith
+  have hsp : (0:ℝ) < Real.sqrt ((n:ℝ) + 1) := Real.sqrt_pos.mpr hn1
+  have hsp2 : (0:ℝ) < Real.sqrt (((n:ℝ) + 1) * pQθ θ) := Real.sqrt_pos.mpr (mul_pos hn1 hpQθ0)
+  have h5 : Real.sqrt (25:ℝ) = 5 := by
+    rw [show (25:ℝ) = 5 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+  have hsq : Real.sqrt ((n:ℝ) + 1) ≤ 5 * Real.sqrt (((n:ℝ) + 1) * pQθ θ) := by
+    rw [← h5, ← Real.sqrt_mul (by norm_num : (0:ℝ) ≤ 25)]
+    apply Real.sqrt_le_sqrt
+    have hp25 : (1:ℝ) ≤ 25 * pQθ θ := by
+      have hge := pQθ_ge θ hθ hθ1 hθ2
+      linarith
+    calc (n:ℝ) + 1 = ((n:ℝ) + 1) * 1 := (mul_one _).symm
+      _ ≤ ((n:ℝ) + 1) * (25 * pQθ θ) := mul_le_mul_of_nonneg_left hp25 (le_of_lt hn1)
+      _ = 25 * (((n:ℝ) + 1) * pQθ θ) := by ring
+  have hkey : (1:ℝ) / Real.sqrt (((n:ℝ) + 1) * pQθ θ) ≤ 5 / Real.sqrt ((n:ℝ) + 1) := by
+    rw [div_le_iff₀ hsp2, div_mul_eq_mul_div, le_div_iff₀ hsp, one_mul]
+    exact hsq
+  calc (∑ k ∈ Finset.range (n + 1), (Nat.choose n k : ℝ) * pQθ θ ^ k * (1 - pQθ θ) ^ (n - k)
+        * convFiber (bern12 (aQθ θ)) (tiltRestQ θ) k (n - k) u)
+      ≤ ∑ k ∈ Finset.range (n + 1), (Nat.choose n k : ℝ) * pQθ θ ^ k * (1 - pQθ θ) ^ (n - k)
+        * (500 / Real.sqrt ((k:ℝ) + 1)) := by
+        apply Finset.sum_le_sum
+        intro k hk
+        apply mul_le_mul_of_nonneg_left _ _
+        · exact convFiber_le (bern12 (aQθ θ)) (tiltRestQ θ) (bern12_nonneg (aQθ θ) (by linarith) (by linarith))
+            (tiltRestQ_nonneg θ hθ) (summable_bern12 (aQθ θ)) (tsum_bern12 (aQθ θ)) (summable_tiltRestQ θ hθ)
+            (tiltRestQ_tsum θ hθ) (500 / Real.sqrt ((k:ℝ) + 1)) (by positivity) k (n - k) u
+            (fun s => bern12_peak (aQθ θ) haQθ.1 haQθ.2 k s)
+        · exact mul_nonneg (mul_nonneg (Nat.cast_nonneg _) (pow_nonneg (le_of_lt hpQθ0) _))
+            (pow_nonneg (by linarith) _)
+    _ = 500 * ∑ k ∈ Finset.range (n + 1), (Nat.choose n k : ℝ) * pQθ θ ^ k * (1 - pQθ θ) ^ (n - k)
+        / Real.sqrt ((k:ℝ) + 1) := by
+        rw [Finset.mul_sum]
+        apply Finset.sum_congr rfl
+        intro k hk
+        ring
+    _ ≤ 500 * (1 / Real.sqrt (((n:ℝ) + 1) * pQθ θ)) := by
+        apply mul_le_mul_of_nonneg_left _ (by norm_num)
+        exact recip_sqrt_binom_sum (pQθ θ) hpQθ0 hpQθ1 n
+    _ ≤ 2500 / Real.sqrt ((n:ℝ) + 1) := by
+        calc 500 * (1 / Real.sqrt (((n:ℝ) + 1) * pQθ θ))
+            ≤ 500 * (5 / Real.sqrt ((n:ℝ) + 1)) :=
+              mul_le_mul_of_nonneg_left hkey (by norm_num)
+          _ = 2500 / Real.sqrt ((n:ℝ) + 1) := by ring
+
+/-! ### MGF envelope and the NegBinom local bound.
+
+Mirror of the τB envelope/local section, with mean `4` (instead of `17/4`),
+tilted second moment `≤ 50000` (instead of `300`), envelope constant `25000`
+(instead of `150`), and `chernoffEnv` scale `1/400` (instead of `1/32`).
+-/
+
+lemma log_four_thirds_gt_quarter : (1/4 : ℝ) < Real.log (4/3) := by
+  have h : Real.exp (1/4 : ℝ) < 4/3 := lt_of_le_of_lt exp_quarter_le (by norm_num)
+  have h2 : (1/4 : ℝ) = Real.log (Real.exp (1/4 : ℝ)) := (Real.log_exp _).symm
+  rw [h2]
+  exact Real.log_lt_log (Real.exp_pos _) h
+
+lemma geomQ_mgf_log_le (θ : ℝ) (hθ1 : -(1/4 : ℝ) ≤ θ) (hθ2 : θ ≤ 1/4) :
+    Real.log (geomQ_mgf θ) ≤ 4 * θ + 25000 * θ ^ 2 := by
+  have hθlog : θ < Real.log (4/3) := by linarith [log_four_thirds_gt_quarter]
+  have hM : 0 < geomQ_mgf θ := geomQ_mgf_pos θ hθlog
+  have hexp2 : Real.exp θ < 4/3 := by
+    rw [← Real.exp_log (show (0:ℝ) < 4/3 by norm_num)]
+    exact Real.exp_lt_exp.mpr hθlog
+  have hθabs : |θ| ≤ 1/4 := abs_le.mpr ⟨hθ1, hθ2⟩
+  have hterm : ∀ b : ℕ, geomQ b * (Real.exp θ) ^ b
+      ≤ geomQ b + θ * ((b : ℝ) * geomQ b)
+        + (θ ^ 2 / 2) * ((b : ℝ) ^ 2 * geomQ b * (Real.exp (1/4 : ℝ)) ^ b) := by
+    intro b
+    have hb0 : (0:ℝ) ≤ geomQ b := geomQ_nonneg b
+    have hexp : (Real.exp θ) ^ b = Real.exp (θ * (b : ℝ)) := by
+      rw [← Real.exp_nat_mul, mul_comm]
+    have hexp_le : Real.exp |θ * (b : ℝ)| ≤ (Real.exp (1/4 : ℝ)) ^ b := by
+      have h1 : Real.exp |θ * (b : ℝ)| ≤ Real.exp ((b : ℝ) * (1/4 : ℝ)) := by
+        apply Real.exp_le_exp.mpr
+        have hbn : |(b : ℝ)| = (b : ℝ) := abs_of_nonneg (Nat.cast_nonneg b)
+        rw [abs_mul, hbn]
+        calc |θ| * (b : ℝ) ≤ (1/4) * (b : ℝ) :=
+              mul_le_mul_of_nonneg_right hθabs (Nat.cast_nonneg b)
+          _ = (b : ℝ) * (1/4) := by ring
+      have h2 : Real.exp ((b : ℝ) * (1/4 : ℝ)) = (Real.exp (1/4 : ℝ)) ^ b := by
+        rw [← Real.exp_nat_mul]
+      rw [h2] at h1
+      exact h1
+    rw [hexp]
+    calc geomQ b * Real.exp (θ * (b : ℝ))
+        ≤ geomQ b * (1 + θ * (b : ℝ)
+            + ((θ * (b : ℝ)) ^ 2 / 2) * (Real.exp (1/4 : ℝ)) ^ b) := by
+          apply mul_le_mul_of_nonneg_left _ hb0
+          calc Real.exp (θ * (b : ℝ))
+              ≤ 1 + θ * (b : ℝ) + ((θ * (b : ℝ)) ^ 2 / 2) * Real.exp |θ * (b : ℝ)| :=
+                exp_le_one_add_sq _
+            _ ≤ 1 + θ * (b : ℝ) + ((θ * (b : ℝ)) ^ 2 / 2) * (Real.exp (1/4 : ℝ)) ^ b := by
+                apply add_le_add_right
+                exact mul_le_mul_of_nonneg_left hexp_le (by positivity)
+      _ = geomQ b + θ * ((b : ℝ) * geomQ b)
+          + (θ ^ 2 / 2) * ((b : ℝ) ^ 2 * geomQ b * (Real.exp (1/4 : ℝ)) ^ b) := by ring
+  have hsum_le : (∑' b : ℕ, geomQ b * (Real.exp θ) ^ b)
+      ≤ (∑' b : ℕ, (geomQ b + θ * ((b : ℝ) * geomQ b)
+          + (θ ^ 2 / 2) * ((b : ℝ) ^ 2 * geomQ b * (Real.exp (1/4 : ℝ)) ^ b))) := by
+    apply Summable.tsum_le_tsum hterm
+    · exact summable_geomQ_r (Real.exp θ) (Real.exp_pos θ) hexp2
+    · exact (summable_geomQ.add (summable_b_geomQ.mul_left θ)).add
+        (summable_b2_geomQ_rho.mul_left (θ ^ 2 / 2))
+  have htsum_rhs : (∑' b : ℕ, (geomQ b + θ * ((b : ℝ) * geomQ b)
+      + (θ ^ 2 / 2) * ((b : ℝ) ^ 2 * geomQ b * (Real.exp (1/4 : ℝ)) ^ b)))
+      = 1 + θ * 4
+        + (θ ^ 2 / 2) * (∑' b : ℕ, (b : ℝ) ^ 2 * geomQ b * (Real.exp (1/4 : ℝ)) ^ b) := by
+    rw [Summable.tsum_add (summable_geomQ.add (summable_b_geomQ.mul_left θ))
+        (summable_b2_geomQ_rho.mul_left (θ ^ 2 / 2)),
+      Summable.tsum_add summable_geomQ (summable_b_geomQ.mul_left θ),
+      (summable_b_geomQ).tsum_mul_left θ,
+      (summable_b2_geomQ_rho).tsum_mul_left (θ ^ 2 / 2),
+      tsum_geomQ, tsum_b_geomQ]
+  have hMle : geomQ_mgf θ ≤ 1 + 4 * θ + 25000 * θ ^ 2 := by
+    rw [← geomQ_mgf_eq θ hθlog]
+    calc (∑' b : ℕ, geomQ b * (Real.exp θ) ^ b)
+        ≤ (∑' b : ℕ, (geomQ b + θ * ((b : ℝ) * geomQ b)
+            + (θ ^ 2 / 2) * ((b : ℝ) ^ 2 * geomQ b * (Real.exp (1/4 : ℝ)) ^ b))) := hsum_le
+      _ = 1 + θ * 4
+          + (θ ^ 2 / 2) * (∑' b : ℕ, (b : ℝ) ^ 2 * geomQ b * (Real.exp (1/4 : ℝ)) ^ b) :=
+            htsum_rhs
+      _ ≤ 1 + 4 * θ + 25000 * θ ^ 2 := by
+          have hθ2nn : (0:ℝ) ≤ θ ^ 2 / 2 := by positivity
+          have hle : (θ ^ 2 / 2)
+              * (∑' b : ℕ, (b : ℝ) ^ 2 * geomQ b * (Real.exp (1/4 : ℝ)) ^ b)
+              ≤ (θ ^ 2 / 2) * 50000 := mul_le_mul_of_nonneg_left tsum_b2_geomQ_rho_le hθ2nn
+          linarith [hle]
+  have h1y : (1:ℝ) + 4 * θ + 25000 * θ ^ 2
+      ≤ Real.exp (4 * θ + 25000 * θ ^ 2) := by
+    have h := Real.add_one_le_exp (4 * θ + 25000 * θ ^ 2)
+    linarith [h]
+  have hlog : Real.log (geomQ_mgf θ) ≤ 4 * θ + 25000 * θ ^ 2 := by
+    have h := Real.log_le_log hM (le_trans hMle h1y)
+    rwa [Real.log_exp] at h
+  exact hlog
+
+/-- The NegBinom local bound, by tilting: `fiberT geomQ k j ≤ 2500 · chernoffEnv(k, (j − 4k)/400) / √(k+1)`. -/
+lemma negBinom_local (k : ℕ) (hk : 1 ≤ k) (j : ℕ) :
+    fiberT geomQ k j ≤ 2500 * chernoffEnv (k : ℝ) ((1/400 : ℝ) * ((j : ℝ) - 4 * (k : ℝ)))
+      / Real.sqrt ((k : ℝ) + 1) := by
+  set y : ℝ := (j : ℝ) - 4 * (k : ℝ) with hy
+  have hkR : (0:ℝ) < (k : ℝ) := by exact_mod_cast hk
+  have hkR' : (k : ℝ) ≠ 0 := ne_of_gt hkR
+  have hk1 : (0:ℝ) < (k : ℝ) + 1 := by
+    have h0 : (0:ℝ) ≤ (k : ℝ) := Nat.cast_nonneg k
+    linarith
+  have hsp : (0:ℝ) < Real.sqrt ((k : ℝ) + 1) := Real.sqrt_pos.mpr hk1
+  have hkey : ∀ θ : ℝ, |θ| ≤ 1/4 → θ < Real.log (4/3) →
+      fiberT geomQ k j ≤ 2500 * Real.exp (-θ * y + 25000 * (k : ℝ) * θ ^ 2)
+        / Real.sqrt ((k : ℝ) + 1) := by
+    intro θ hθabs hθlog
+    have hθ1 : -(1/4 : ℝ) ≤ θ := (abs_le.mp hθabs).1
+    have hθ2 : θ ≤ 1/4 := (abs_le.mp hθabs).2
+    have hpeak := geomQ_tilted_peak θ hθlog hθ1 hθ2 k hk j
+    have henv := geomQ_mgf_log_le θ hθ1 hθ2
+    have hident := geomQ_tilt_identity θ hθlog k hk j
+    have hMle : geomQ_mgf θ ≤ Real.exp (4 * θ + 25000 * θ ^ 2) := by
+      rw [← Real.exp_log (geomQ_mgf_pos θ hθlog)]
+      exact Real.exp_le_exp.mpr henv
+    have hMn : (geomQ_mgf θ) ^ k ≤ Real.exp ((k : ℝ) * (4 * θ + 25000 * θ ^ 2)) := by
+      rw [Real.exp_nat_mul]
+      exact pow_le_pow_left₀ (le_of_lt (geomQ_mgf_pos θ hθlog)) hMle k
+    rw [hident]
+    calc Real.exp (-θ * (j : ℝ)) * (geomQ_mgf θ) ^ k * fiberT (geomQ_tilt θ) k j
+        ≤ Real.exp (-θ * (j : ℝ)) * Real.exp ((k : ℝ) * (4 * θ + 25000 * θ ^ 2))
+            * (2500 / Real.sqrt ((k : ℝ) + 1)) := by
+          exact mul_le_mul (mul_le_mul_of_nonneg_left hMn (Real.exp_nonneg _)) hpeak
+            (fiberT_nonneg (geomQ_tilt θ) (geomQ_tilt_nonneg θ hθlog) k j) (by positivity)
+      _ = 2500 * Real.exp (-θ * y + 25000 * (k : ℝ) * θ ^ 2) / Real.sqrt ((k : ℝ) + 1) := by
+          have hexp : Real.exp (-θ * (j : ℝ))
+              * Real.exp ((k : ℝ) * (4 * θ + 25000 * θ ^ 2))
+              = Real.exp (-θ * y + 25000 * (k : ℝ) * θ ^ 2) := by
+            rw [← Real.exp_add]
+            congr 1
+            have hj : (j : ℝ) = y + 4 * (k : ℝ) := by rw [hy]; ring
+            rw [hj]
+            ring
+          rw [hexp]
+          ring
+  have hfin : ∀ θ : ℝ, |θ| ≤ 1/4 → θ < Real.log (4/3) →
+      (-θ * y + 25000 * (k : ℝ) * θ ^ 2)
+        ≤ -min (((1/400 : ℝ) * y) ^ 2 / (k : ℝ)) |(1/400 : ℝ) * y| →
+      fiberT geomQ k j ≤ 2500 * chernoffEnv (k : ℝ) ((1/400 : ℝ) * y)
+        / Real.sqrt ((k : ℝ) + 1) := by
+    intro θ hθabs hθlog hexp
+    have hb := hkey θ hθabs hθlog
+    have henv : Real.exp (-θ * y + 25000 * (k : ℝ) * θ ^ 2)
+        ≤ chernoffEnv (k : ℝ) ((1/400 : ℝ) * y) := by
+      unfold chernoffEnv
+      exact Real.exp_le_exp.mpr hexp
+    calc fiberT geomQ k j
+        ≤ 2500 * Real.exp (-θ * y + 25000 * (k : ℝ) * θ ^ 2) / Real.sqrt ((k : ℝ) + 1) := hb
+      _ ≤ 2500 * chernoffEnv (k : ℝ) ((1/400 : ℝ) * y) / Real.sqrt ((k : ℝ) + 1) := by
+          rw [div_eq_mul_inv, div_eq_mul_inv]
+          exact mul_le_mul_of_nonneg_right
+            (mul_le_mul_of_nonneg_left henv (by norm_num)) (inv_nonneg.mpr (le_of_lt hsp))
+  by_cases hsmall : |y| ≤ 12500 * (k : ℝ)
+  · -- small deviation: θ = y / (50000k), Gaussian regime
+    have hθabs : |y / (50000 * (k : ℝ))| ≤ 1/4 := by
+      rw [abs_div,
+        abs_of_pos (show (0:ℝ) < 50000 * (k : ℝ) from mul_pos (by norm_num) hkR),
+        div_le_iff₀ (show (0:ℝ) < 50000 * (k : ℝ) from mul_pos (by norm_num) hkR)]
+      have e : (1/4 : ℝ) * (50000 * (k : ℝ)) = 12500 * (k : ℝ) := by ring
+      rw [e]
+      exact hsmall
+    have hθlog : y / (50000 * (k : ℝ)) < Real.log (4/3) := by
+      have hθle : y / (50000 * (k : ℝ)) ≤ 1/4 := le_trans (le_abs_self _) hθabs
+      linarith [log_four_thirds_gt_quarter]
+    have hexp_eq : -(y / (50000 * (k : ℝ))) * y + 25000 * (k : ℝ) * (y / (50000 * (k : ℝ))) ^ 2
+        = -(y ^ 2 / (100000 * (k : ℝ))) := by
+      field_simp
+      ring
+    have hA : ((1/400 : ℝ) * y) ^ 2 / (k : ℝ) = y ^ 2 / (160000 * (k : ℝ)) := by
+      have hsq : ((1/400 : ℝ) * y) ^ 2 = y ^ 2 / 160000 := by ring
+      rw [hsq, div_div]
+    have hexp_le2 : -(y ^ 2 / (100000 * (k : ℝ)))
+        ≤ -min (((1/400 : ℝ) * y) ^ 2 / (k : ℝ)) |(1/400 : ℝ) * y| := by
+      have hle : y ^ 2 / (160000 * (k : ℝ)) ≤ y ^ 2 / (100000 * (k : ℝ)) := by
+        apply div_le_div_of_nonneg_left (by positivity) _ _
+        · exact mul_pos (by norm_num) hkR
+        · exact mul_le_mul_of_nonneg_right (by norm_num) (le_of_lt hkR)
+      have h1 : -(y ^ 2 / (100000 * (k : ℝ))) ≤ -(((1/400 : ℝ) * y) ^ 2 / (k : ℝ)) := by
+        rw [hA]
+        linarith [hle]
+      exact le_trans h1 (by linarith [min_le_left (((1/400 : ℝ) * y) ^ 2 / (k : ℝ)) |(1/400 : ℝ) * y|])
+    have hexp_le : -(y / (50000 * (k : ℝ))) * y + 25000 * (k : ℝ) * (y / (50000 * (k : ℝ))) ^ 2
+        ≤ -min (((1/400 : ℝ) * y) ^ 2 / (k : ℝ)) |(1/400 : ℝ) * y| := by
+      rw [hexp_eq]
+      exact hexp_le2
+    exact hfin _ hθabs hθlog hexp_le
+  · -- large deviation: θ = ±1/4, linear regime
+    by_cases hy0 : 0 ≤ y
+    · have hθabs : |(1/4 : ℝ)| ≤ 1/4 := by
+        rw [abs_of_pos (by norm_num : (0:ℝ) < 1/4)]
+      have hθlog : (1/4 : ℝ) < Real.log (4/3) := log_four_thirds_gt_quarter
+      have hy12500 : (12500 : ℝ) * (k : ℝ) ≤ y := by
+        rw [abs_of_nonneg hy0] at hsmall
+        linarith [hsmall]
+      have hexp1 : -(1/4 : ℝ) * y + 25000 * (k : ℝ) * (1/4 : ℝ) ^ 2 ≤ -y / 8 := by
+        have e : -(1/4 : ℝ) * y + 25000 * (k : ℝ) * (1/4 : ℝ) ^ 2 = -y / 4 + 3125 * (k : ℝ) / 2 := by
+          ring
+        rw [e]
+        linarith [hy12500]
+      have hexp2 : -y / 8 ≤ -min (((1/400 : ℝ) * y) ^ 2 / (k : ℝ)) |(1/400 : ℝ) * y| := by
+        have hB : |(1/400 : ℝ) * y| = y / 400 := by
+          rw [abs_mul, abs_of_nonneg hy0, abs_of_nonneg (show (0:ℝ) ≤ 1/400 by norm_num)]
+          ring
+        have hmin : min (((1/400 : ℝ) * y) ^ 2 / (k : ℝ)) |(1/400 : ℝ) * y| ≤ y / 8 := by
+          calc min (((1/400 : ℝ) * y) ^ 2 / (k : ℝ)) |(1/400 : ℝ) * y|
+              ≤ |(1/400 : ℝ) * y| := min_le_right _ _
+            _ = y / 400 := hB
+            _ ≤ y / 8 := by linarith [hy0]
+        linarith [hmin]
+      exact hfin _ hθabs hθlog (le_trans hexp1 hexp2)
+    · have hθabs : |(-1/4 : ℝ)| ≤ 1/4 := by
+        rw [abs_of_neg (by norm_num : (-1/4:ℝ) < 0)]
+        norm_num
+      have hθlog : (-1/4 : ℝ) < Real.log (4/3) := by linarith [log_four_thirds_gt_quarter]
+      have hylt : y < 0 := lt_of_not_ge hy0
+      have hy12500 : (12500 : ℝ) * (k : ℝ) ≤ -y := by
+        rw [abs_of_neg hylt] at hsmall
+        linarith [hsmall]
+      have hexp1 : -(-1/4 : ℝ) * y + 25000 * (k : ℝ) * (-1/4 : ℝ) ^ 2 ≤ -|y| / 8 := by
+        rw [abs_of_neg hylt]
+        have e : -(-1/4 : ℝ) * y + 25000 * (k : ℝ) * (-1/4 : ℝ) ^ 2 = y / 4 + 3125 * (k : ℝ) / 2 := by
+          ring
+        rw [e]
+        linarith [hy12500]
+      have hexp2 : -|y| / 8 ≤ -min (((1/400 : ℝ) * y) ^ 2 / (k : ℝ)) |(1/400 : ℝ) * y| := by
+        have hB : |(1/400 : ℝ) * y| = |y| / 400 := by
+          rw [abs_mul, abs_of_nonneg (show (0:ℝ) ≤ 1/400 by norm_num)]
+          ring
+        have hmin : min (((1/400 : ℝ) * y) ^ 2 / (k : ℝ)) |(1/400 : ℝ) * y| ≤ |y| / 8 := by
+          calc min (((1/400 : ℝ) * y) ^ 2 / (k : ℝ)) |(1/400 : ℝ) * y|
+              ≤ |(1/400 : ℝ) * y| := min_le_right _ _
+            _ = |y| / 400 := hB
+            _ ≤ |y| / 8 := by
+                have hnn : (0:ℝ) ≤ |y| := abs_nonneg y
+                linarith [hnn]
+        linarith [hmin]
+      exact hfin _ hθabs hθlog (le_trans hexp1 hexp2)
+
+/-! ### Single-Hold factorization.
+
+`holdProb j l` is the law of one Hold step: `j-1` conditioned-Pascal draws
+summing to `l-3`, then a final `b = 3` with probability `1/4`.  The `j-1`
+draws are iid `muB = (4/3) * g76`, and the first component `j` is exactly
+`Geom(1/4)`-distributed, so the single-Hold law factors as
+`geomQ j * fiberT muB (j-1) (l-3)`.
+-/
+
+/-- `geomQ` closed form. -/
+lemma geomQ_apply (j : ℕ) (hj : 1 ≤ j) : geomQ j = (1/4) * (3/4) ^ (j - 1) := by
+  unfold geomQ
+  rw [if_pos hj]
+
+lemma muB_zero : muB 0 = 0 := by simp [muB, g76]
+
+/-- Scaling a fiber by a constant factor. -/
+lemma fiberT_smul (c : ℝ) (f : ℕ → ℝ) (hfn : ∀ b, 0 ≤ f b) (hf : Summable f) (m s : ℕ) :
+    fiberT (fun b => c * f b) m s = c ^ m * fiberT f m s := by
+  have hprod : ∀ bs : List ℕ, (bs.map (fun b => c * f b)).prod = c ^ bs.length * (bs.map f).prod := by
+    intro bs
+    induction bs with
+    | nil => simp
+    | cons b bs ih =>
+      rw [List.map_cons, List.prod_cons, List.map_cons, List.prod_cons, ih, List.length_cons,
+        pow_succ]
+      ring
+  have hsum : Summable (fun bs : List ℕ => if bs.length = m ∧ bs.sum = s then (bs.map f).prod else 0) := by
+    apply Summable.of_nonneg_of_le (f := fun bs : List ℕ => if bs.length = m then (bs.map f).prod else 0)
+    · intro bs
+      by_cases h : bs.length = m ∧ bs.sum = s
+      · rw [ite_eq_left h]
+        exact List.prod_nonneg (fun x hx => by
+          simp only [List.mem_map] at hx
+          obtain ⟨y, _, rfl⟩ := hx
+          exact hfn y)
+      · rw [ite_eq_right h]
+    · intro bs
+      by_cases h : bs.length = m ∧ bs.sum = s
+      · rw [ite_eq_left h, ite_eq_left h.1]
+      · rw [ite_eq_right h]
+        by_cases h2 : bs.length = m
+        · rw [ite_eq_left h2]
+          exact List.prod_nonneg (fun x hx => by
+            simp only [List.mem_map] at hx
+            obtain ⟨y, _, rfl⟩ := hx
+            exact hfn y)
+        · rw [ite_eq_right h2]
+    · exact (list_tsum_prod f hfn hf m).1
+  show (∑' bs : List ℕ, if bs.length = m ∧ bs.sum = s then ((bs.map (fun b => c * f b)).prod) else 0)
+      = c ^ m * (∑' bs : List ℕ, if bs.length = m ∧ bs.sum = s then (bs.map f).prod else 0)
+  rw [← hsum.tsum_mul_left]
+  apply tsum_congr
+  intro bs
+  by_cases h : bs.length = m ∧ bs.sum = s
+  · rw [ite_eq_left h, ite_eq_left h, hprod bs, h.1]
+  · rw [ite_eq_right h, ite_eq_right h, mul_zero]
+
+/-- The `muB` fiber is the `g76` fiber scaled by `(4/3)^m`. -/
+lemma fiberT_muB_scale (m s : ℕ) :
+    fiberT muB m s = (4/3 : ℝ) ^ m * fiberT g76 m s :=
+  fiberT_smul (4/3) g76 g76_nonneg summable_g76 m s
+
+/-- Single-Hold factorization: the `j`-th Hold component is `Geom(1/4)`,
+the `j-1` conditioned draws are iid `muB`. -/
+lemma holdProb_eq_geomQ_fiberT (j l : ℕ) (hj : 1 ≤ j) (hl : 3 ≤ l) :
+    holdProb j l = geomQ j * fiberT muB (j - 1) (l - 3) := by
+  have hiff : ∀ bs : List ℕ, (bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3)
+      ↔ (bs.length = j - 1 ∧ bs.sum = l - 3) := by
+    intro bs
+    constructor
+    · intro h
+      refine ⟨h.1, ?_⟩
+      have h2 : (bs.sum : ℤ) = ((l - 3 : ℕ) : ℤ) := by
+        rw [Nat.cast_sub hl]
+        exact h.2
+      exact_mod_cast h2
+    · intro h
+      refine ⟨h.1, ?_⟩
+      have h2 : (bs.sum : ℤ) = ((l - 3 : ℕ) : ℤ) := by exact_mod_cast h.2
+      rw [Nat.cast_sub hl] at h2
+      exact h2
+  have hge : fiberT g76 (j - 1) (l - 3)
+      = ∑' bs : List ℕ, (if bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3 then (bs.map g76).prod else 0) := by
+    show (∑' bs : List ℕ, if bs.length = j - 1 ∧ bs.sum = l - 3 then (bs.map g76).prod else 0) = _
+    apply tsum_congr
+    intro bs
+    by_cases h : bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3
+    · rw [ite_eq_left h, ite_eq_left ((hiff bs).mp h)]
+    · rw [ite_eq_right h, ite_eq_right (fun hcon => h ((hiff bs).mpr hcon))]
+  rw [holdProb_eq_g76 j l hj, ← hge, fiberT_muB_scale, geomQ_apply j hj]
+  have h34 : (3/4 : ℝ) ^ (j - 1) * (4/3 : ℝ) ^ (j - 1) = 1 := by
+    rw [← mul_pow]
+    norm_num
+  calc (1/4 : ℝ) * fiberT g76 (j - 1) (l - 3)
+      = (1/4) * ((3/4 : ℝ) ^ (j - 1) * (4/3 : ℝ) ^ (j - 1)) * fiberT g76 (j - 1) (l - 3) := by
+        rw [h34]; ring
+    _ = (1/4) * (3/4) ^ (j - 1) * ((4/3 : ℝ) ^ (j - 1) * fiberT g76 (j - 1) (l - 3)) := by ring
+
+/-- A Hold step always has `l ≥ 3` (the final draw contributes 3). -/
+lemma holdProb_eq_zero_of_lt_three (j l : ℕ) (hj : 1 ≤ j) (hl : l < 3) :
+    holdProb j l = 0 := by
+  rw [holdProb_eq_g76 j l hj]
+  have hfun : (fun bs : List ℕ =>
+      (if bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3 then (bs.map g76).prod else 0))
+      = fun _ => 0 := by
+    funext bs
+    by_cases h : bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3
+    · exfalso
+      have hnn : (0 : ℤ) ≤ (bs.sum : ℤ) := Int.natCast_nonneg _
+      have hl3 : (l : ℤ) < 3 := by exact_mod_cast hl
+      omega
+    · rw [ite_eq_right h]
+  rw [hfun, tsum_zero, mul_zero]
+
+/-- `holdProb` is a probability mass function on `ℕ × ℕ`. -/
+lemma summable_holdProb_pair : Summable (fun v : ℕ × ℕ => holdProb v.1 v.2) := by
+  rw [summable_prod_of_nonneg (fun v => holdProb_nonneg v.1 v.2)]
+  refine ⟨?_, ?_⟩
+  · intro j
+    by_cases hj : 1 ≤ j
+    · exact holdProb_summable_j j hj
+    · have h0 : j = 0 := by omega
+      subst h0
+      simp only [holdProb_zero]
+      exact summable_zero
+  · have hshift : Summable (fun j : ℕ => if 1 ≤ j then (1/4 : ℝ) * (3/4) ^ (j - 1) else 0) := by
+      have h1 : Summable (fun j : ℕ => (1/4 : ℝ) * (3/4) ^ j) :=
+        (summable_geometric_of_lt_one (by norm_num : (0:ℝ) ≤ 3/4) (by norm_num : (3/4:ℝ) < 1)).mul_left (1/4)
+      have h2 : (fun j : ℕ => (1/4 : ℝ) * (3/4) ^ j)
+          = (fun j : ℕ => (if 1 ≤ j + 1 then (1/4 : ℝ) * (3/4) ^ (j + 1 - 1) else 0)) := by
+        funext j
+        simp
+      rw [h2] at h1
+      exact (summable_nat_add_iff (f := fun j : ℕ => if 1 ≤ j then (1/4 : ℝ) * (3/4) ^ (j - 1) else 0) 1).mp h1
+    refine hshift.congr (fun j => ?_)
+    by_cases hj : 1 ≤ j
+    · rw [if_pos hj, holdProb_mass_j j hj]
+    · rw [if_neg hj]
+      have h0 : j = 0 := by omega
+      subst h0
+      simp [holdProb_zero]
+
+/-! ### Pair-list infrastructure for the `k`-fold factorization.
+
+The `holdChernoff` tsum is over lists of pairs `(j, l)`, so the `ℕ`-list
+machinery (`tsum_list_cons`, `list_tsum_prod`) needs pair analogues.
+-/
+
+/-- Pair version of `list_tsum_prod`: fixed-length lists of Hold steps have
+total mass 1. -/
+lemma pair_list_tsum_prod :
+    ∀ m : ℕ, Summable (fun vs : List (ℕ × ℕ) =>
+        if vs.length = m then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0) ∧
+      (∑' vs : List (ℕ × ℕ),
+        (if vs.length = m then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0)) = 1 := by
+  intro m
+  induction m with
+  | zero =>
+    refine ⟨?_, ?_⟩
+    · apply summable_of_ne_finset_zero (s := {[]})
+      intro vs hvs
+      simp only [Finset.mem_singleton] at hvs
+      by_cases hbl : vs.length = 0
+      · exact absurd (List.length_eq_zero_iff.mp hbl) hvs
+      · simp [hbl]
+    · rw [tsum_eq_single []]
+      · simp
+      · intro vs hvs
+        by_cases hbl : vs.length = 0
+        · exact absurd (List.length_eq_zero_iff.mp hbl) hvs
+        · simp [hbl]
+  | succ m ih =>
+    have hgnorm : (fun x : ℕ × ℕ => ‖holdProb x.1 x.2‖) = (fun v => holdProb v.1 v.2) := by
+      funext x
+      rw [Real.norm_eq_abs, abs_of_nonneg (holdProb_nonneg x.1 x.2)]
+    have hsumG : Summable (fun p : (ℕ × ℕ) × List (ℕ × ℕ) => holdProb p.1.1 p.1.2 *
+        (if p.2.length = m then ((p.2.map (fun v => holdProb v.1 v.2)).prod) else 0)) := by
+      apply summable_mul_of_summable_norm
+        (f := fun v : ℕ × ℕ => holdProb v.1 v.2)
+        (g := fun vs : List (ℕ × ℕ) => if vs.length = m then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0)
+      · rw [hgnorm]
+        exact summable_holdProb_pair
+      · have heq : (fun vs : List (ℕ × ℕ) =>
+              ‖if vs.length = m then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0‖)
+            = (fun vs : List (ℕ × ℕ) =>
+              if vs.length = m then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0) := by
+          funext vs
+          by_cases hb : vs.length = m
+          · rw [ite_eq_left hb, Real.norm_eq_abs,
+              abs_of_nonneg (List.prod_nonneg (fun x hx => by
+                simp only [List.mem_map] at hx
+                obtain ⟨y, _, rfl⟩ := hx
+                exact holdProb_nonneg y.1 y.2))]
+          · rw [ite_eq_right hb, norm_zero]
+        rw [heq]
+        exact ih.1
+    have hi : Function.Injective
+        (fun p : Function.support (fun p : (ℕ × ℕ) × List (ℕ × ℕ) => holdProb p.1.1 p.1.2 *
+          (if p.2.length = m then ((p.2.map (fun v => holdProb v.1 v.2)).prod) else 0)) => p.1.1 :: p.1.2) := by
+      intro ⟨p, hp⟩ ⟨q, hq⟩ h
+      dsimp only at h
+      injection h with h1 h2
+      exact Subtype.ext (Prod.ext h1 h2)
+    have hf : Function.support (fun a : List (ℕ × ℕ) =>
+          if a.length = m + 1 then ((a.map (fun v => holdProb v.1 v.2)).prod) else 0) ⊆
+        Set.range (fun p : Function.support (fun p : (ℕ × ℕ) × List (ℕ × ℕ) => holdProb p.1.1 p.1.2 *
+          (if p.2.length = m then ((p.2.map (fun v => holdProb v.1 v.2)).prod) else 0)) => p.1.1 :: p.1.2) := by
+      intro a ha
+      have hne : (if a.length = m + 1 then ((a.map (fun v => holdProb v.1 v.2)).prod) else 0) ≠ 0 := ha
+      by_cases hlen : a.length = m + 1
+      · obtain ⟨x, b, rfl⟩ : ∃ x b, a = x :: b := by
+          cases a with
+          | nil => simp at hlen
+          | cons x b => exact ⟨x, b, rfl⟩
+        have hb : b.length = m := by
+          have h2 : (x :: b).length = m + 1 := hlen
+          simpa using h2
+        have hprod : holdProb x.1 x.2 * ((b.map (fun v => holdProb v.1 v.2)).prod) ≠ 0 := by
+          have h2 : (((x :: b).map (fun v => holdProb v.1 v.2)).prod) ≠ 0 := by
+            rw [ite_eq_left hlen] at hne
+            exact hne
+          simpa [List.map_cons, List.prod_cons] using h2
+        have hGne : holdProb x.1 x.2 *
+            (if b.length = m then ((b.map (fun v => holdProb v.1 v.2)).prod) else 0) ≠ 0 := by
+          rw [ite_eq_left hb]
+          exact hprod
+        exact ⟨⟨(x, b), hGne⟩, rfl⟩
+      · exact absurd (ite_eq_right hlen) hne
+    have hfg : ∀ x : Function.support (fun p : (ℕ × ℕ) × List (ℕ × ℕ) => holdProb p.1.1 p.1.2 *
+          (if p.2.length = m then ((p.2.map (fun v => holdProb v.1 v.2)).prod) else 0)),
+        (if ((fun p : Function.support (fun p : (ℕ × ℕ) × List (ℕ × ℕ) => holdProb p.1.1 p.1.2 *
+          (if p.2.length = m then ((p.2.map (fun v => holdProb v.1 v.2)).prod) else 0)) => p.1.1 :: p.1.2) x).length = m + 1
+          then (((fun p : Function.support (fun p : (ℕ × ℕ) × List (ℕ × ℕ) => holdProb p.1.1 p.1.2 *
+          (if p.2.length = m then ((p.2.map (fun v => holdProb v.1 v.2)).prod) else 0)) => p.1.1 :: p.1.2) x).map (fun v => holdProb v.1 v.2)).prod else 0)
+        = holdProb x.1.1.1 x.1.1.2 *
+          (if x.1.2.length = m then ((x.1.2.map (fun v => holdProb v.1 v.2)).prod) else 0) := by
+      intro ⟨p, hp⟩
+      have hpne : holdProb p.1.1 p.1.2 *
+          (if p.2.length = m then ((p.2.map (fun v => holdProb v.1 v.2)).prod) else 0) ≠ 0 := hp
+      have hplen : p.2.length = m := by
+        by_contra hcon
+        apply hpne
+        rw [ite_eq_right hcon, mul_zero]
+      show (if (p.1 :: p.2).length = m + 1 then (((p.1 :: p.2).map (fun v => holdProb v.1 v.2)).prod) else 0) =
+        holdProb p.1.1 p.1.2 * (if p.2.length = m then ((p.2.map (fun v => holdProb v.1 v.2)).prod) else 0)
+      rw [ite_eq_left (by simp [hplen]), ite_eq_left hplen, List.map_cons, List.prod_cons]
+    have hval : (∑' a : List (ℕ × ℕ), (if a.length = m + 1 then ((a.map (fun v => holdProb v.1 v.2)).prod) else 0))
+        = ∑' p : (ℕ × ℕ) × List (ℕ × ℕ), (holdProb p.1.1 p.1.2 *
+          (if p.2.length = m then ((p.2.map (fun v => holdProb v.1 v.2)).prod) else 0)) :=
+      tsum_eq_tsum_of_ne_zero_bij
+        (fun p : Function.support (fun p : (ℕ × ℕ) × List (ℕ × ℕ) => holdProb p.1.1 p.1.2 *
+          (if p.2.length = m then ((p.2.map (fun v => holdProb v.1 v.2)).prod) else 0)) => p.1.1 :: p.1.2) hi hf hfg
+    have hsumF : Summable (fun a : List (ℕ × ℕ) => if a.length = m + 1 then ((a.map (fun v => holdProb v.1 v.2)).prod) else 0) := by
+      obtain ⟨s, hs⟩ := hsumG
+      exact ⟨s, (hasSum_iff_hasSum_of_ne_zero_bij
+        (fun p : Function.support (fun p : (ℕ × ℕ) × List (ℕ × ℕ) => holdProb p.1.1 p.1.2 *
+          (if p.2.length = m then ((p.2.map (fun v => holdProb v.1 v.2)).prod) else 0)) => p.1.1 :: p.1.2) hi hf hfg).mpr hs⟩
+    have hprod : (∑' p : (ℕ × ℕ) × List (ℕ × ℕ), (holdProb p.1.1 p.1.2 *
+          (if p.2.length = m then ((p.2.map (fun v => holdProb v.1 v.2)).prod) else 0)))
+        = (∑' v : ℕ × ℕ, holdProb v.1 v.2) * (∑' v : ℕ × ℕ, holdProb v.1 v.2) ^ m := by
+      have htsum : (∑' p : (ℕ × ℕ) × List (ℕ × ℕ), (holdProb p.1.1 p.1.2 *
+            (if p.2.length = m then ((p.2.map (fun v => holdProb v.1 v.2)).prod) else 0)))
+          = (∑' v : ℕ × ℕ, holdProb v.1 v.2) *
+            (∑' vs : List (ℕ × ℕ), (if vs.length = m then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0)) :=
+        (Summable.tsum_mul_tsum summable_holdProb_pair ih.1 hsumG).symm
+      rw [htsum, ih.2, holdProb_total_mass, one_pow, mul_one]
+    refine ⟨hsumF, ?_⟩
+    rw [hval, hprod, holdProb_total_mass, one_pow, mul_one]
+
+/-- Pair version of `tsum_list_cons`: peel the first pair off a list of pairs. -/
+lemma tsum_list_cons_pair (Φ : List (ℕ × ℕ) → ℝ) (m : ℕ) (s : ℕ × ℕ)
+    (hsum : Summable (fun p : (ℕ × ℕ) × List (ℕ × ℕ) =>
+      if p.2.length = m ∧ p.1 + p.2.sum = s then Φ (p.1 :: p.2) else 0))
+    (hsum_fib : ∀ b : ℕ × ℕ, Summable (fun bs : List (ℕ × ℕ) =>
+      if bs.length = m ∧ b + bs.sum = s then Φ (b :: bs) else 0)) :
+    (∑' vs : List (ℕ × ℕ), if vs.length = m + 1 ∧ vs.sum = s then Φ vs else 0)
+      = ∑' b : ℕ × ℕ, ∑' bs : List (ℕ × ℕ),
+        if bs.length = m ∧ b + bs.sum = s then Φ (b :: bs) else 0 := by
+  have hi : Function.Injective
+      (fun p : Function.support (fun p : (ℕ × ℕ) × List (ℕ × ℕ) =>
+        if p.2.length = m ∧ p.1 + p.2.sum = s then Φ (p.1 :: p.2) else 0) => p.1.1 :: p.1.2) := by
+    intro ⟨p, hp⟩ ⟨q, hq⟩ h
+    dsimp only at h
+    injection h with h1 h2
+    exact Subtype.ext (Prod.ext h1 h2)
+  have hf : Function.support (fun a : List (ℕ × ℕ) => if a.length = m + 1 ∧ a.sum = s then Φ a else 0) ⊆
+      Set.range (fun p : Function.support (fun p : (ℕ × ℕ) × List (ℕ × ℕ) =>
+        if p.2.length = m ∧ p.1 + p.2.sum = s then Φ (p.1 :: p.2) else 0) => p.1.1 :: p.1.2) := by
+    intro a ha
+    have hne : (if a.length = m + 1 ∧ a.sum = s then Φ a else 0) ≠ 0 := ha
+    by_cases hPc : a.length = m + 1 ∧ a.sum = s
+    · obtain ⟨x, b, rfl⟩ : ∃ x b, a = x :: b := by
+        cases a with
+        | nil => simp at hPc
+        | cons x b => exact ⟨x, b, rfl⟩
+      have hb : b.length = m := by
+        have h2 : (x :: b).length = m + 1 := hPc.1
+        simpa using h2
+      have hsum : x + b.sum = s := by
+        have h2 : (x :: b).sum = s := hPc.2
+        simpa using h2
+      have hΦ : Φ (x :: b) ≠ 0 := by
+        have hPc' : (x :: b).length = m + 1 ∧ (x :: b).sum = s := ⟨by simp [hb], by simp [hsum]⟩
+        rw [ite_eq_left hPc'] at hne
+        exact hne
+      have hGne : (if b.length = m ∧ x + b.sum = s then Φ (x :: b) else 0) ≠ 0 := by
+        rw [ite_eq_left ⟨hb, hsum⟩]
+        exact hΦ
+      exact ⟨⟨(x, b), hGne⟩, rfl⟩
+    · exact absurd (ite_eq_right hPc) hne
+  have hfg : ∀ x : Function.support (fun p : (ℕ × ℕ) × List (ℕ × ℕ) =>
+      if p.2.length = m ∧ p.1 + p.2.sum = s then Φ (p.1 :: p.2) else 0),
+      (if (x.1.1 :: x.1.2).length = m + 1 ∧ (x.1.1 :: x.1.2).sum = s then Φ (x.1.1 :: x.1.2) else 0)
+      = (if x.1.2.length = m ∧ x.1.1 + x.1.2.sum = s then Φ (x.1.1 :: x.1.2) else 0) := by
+    intro ⟨p, hp⟩
+    have hplen : p.2.length = m := by
+      by_contra hcon
+      apply hp
+      show (if p.2.length = m ∧ p.1 + p.2.sum = s then Φ (p.1 :: p.2) else 0) = 0
+      rw [ite_eq_right (fun h => hcon h.1)]
+    have hpsum : p.1 + p.2.sum = s := by
+      by_contra hcon
+      apply hp
+      show (if p.2.length = m ∧ p.1 + p.2.sum = s then Φ (p.1 :: p.2) else 0) = 0
+      rw [ite_eq_right (fun h => hcon h.2)]
+    have hcond : (p.1 :: p.2).length = m + 1 ∧ (p.1 :: p.2).sum = s := by
+      refine ⟨by simp [hplen], by simp [hpsum]⟩
+    rw [ite_eq_left hcond, ite_eq_left ⟨hplen, hpsum⟩]
+  have hval : (∑' vs : List (ℕ × ℕ), if vs.length = m + 1 ∧ vs.sum = s then Φ vs else 0)
+      = ∑' p : (ℕ × ℕ) × List (ℕ × ℕ), (if p.2.length = m ∧ p.1 + p.2.sum = s then Φ (p.1 :: p.2) else 0) :=
+    tsum_eq_tsum_of_ne_zero_bij (fun p : Function.support (fun p : (ℕ × ℕ) × List (ℕ × ℕ) =>
+      if p.2.length = m ∧ p.1 + p.2.sum = s then Φ (p.1 :: p.2) else 0) => p.1.1 :: p.1.2) hi hf hfg
+  rw [hval, hsum.tsum_prod' hsum_fib]
+
+/-- Convolution identity for fibers: splitting a list of length `m + r` at
+`m` gives the convolution of the two fibers. The `if t ≤ s` guard is
+needed: without it the identity fails at `r = 0` (the right side would be a
+tail sum). -/
+lemma fiberT_split (f : ℕ → ℝ) (hfn : ∀ b, 0 ≤ f b) (hf : Summable f) (hf0 : f 0 = 0)
+    (htsum : ∑' b, f b = 1) : ∀ (m r s : ℕ),
+    fiberT f (m + r) s = ∑' t : ℕ, if t ≤ s then fiberT f m t * fiberT f r (s - t) else 0 := by
+  intro m
+  induction m with
+  | zero =>
+    intro r s
+    rw [Nat.zero_add]
+    have hF : ∀ t : ℕ, t ≠ 0 →
+        (if t ≤ s then fiberT f 0 t * fiberT f r (s - t) else 0) = 0 := by
+      intro t ht
+      by_cases hle : t ≤ s
+      · rw [if_pos hle, fiberT_zero, if_neg ht, zero_mul]
+      · rw [if_neg hle]
+    rw [tsum_eq_single 0 hF]
+    simp [fiberT_zero]
+  | succ m ih =>
+    intro r s
+    by_cases hr : r = 0
+    · subst hr
+      rw [Nat.add_zero]
+      have hF : ∀ t : ℕ, t ≠ s →
+          (if t ≤ s then fiberT f (m + 1) t * fiberT f 0 (s - t) else 0) = 0 := by
+        intro t ht
+        by_cases hle : t ≤ s
+        · rw [if_pos hle, fiberT_zero, if_neg (by omega : s - t ≠ 0), mul_zero]
+        · rw [if_neg hle]
+      rw [tsum_eq_single s hF]
+      simp [fiberT_zero]
+    · by_cases hm : m = 0
+      · subst hm
+        have hL : fiberT f (0 + 1 + r) s = ∑' b : ℕ, f b * fiberT f r (s - b) := by
+          have h1 : (0 : ℕ) + 1 + r = r + 1 := by omega
+          rw [h1, fiberT_cons_sub f hf hfn hf0 (show 1 ≤ r by omega) s]
+        rw [hL]
+        apply tsum_congr
+        intro t
+        by_cases hle : t ≤ s
+        · rw [if_pos hle]
+          show f t * fiberT f r (s - t) = fiberT f 1 t * fiberT f r (s - t)
+          rw [fiberT_one]
+        · rw [if_neg hle]
+          have hsb : s - t = 0 := by omega
+          rw [hsb, fiberT_zero_sum f hf0 (show 1 ≤ r by omega), mul_zero]
+      · -- Main step: `m ≥ 1`, `r ≥ 1`. Reindex `(b, t) ↦ (t + b, b)`.
+        have hm1 : 1 ≤ m := by omega
+        have hr1 : 1 ≤ r := by omega
+        have hsum_inner : ∀ b : ℕ, Summable (fun t : ℕ =>
+            if t ≤ s - b then fiberT f m t * fiberT f r (s - b - t) else 0) := by
+          intro b
+          apply Summable.of_nonneg_of_le (f := fun t => fiberT f m t)
+          · intro t
+            by_cases h : t ≤ s - b
+            · rw [if_pos h]
+              exact mul_nonneg (fiberT_nonneg f hfn m t) (fiberT_nonneg f hfn r (s - b - t))
+            · rw [if_neg h]
+          · intro t
+            by_cases h : t ≤ s - b
+            · rw [if_pos h]
+              calc fiberT f m t * fiberT f r (s - b - t)
+                  ≤ fiberT f m t * 1 :=
+                    mul_le_mul_of_nonneg_left (fiberT_le_one f hfn hf htsum r (s - b - t))
+                      (fiberT_nonneg f hfn m t)
+                _ = fiberT f m t := mul_one _
+            · rw [if_neg h]
+              exact fiberT_nonneg f hfn m t
+          · exact summable_fiberT f hfn hf htsum m
+        have hsum_inner' : ∀ b : ℕ, Summable (fun t : ℕ =>
+            if t ≤ s - b then f b * fiberT f m t * fiberT f r (s - b - t) else 0) := by
+          intro b
+          apply Summable.of_nonneg_of_le (f := fun t => f b * fiberT f m t)
+          · intro t
+            by_cases h : t ≤ s - b
+            · rw [if_pos h]
+              exact mul_nonneg (mul_nonneg (hfn b) (fiberT_nonneg f hfn m t))
+                (fiberT_nonneg f hfn r (s - b - t))
+            · rw [if_neg h]
+          · intro t
+            by_cases h : t ≤ s - b
+            · rw [if_pos h]
+              calc f b * fiberT f m t * fiberT f r (s - b - t)
+                  ≤ f b * fiberT f m t * 1 :=
+                    mul_le_mul_of_nonneg_left (fiberT_le_one f hfn hf htsum r (s - b - t))
+                      (mul_nonneg (hfn b) (fiberT_nonneg f hfn m t))
+                _ = f b * fiberT f m t := mul_one _
+            · rw [if_neg h]
+              exact mul_nonneg (hfn b) (fiberT_nonneg f hfn m t)
+          · exact (summable_fiberT f hfn hf htsum m).mul_left (f b)
+        have hsum_pair : Summable (fun p : ℕ × ℕ =>
+            if p.2 ≤ s - p.1 then f p.1 * fiberT f m p.2 * fiberT f r (s - p.1 - p.2) else 0) := by
+          apply Summable.of_nonneg_of_le (f := fun p : ℕ × ℕ => f p.1 * fiberT f m p.2)
+          · intro p
+            by_cases h : p.2 ≤ s - p.1
+            · rw [if_pos h]
+              exact mul_nonneg (mul_nonneg (hfn p.1) (fiberT_nonneg f hfn m p.2))
+                (fiberT_nonneg f hfn r (s - p.1 - p.2))
+            · rw [if_neg h]
+          · intro p
+            by_cases h : p.2 ≤ s - p.1
+            · rw [if_pos h]
+              calc f p.1 * fiberT f m p.2 * fiberT f r (s - p.1 - p.2)
+                  ≤ f p.1 * fiberT f m p.2 * 1 :=
+                    mul_le_mul_of_nonneg_left (fiberT_le_one f hfn hf htsum r (s - p.1 - p.2))
+                      (mul_nonneg (hfn p.1) (fiberT_nonneg f hfn m p.2))
+                _ = f p.1 * fiberT f m p.2 := mul_one _
+            · rw [if_neg h]
+              exact mul_nonneg (hfn p.1) (fiberT_nonneg f hfn m p.2)
+          · apply summable_mul_of_summable_norm (f := f) (g := fun t => fiberT f m t)
+            · have heq : (fun x : ℕ => ‖f x‖) = f := by
+                funext x
+                rw [Real.norm_eq_abs, abs_of_nonneg (hfn x)]
+              rw [heq]
+              exact hf
+            · have heq : (fun t : ℕ => ‖fiberT f m t‖) = (fun t => fiberT f m t) := by
+                funext t
+                rw [Real.norm_eq_abs, abs_of_nonneg (fiberT_nonneg f hfn m t)]
+              rw [heq]
+              exact summable_fiberT f hfn hf htsum m
+        have hsum_shift : ∀ t : ℕ, Summable (fun b : ℕ => f b * fiberT f m (t - b)) := by
+          intro t
+          apply Summable.of_nonneg_of_le (f := f)
+          · intro b
+            exact mul_nonneg (hfn b) (fiberT_nonneg f hfn m (t - b))
+          · intro b
+            calc f b * fiberT f m (t - b) ≤ f b * 1 :=
+                  mul_le_mul_of_nonneg_left (fiberT_le_one f hfn hf htsum m (t - b)) (hfn b)
+              _ = f b := mul_one _
+          · exact hf
+        have hsum_fibG : ∀ t : ℕ, Summable (fun b : ℕ =>
+            if t ≤ s then f b * fiberT f m (t - b) * fiberT f r (s - t) else 0) := by
+          intro t
+          by_cases hle : t ≤ s
+          · have heq : (fun b : ℕ => if t ≤ s then f b * fiberT f m (t - b) * fiberT f r (s - t) else 0)
+                = (fun b : ℕ => f b * fiberT f m (t - b) * fiberT f r (s - t)) := by
+              funext b
+              rw [if_pos hle]
+            rw [heq]
+            exact (hsum_shift t).mul_right (fiberT f r (s - t))
+          · have hfun : (fun b : ℕ => if t ≤ s then f b * fiberT f m (t - b) * fiberT f r (s - t) else 0)
+                = fun _ => 0 := by
+              funext b
+              rw [if_neg hle]
+            rw [hfun]
+            exact summable_zero
+        have hnonnegG : ∀ q : ℕ × ℕ, 0 ≤ (if q.1 ≤ s then f q.2 * fiberT f m (q.1 - q.2) * fiberT f r (s - q.1) else 0) := by
+          intro q
+          by_cases h : q.1 ≤ s
+          · rw [if_pos h]
+            exact mul_nonneg (mul_nonneg (hfn q.2) (fiberT_nonneg f hfn m (q.1 - q.2)))
+              (fiberT_nonneg f hfn r (s - q.1))
+          · rw [if_neg h]
+        have hsum_pairG : Summable (fun q : ℕ × ℕ =>
+            if q.1 ≤ s then f q.2 * fiberT f m (q.1 - q.2) * fiberT f r (s - q.1) else 0) := by
+          rw [summable_prod_of_nonneg hnonnegG]
+          refine ⟨hsum_fibG, ?_⟩
+          have hval : (fun t : ℕ => ∑' b : ℕ,
+              (if t ≤ s then f b * fiberT f m (t - b) * fiberT f r (s - t) else 0))
+              = (fun t : ℕ => if t ≤ s then fiberT f (m + 1) t * fiberT f r (s - t) else 0) := by
+            funext t
+            by_cases hle : t ≤ s
+            · have heq : (fun b : ℕ => if t ≤ s then f b * fiberT f m (t - b) * fiberT f r (s - t) else 0)
+                  = (fun b : ℕ => f b * fiberT f m (t - b) * fiberT f r (s - t)) := by
+                funext b
+                rw [if_pos hle]
+              rw [heq, if_pos hle, (hsum_shift t).tsum_mul_right (fiberT f r (s - t)),
+                fiberT_cons_sub f hf hfn hf0 hm1 t]
+            · have hfun : (fun b : ℕ => if t ≤ s then f b * fiberT f m (t - b) * fiberT f r (s - t) else 0)
+                  = fun _ => 0 := by
+                funext b
+                rw [if_neg hle]
+              rw [hfun, tsum_zero, if_neg hle]
+          rw [hval]
+          apply Summable.of_nonneg_of_le (f := fun t => fiberT f (m + 1) t)
+          · intro t
+            by_cases h : t ≤ s
+            · rw [if_pos h]
+              exact mul_nonneg (fiberT_nonneg f hfn (m + 1) t) (fiberT_nonneg f hfn r (s - t))
+            · rw [if_neg h]
+          · intro t
+            by_cases h : t ≤ s
+            · rw [if_pos h]
+              calc fiberT f (m + 1) t * fiberT f r (s - t)
+                  ≤ fiberT f (m + 1) t * 1 :=
+                    mul_le_mul_of_nonneg_left (fiberT_le_one f hfn hf htsum r (s - t))
+                      (fiberT_nonneg f hfn (m + 1) t)
+                _ = fiberT f (m + 1) t := mul_one _
+            · rw [if_neg h]
+              exact fiberT_nonneg f hfn (m + 1) t
+          · exact summable_fiberT f hfn hf htsum (m + 1)
+        have hLHS : fiberT f (m + 1 + r) s
+            = ∑' p : ℕ × ℕ, (if p.2 ≤ s - p.1 then f p.1 * fiberT f m p.2 * fiberT f r (s - p.1 - p.2) else 0) := by
+          have h1 : m + 1 + r = (m + r) + 1 := by omega
+          have hconv : (∑' b : ℕ, f b * fiberT f (m + r) (s - b))
+              = ∑' b : ℕ, ∑' t : ℕ, (if t ≤ s - b then f b * fiberT f m t * fiberT f r (s - b - t) else 0) := by
+            apply tsum_congr
+            intro b
+            rw [ih r (s - b), ← (hsum_inner b).tsum_mul_left]
+            apply tsum_congr
+            intro t
+            by_cases h : t ≤ s - b
+            · rw [if_pos h, if_pos h]; ring
+            · rw [if_neg h, if_neg h, mul_zero]
+          rw [h1, fiberT_cons_sub f hf hfn hf0 (show 1 ≤ m + r by omega) s, hconv,
+            ← hsum_pair.tsum_prod' hsum_inner']
+        have hRHS : (∑' t : ℕ, if t ≤ s then fiberT f (m + 1) t * fiberT f r (s - t) else 0)
+            = ∑' q : ℕ × ℕ, (if q.1 ≤ s then f q.2 * fiberT f m (q.1 - q.2) * fiberT f r (s - q.1) else 0) := by
+          have hconv2 : (∑' t : ℕ, if t ≤ s then fiberT f (m + 1) t * fiberT f r (s - t) else 0)
+              = ∑' t : ℕ, ∑' b : ℕ, (if t ≤ s then f b * fiberT f m (t - b) * fiberT f r (s - t) else 0) := by
+            apply tsum_congr
+            intro t
+            by_cases hle : t ≤ s
+            · rw [if_pos hle, fiberT_cons_sub f hf hfn hf0 hm1 t, ← (hsum_shift t).tsum_mul_right]
+              apply tsum_congr
+              intro b
+              rw [if_pos hle]
+            · rw [if_neg hle]
+              have hfun : (fun b : ℕ => if t ≤ s then f b * fiberT f m (t - b) * fiberT f r (s - t) else 0)
+                  = fun _ => 0 := by
+                funext b
+                rw [if_neg hle]
+              rw [hfun, tsum_zero]
+          rw [hconv2, hsum_pairG.tsum_prod' hsum_fibG]
+        have hlt_of_ne : ∀ (t' b : ℕ),
+            (if t' ≤ s then f b * fiberT f m (t' - b) * fiberT f r (s - t') else 0) ≠ 0 → b < t' := by
+          intro t' b hne
+          by_contra hcon
+          push_neg at hcon
+          apply hne
+          by_cases hle : t' ≤ s
+          · rw [if_pos hle]
+            have hsub : t' - b = 0 := by omega
+            rw [hsub, fiberT_zero_sum f hf0 hm1, mul_zero, zero_mul]
+          · rw [if_neg hle]
+        have hi : Function.Injective
+            (fun x : Function.support (fun q : ℕ × ℕ =>
+              if q.1 ≤ s then f q.2 * fiberT f m (q.1 - q.2) * fiberT f r (s - q.1) else 0) =>
+              (x.1.2, x.1.1 - x.1.2)) := by
+          intro ⟨⟨t₁, b₁⟩, h₁⟩ ⟨⟨t₂, b₂⟩, h₂⟩ h
+          dsimp only at h
+          have hb : b₁ = b₂ := congrArg Prod.fst h
+          have ht : t₁ - b₁ = t₂ - b₂ := congrArg Prod.snd h
+          have hl₁ : b₁ < t₁ := hlt_of_ne t₁ b₁ h₁
+          have hl₂ : b₂ < t₂ := hlt_of_ne t₂ b₂ h₂
+          have ht' : t₁ = t₂ := by omega
+          exact Subtype.ext (Prod.ext ht' hb)
+        have hf : Function.support (fun p : ℕ × ℕ =>
+            if p.2 ≤ s - p.1 then f p.1 * fiberT f m p.2 * fiberT f r (s - p.1 - p.2) else 0) ⊆
+            Set.range (fun x : Function.support (fun q : ℕ × ℕ =>
+              if q.1 ≤ s then f q.2 * fiberT f m (q.1 - q.2) * fiberT f r (s - q.1) else 0) =>
+              (x.1.2, x.1.1 - x.1.2)) := by
+          intro p hp
+          have hle : p.2 ≤ s - p.1 := by
+            by_contra hcon
+            have hzero : (if p.2 ≤ s - p.1 then f p.1 * fiberT f m p.2 * fiberT f r (s - p.1 - p.2) else 0) = 0 :=
+              if_neg hcon
+            exact hp hzero
+          have hprod : f p.1 * fiberT f m p.2 * fiberT f r (s - p.1 - p.2) ≠ 0 := by
+            intro hzero
+            apply hp
+            show (if p.2 ≤ s - p.1 then f p.1 * fiberT f m p.2 * fiberT f r (s - p.1 - p.2) else 0) = 0
+            rw [if_pos hle, hzero]
+          have hp1 : p.1 ≤ s := by
+            by_contra hcon
+            push_neg at hcon
+            have hp2 : p.2 = 0 := by omega
+            apply hprod
+            rw [hp2, fiberT_zero_sum f hf0 hm1, mul_zero, zero_mul]
+          have hGq : (if (p.2 + p.1) ≤ s then
+              f p.1 * fiberT f m ((p.2 + p.1) - p.1) * fiberT f r (s - (p.2 + p.1)) else 0) ≠ 0 := by
+            rw [if_pos (by omega : p.2 + p.1 ≤ s), Nat.add_sub_cancel]
+            have hsub : s - (p.2 + p.1) = s - p.1 - p.2 := by omega
+            rw [hsub]
+            exact hprod
+          exact ⟨⟨(p.2 + p.1, p.1), hGq⟩, by simp⟩
+        have hfg : ∀ x : Function.support (fun q : ℕ × ℕ =>
+            if q.1 ≤ s then f q.2 * fiberT f m (q.1 - q.2) * fiberT f r (s - q.1) else 0),
+            (if (x.1.2, x.1.1 - x.1.2).2 ≤ s - (x.1.2, x.1.1 - x.1.2).1 then
+              f (x.1.2, x.1.1 - x.1.2).1 * fiberT f m (x.1.2, x.1.1 - x.1.2).2 *
+                fiberT f r (s - (x.1.2, x.1.1 - x.1.2).1 - (x.1.2, x.1.1 - x.1.2).2) else 0)
+            = (if x.1.1 ≤ s then f x.1.2 * fiberT f m (x.1.1 - x.1.2) * fiberT f r (s - x.1.1) else 0) := by
+          intro ⟨⟨t', b⟩, hx⟩
+          have hlt : b < t' := hlt_of_ne t' b hx
+          have hle : t' ≤ s := by
+            by_contra hcon
+            have hzero : (if t' ≤ s then f b * fiberT f m (t' - b) * fiberT f r (s - t') else 0) = 0 :=
+              if_neg hcon
+            exact hx hzero
+          show (if t' - b ≤ s - b then f b * fiberT f m (t' - b) * fiberT f r (s - b - (t' - b)) else 0)
+              = (if t' ≤ s then f b * fiberT f m (t' - b) * fiberT f r (s - t') else 0)
+          rw [if_pos (by omega : t' - b ≤ s - b), if_pos hle]
+          have hsub : s - b - (t' - b) = s - t' := by omega
+          rw [hsub]
+        rw [hLHS, hRHS]
+        exact tsum_eq_tsum_of_ne_zero_bij
+          (fun x : Function.support (fun q : ℕ × ℕ =>
+            if q.1 ≤ s then f q.2 * fiberT f m (q.1 - q.2) * fiberT f r (s - q.1) else 0) =>
+            (x.1.2, x.1.1 - x.1.2)) hi hf hfg
+
+/-- A `geomQ` fiber vanishes below its length (every draw is `≥ 1`). -/
+lemma fiberT_geomQ_eq_zero_of_lt : ∀ (k s : ℕ), s < k → fiberT geomQ k s = 0 := by
+  intro k
+  induction k with
+  | zero =>
+    intro s h
+    omega
+  | succ k ih =>
+    intro s hs
+    by_cases hk : k = 0
+    · subst hk
+      rw [fiberT_one]
+      have h0 : s = 0 := by omega
+      rw [h0, geomQ_zero]
+    · rw [fiberT_cons_sub geomQ summable_geomQ geomQ_nonneg geomQ_zero (show 1 ≤ k by omega) s]
+      have hfun : (fun b : ℕ => geomQ b * fiberT geomQ k (s - b)) = fun _ => 0 := by
+        funext b
+        by_cases hb : b = 0
+        · rw [hb, geomQ_zero, zero_mul]
+        · have hlt : s - b < k := by omega
+          rw [ih (s - b) hlt, mul_zero]
+      rw [hfun, tsum_zero]
+
+/-- Shifting a tsum by a constant. -/
+lemma tsum_shift_add (G : ℕ → ℝ) (k : ℕ) :
+    (∑' b, if k ≤ b then G b else 0) = ∑' c, G (c + k) := by
+  apply tsum_eq_tsum_of_ne_zero_bij (fun x : Function.support (fun c => G (c + k)) => x.1 + k)
+  · intro ⟨c, _⟩ ⟨c', _⟩ h
+    dsimp only at h
+    have hcc : c = c' := by omega
+    exact Subtype.ext hcc
+  · intro b hb
+    have hkb : k ≤ b := by
+      by_contra hcon
+      exact hb (by simp [hcon])
+    have hG : G ((b - k) + k) ≠ 0 := by
+      have h2 : (b - k) + k = b := by omega
+      rw [h2]
+      intro hGb
+      exact hb (by simp [hkb, hGb])
+    exact ⟨⟨(b - k), hG⟩, Nat.sub_add_cancel hkb⟩
+  · intro ⟨c, hc⟩
+    rw [if_pos (by omega : k ≤ c + k)]
+
+/-- Summability of the `k`-fold Hold tsum summand. -/
+lemma summable_holdSum (k : ℕ) (j l : ℕ) :
+    Summable (fun bs : List (ℕ × ℕ) =>
+      if bs.length = k ∧ bs.sum = (j, l) then ((bs.map (fun v => holdProb v.1 v.2)).prod) else 0) := by
+  apply Summable.of_nonneg_of_le (f := fun bs : List (ℕ × ℕ) =>
+    if bs.length = k then ((bs.map (fun v => holdProb v.1 v.2)).prod) else 0)
+  · intro bs
+    by_cases h : bs.length = k ∧ bs.sum = (j, l)
+    · rw [if_pos h]
+      exact List.prod_nonneg (fun x hx => by
+        simp only [List.mem_map] at hx
+        obtain ⟨y, _, rfl⟩ := hx
+        exact holdProb_nonneg y.1 y.2)
+    · rw [if_neg h]
+  · intro bs
+    by_cases h : bs.length = k ∧ bs.sum = (j, l)
+    · rw [if_pos h, if_pos h.1]
+    · rw [if_neg h]
+      by_cases h2 : bs.length = k
+      · rw [if_pos h2]
+        exact List.prod_nonneg (fun x hx => by
+          simp only [List.mem_map] at hx
+          obtain ⟨y, _, rfl⟩ := hx
+          exact holdProb_nonneg y.1 y.2)
+      · rw [if_neg h2]
+  · exact (pair_list_tsum_prod k).1
+
+/-- The `b`-summand in the factor evaluation has finite support. -/
+lemma summable_factor_b (a k j l : ℕ) :
+    Summable (fun b : ℕ => if 3 ≤ b ∧ b ≤ l - 3 * k then
+      fiberT muB (a - 1) (b - 3) * fiberT muB (j - a - k) (l - b - 3 * k) else 0) := by
+  apply summable_of_ne_finset_zero (s := Finset.Icc 3 (l - 3 * k))
+  intro b hb
+  exact if_neg (fun h => hb (Finset.mem_Icc.mpr h))
+
+/-- The inner `b`-sum in the factor evaluation is a single `muB` fiber. -/
+lemma factor_bsum (a k j l : ℕ) (ha : 1 ≤ a) (hak : a ≤ j - k) (hkl : 3 * (k + 1) ≤ l) :
+    (∑' b : ℕ, if 3 ≤ b ∧ b ≤ l - 3 * k then
+      fiberT muB (a - 1) (b - 3) * fiberT muB (j - a - k) (l - b - 3 * k) else 0)
+    = fiberT muB (j - k - 1) (l - 3 * (k + 1)) := by
+  have hshift : (∑' b : ℕ, if 3 ≤ b ∧ b ≤ l - 3 * k then
+        fiberT muB (a - 1) (b - 3) * fiberT muB (j - a - k) (l - b - 3 * k) else 0)
+      = ∑' c : ℕ, if c ≤ l - 3 * (k + 1) then
+          fiberT muB (a - 1) c * fiberT muB (j - a - k) (l - 3 * (k + 1) - c) else 0 := by
+    have h1 : (∑' b : ℕ, if 3 ≤ b ∧ b ≤ l - 3 * k then
+          fiberT muB (a - 1) (b - 3) * fiberT muB (j - a - k) (l - b - 3 * k) else 0)
+        = ∑' b : ℕ, if 3 ≤ b then
+            (if b ≤ l - 3 * k then fiberT muB (a - 1) (b - 3) * fiberT muB (j - a - k) (l - b - 3 * k) else 0) else 0 := by
+      apply tsum_congr
+      intro b
+      by_cases h3 : 3 ≤ b
+      · rw [if_pos h3]
+        by_cases hle : b ≤ l - 3 * k
+        · rw [if_pos ⟨h3, hle⟩, if_pos hle]
+        · rw [if_neg (fun h => hle h.2), if_neg hle]
+      · rw [if_neg h3, if_neg (fun h => h3 h.1)]
+    have h2 := tsum_shift_add (fun b : ℕ => if b ≤ l - 3 * k then
+      fiberT muB (a - 1) (b - 3) * fiberT muB (j - a - k) (l - b - 3 * k) else 0) 3
+    rw [h1, h2]
+    apply tsum_congr
+    intro c
+    by_cases hc : c ≤ l - 3 * (k + 1)
+    · have hle : c + 3 ≤ l - 3 * k := by omega
+      rw [if_pos hle, if_pos hc]
+      have e1 : c + 3 - 3 = c := by omega
+      have e2 : l - (c + 3) - 3 * k = l - 3 * (k + 1) - c := by omega
+      rw [e1, e2]
+    · have hle : ¬ (c + 3 ≤ l - 3 * k) := by omega
+      rw [if_neg hle, if_neg hc]
+  rw [hshift, ← fiberT_split muB muB_nonneg summable_muB muB_zero tsum_muB]
+  have hidx : (a - 1) + (j - a - k) = j - k - 1 := by omega
+  rw [hidx]
+
+/-- The outer `a`-sum in the factor evaluation, `k ≥ 1` case. -/
+lemma factor_asum (k j : ℕ) (hk : 1 ≤ k) (hj : k + 1 ≤ j) :
+    (∑' a : ℕ, if 1 ≤ a ∧ a ≤ j - k then geomQ a * fiberT geomQ k (j - a) else 0)
+    = fiberT geomQ (k + 1) j := by
+  have hcongr : ∀ a : ℕ, (if 1 ≤ a ∧ a ≤ j - k then geomQ a * fiberT geomQ k (j - a) else 0)
+      = geomQ a * fiberT geomQ k (j - a) := by
+    intro a
+    by_cases ha : 1 ≤ a ∧ a ≤ j - k
+    · rw [if_pos ha]
+    · rw [if_neg ha]
+      by_cases h0 : a = 0
+      · rw [h0, geomQ_zero, zero_mul]
+      · have hlt : j - a < k := by omega
+        rw [fiberT_geomQ_eq_zero_of_lt k (j - a) hlt, mul_zero]
+  rw [tsum_congr hcongr, fiberT_cons_sub geomQ summable_geomQ geomQ_nonneg geomQ_zero hk j]
+
+/-- The outer `a`-sum in the factor evaluation, `k = 0` case. -/
+lemma factor_asum_zero (j : ℕ) (hj : 1 ≤ j) :
+    (∑' a : ℕ, if 1 ≤ a ∧ a ≤ j then geomQ a * fiberT geomQ 0 (j - a) else 0)
+    = fiberT geomQ 1 j := by
+  rw [fiberT_one]
+  rw [tsum_eq_single j]
+  · rw [if_pos ⟨hj, Nat.le_refl j⟩, fiberT_zero]
+    simp
+  · intro a ha
+    by_cases hguard : 1 ≤ a ∧ a ≤ j
+    · rw [if_pos hguard]
+      have hlt : a < j := by
+        by_contra hcon
+        push_neg at hcon
+        apply ha
+        omega
+      rw [fiberT_zero, if_neg (by omega : j - a ≠ 0), mul_zero]
+    · rw [if_neg hguard]
+
+set_option maxHeartbeats 400000 in
+lemma holdChernoff_factor : ∀ (k j l : ℕ),
+    (∑' vs : List (ℕ × ℕ),
+      if vs.length = k ∧ vs.sum = (j, l) then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0)
+      = if k ≤ j ∧ 3 * k ≤ l then fiberT geomQ k j * fiberT muB (j - k) (l - 3 * k) else 0 := by
+  intro k
+  induction k with
+  | zero =>
+    intro j l
+    have hL : (∑' vs : List (ℕ × ℕ),
+        if vs.length = 0 ∧ vs.sum = (j, l) then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0)
+        = if (j, l) = (0, 0) then 1 else 0 := by
+      rw [tsum_eq_single []]
+      · by_cases h : (j, l) = (0, 0)
+        · rw [if_pos h, if_pos ⟨rfl, h.symm⟩]
+          simp
+        · rw [if_neg h]
+          rw [if_neg (fun hcon => h (by simpa using hcon.2.symm))]
+      · intro vs hvs
+        by_cases hcond : vs.length = 0 ∧ vs.sum = (j, l)
+        · exfalso
+          apply hvs
+          exact List.length_eq_zero_iff.mp hcond.1
+        · rw [if_neg hcond]
+    have hR : (if 0 ≤ j ∧ 3 * 0 ≤ l then fiberT geomQ 0 j * fiberT muB (j - 0) (l - 3 * 0) else 0)
+        = if (j, l) = (0, 0) then 1 else 0 := by
+      rw [if_pos ⟨Nat.zero_le j, Nat.zero_le l⟩]
+      simp only [Nat.sub_zero, Nat.mul_zero]
+      rw [fiberT_zero]
+      by_cases hj : j = 0
+      · subst hj
+        rw [if_pos rfl, fiberT_zero]
+        by_cases hl : l = 0
+        · subst hl
+          simp
+        · rw [if_neg hl]
+          simp [hl]
+      · rw [if_neg hj]
+        simp [hj]
+    rw [hL, hR]
+  | succ k ih =>
+    intro j l
+    have hsum : Summable (fun p : (ℕ × ℕ) × List (ℕ × ℕ) =>
+        if p.2.length = k ∧ p.1 + p.2.sum = (j, l) then
+          (((p.1 :: p.2).map (fun v => holdProb v.1 v.2)).prod) else 0) := by
+      apply Summable.of_nonneg_of_le (f := fun p : (ℕ × ℕ) × List (ℕ × ℕ) =>
+        holdProb p.1.1 p.1.2 * (if p.2.length = k then ((p.2.map (fun v => holdProb v.1 v.2)).prod) else 0))
+      · intro p
+        by_cases h : p.2.length = k ∧ p.1 + p.2.sum = (j, l)
+        · rw [if_pos h]
+          exact List.prod_nonneg (fun x hx => by
+            simp only [List.mem_map] at hx
+            obtain ⟨y, _, rfl⟩ := hx
+            exact holdProb_nonneg y.1 y.2)
+        · rw [if_neg h]
+      · intro p
+        by_cases h : p.2.length = k ∧ p.1 + p.2.sum = (j, l)
+        · rw [if_pos h, if_pos h.1]
+          simp [List.map_cons, List.prod_cons]
+        · rw [if_neg h]
+          by_cases h2 : p.2.length = k
+          · rw [if_pos h2]
+            exact mul_nonneg (holdProb_nonneg p.1.1 p.1.2) (List.prod_nonneg (fun x hx => by
+              simp only [List.mem_map] at hx
+              obtain ⟨y, _, rfl⟩ := hx
+              exact holdProb_nonneg y.1 y.2))
+          · rw [if_neg h2]
+            simp
+      · apply summable_mul_of_summable_norm (f := fun v : ℕ × ℕ => holdProb v.1 v.2)
+          (g := fun bs : List (ℕ × ℕ) => if bs.length = k then ((bs.map (fun v => holdProb v.1 v.2)).prod) else 0)
+        · have heq : (fun v : ℕ × ℕ => ‖holdProb v.1 v.2‖) = (fun v : ℕ × ℕ => holdProb v.1 v.2) := by
+            funext v
+            rw [Real.norm_eq_abs, abs_of_nonneg (holdProb_nonneg v.1 v.2)]
+          rw [heq]
+          exact summable_holdProb_pair
+        · have heq : (fun bs : List (ℕ × ℕ) => ‖if bs.length = k then ((bs.map (fun v => holdProb v.1 v.2)).prod) else 0‖)
+              = (fun bs : List (ℕ × ℕ) => if bs.length = k then ((bs.map (fun v => holdProb v.1 v.2)).prod) else 0) := by
+            funext bs
+            rw [Real.norm_eq_abs, abs_of_nonneg]
+            by_cases h2 : bs.length = k
+            · rw [if_pos h2]
+              exact List.prod_nonneg (fun x hx => by
+                simp only [List.mem_map] at hx
+                obtain ⟨y, _, rfl⟩ := hx
+                exact holdProb_nonneg y.1 y.2)
+            · rw [if_neg h2]
+          rw [heq]
+          exact (pair_list_tsum_prod k).1
+    have hsum_fib : ∀ v : ℕ × ℕ, Summable (fun bs : List (ℕ × ℕ) =>
+        if bs.length = k ∧ v + bs.sum = (j, l) then
+          (((v :: bs).map (fun v => holdProb v.1 v.2)).prod) else 0) := by
+      intro v
+      apply Summable.of_nonneg_of_le (f := fun bs : List (ℕ × ℕ) =>
+        holdProb v.1 v.2 * (if bs.length = k then ((bs.map (fun v => holdProb v.1 v.2)).prod) else 0))
+      · intro bs
+        by_cases h : bs.length = k ∧ v + bs.sum = (j, l)
+        · rw [if_pos h]
+          exact List.prod_nonneg (fun x hx => by
+            simp only [List.mem_map] at hx
+            obtain ⟨y, _, rfl⟩ := hx
+            exact holdProb_nonneg y.1 y.2)
+        · rw [if_neg h]
+      · intro bs
+        by_cases h : bs.length = k ∧ v + bs.sum = (j, l)
+        · rw [if_pos h, if_pos h.1]
+          simp [List.map_cons, List.prod_cons]
+        · rw [if_neg h]
+          by_cases h2 : bs.length = k
+          · rw [if_pos h2]
+            exact mul_nonneg (holdProb_nonneg v.1 v.2) (List.prod_nonneg (fun x hx => by
+              simp only [List.mem_map] at hx
+              obtain ⟨y, _, rfl⟩ := hx
+              exact holdProb_nonneg y.1 y.2))
+          · rw [if_neg h2]
+            simp
+      · exact (pair_list_tsum_prod k).1.mul_left (holdProb v.1 v.2)
+    have hcons : (∑' vs : List (ℕ × ℕ), if vs.length = k + 1 ∧ vs.sum = (j, l) then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0)
+        = ∑' v : ℕ × ℕ, ∑' bs : List (ℕ × ℕ), if bs.length = k ∧ v + bs.sum = (j, l) then (((v :: bs).map (fun v => holdProb v.1 v.2)).prod) else 0 :=
+      tsum_list_cons_pair _ k (j, l) hsum hsum_fib
+    have hinner : ∀ v : ℕ × ℕ,
+        (∑' bs : List (ℕ × ℕ), if bs.length = k ∧ v + bs.sum = (j, l) then
+          (((v :: bs).map (fun v => holdProb v.1 v.2)).prod) else 0)
+        = if v.1 ≤ j ∧ v.2 ≤ l then holdProb v.1 v.2 * (∑' bs : List (ℕ × ℕ),
+            if bs.length = k ∧ bs.sum = (j - v.1, l - v.2) then
+              ((bs.map (fun v => holdProb v.1 v.2)).prod) else 0) else 0 := by
+      intro v
+      by_cases hv : v.1 ≤ j ∧ v.2 ≤ l
+      · rw [if_pos hv]
+        have hcond : ∀ bs : List (ℕ × ℕ),
+            (bs.length = k ∧ v + bs.sum = (j, l)) ↔ (bs.length = k ∧ bs.sum = (j - v.1, l - v.2)) := by
+          intro bs
+          constructor
+          · intro h
+            refine ⟨h.1, ?_⟩
+            have hsum := h.2
+            apply Prod.ext
+            · show bs.sum.1 = j - v.1
+              have h1 : v.1 + bs.sum.1 = j := congrArg Prod.fst hsum
+              omega
+            · show bs.sum.2 = l - v.2
+              have h2 : v.2 + bs.sum.2 = l := congrArg Prod.snd hsum
+              omega
+          · intro h
+            refine ⟨h.1, ?_⟩
+            apply Prod.ext
+            · show v.1 + bs.sum.1 = j
+              have h1 : bs.sum.1 = j - v.1 := congrArg Prod.fst h.2
+              omega
+            · show v.2 + bs.sum.2 = l
+              have h1 : bs.sum.2 = l - v.2 := congrArg Prod.snd h.2
+              omega
+        have hprod : ∀ bs : List (ℕ × ℕ),
+            (if bs.length = k ∧ v + bs.sum = (j, l) then
+              (((v :: bs).map (fun v => holdProb v.1 v.2)).prod) else 0)
+            = holdProb v.1 v.2 * (if bs.length = k ∧ bs.sum = (j - v.1, l - v.2) then
+                ((bs.map (fun v => holdProb v.1 v.2)).prod) else 0) := by
+          intro bs
+          by_cases h : bs.length = k ∧ bs.sum = (j - v.1, l - v.2)
+          · rw [if_pos h, if_pos ((hcond bs).mpr h)]
+            simp [List.map_cons, List.prod_cons]
+          · rw [if_neg h, if_neg (fun h' => h ((hcond bs).mp h')), mul_zero]
+        rw [tsum_congr hprod, (summable_holdSum k (j - v.1) (l - v.2)).tsum_mul_left (holdProb v.1 v.2)]
+      · rw [if_neg hv]
+        have hfun : (fun bs : List (ℕ × ℕ) => if bs.length = k ∧ v + bs.sum = (j, l) then
+            (((v :: bs).map (fun v => holdProb v.1 v.2)).prod) else 0) = fun _ => 0 := by
+          funext bs
+          rw [if_neg]
+          intro h
+          apply hv
+          constructor
+          · have h1 : v.1 + bs.sum.1 = j := congrArg Prod.fst h.2
+            omega
+          · have h2 : v.2 + bs.sum.2 = l := congrArg Prod.snd h.2
+            omega
+        rw [hfun, tsum_zero]
+    have hIH : ∀ v : ℕ × ℕ, (if v.1 ≤ j ∧ v.2 ≤ l then holdProb v.1 v.2 * (∑' bs : List (ℕ × ℕ),
+        if bs.length = k ∧ bs.sum = (j - v.1, l - v.2) then ((bs.map (fun v => holdProb v.1 v.2)).prod) else 0) else 0)
+      = if v.1 ≤ j ∧ v.2 ≤ l then holdProb v.1 v.2 * (if k ≤ j - v.1 ∧ 3 * k ≤ l - v.2 then
+          fiberT geomQ k (j - v.1) * fiberT muB (j - v.1 - k) (l - v.2 - 3 * k) else 0) else 0 := by
+      intro v
+      by_cases hv : v.1 ≤ j ∧ v.2 ≤ l
+      · rw [if_pos hv, if_pos hv, ih (j - v.1) (l - v.2)]
+      · rw [if_neg hv, if_neg hv]
+    rw [hcons, tsum_congr hinner, tsum_congr hIH]
+    by_cases hfin : k + 1 ≤ j ∧ 3 * (k + 1) ≤ l
+    · rw [if_pos hfin]
+      have hexp : ∀ v : ℕ × ℕ,
+          (if v.1 ≤ j ∧ v.2 ≤ l then holdProb v.1 v.2 * (if k ≤ j - v.1 ∧ 3 * k ≤ l - v.2 then
+            fiberT geomQ k (j - v.1) * fiberT muB (j - v.1 - k) (l - v.2 - 3 * k) else 0) else 0)
+          = if 1 ≤ v.1 ∧ 3 ≤ v.2 ∧ v.1 ≤ j - k ∧ v.2 ≤ l - 3 * k then
+              geomQ v.1 * fiberT geomQ k (j - v.1) *
+                (fiberT muB (v.1 - 1) (v.2 - 3) * fiberT muB (j - v.1 - k) (l - v.2 - 3 * k))
+            else 0 := by
+        intro v
+        by_cases hguard : 1 ≤ v.1 ∧ 3 ≤ v.2 ∧ v.1 ≤ j - k ∧ v.2 ≤ l - 3 * k
+        · have h1 : 1 ≤ v.1 := hguard.1
+          have h2 : 3 ≤ v.2 := hguard.2.1
+          have h3 : v.1 ≤ j - k := hguard.2.2.1
+          have h4 : v.2 ≤ l - 3 * k := hguard.2.2.2
+          rw [if_pos hguard]
+          have hv : v.1 ≤ j ∧ v.2 ≤ l := ⟨by omega, by omega⟩
+          have hih : k ≤ j - v.1 ∧ 3 * k ≤ l - v.2 := ⟨by omega, by omega⟩
+          rw [if_pos hv, if_pos hih, holdProb_eq_geomQ_fiberT v.1 v.2 h1 h2]
+          ring
+        · rw [if_neg hguard]
+          by_cases hv : v.1 ≤ j ∧ v.2 ≤ l
+          · rw [if_pos hv]
+            by_cases hih : k ≤ j - v.1 ∧ 3 * k ≤ l - v.2
+            · rw [if_pos hih]
+              by_cases h1 : 1 ≤ v.1
+              · have h2 : v.2 < 3 := by
+                  by_contra hcon
+                  push_neg at hcon
+                  exact hguard ⟨h1, hcon, by omega, by omega⟩
+                rw [holdProb_eq_zero_of_lt_three v.1 v.2 h1 h2]
+                simp
+              · have h10 : v.1 = 0 := by omega
+                rw [h10, holdProb_zero]
+                simp
+            · rw [if_neg hih]
+              simp
+          · rw [if_neg hv]
+      rw [tsum_congr hexp]
+      have hFsum : Summable (fun v : ℕ × ℕ => if 1 ≤ v.1 ∧ 3 ≤ v.2 ∧ v.1 ≤ j - k ∧ v.2 ≤ l - 3 * k then
+          geomQ v.1 * fiberT geomQ k (j - v.1) * (fiberT muB (v.1 - 1) (v.2 - 3) * fiberT muB (j - v.1 - k) (l - v.2 - 3 * k)) else 0) := by
+        apply Summable.of_nonneg_of_le (f := fun v : ℕ × ℕ => holdProb v.1 v.2)
+        · intro v
+          by_cases h : 1 ≤ v.1 ∧ 3 ≤ v.2 ∧ v.1 ≤ j - k ∧ v.2 ≤ l - 3 * k
+          · rw [if_pos h]
+            exact mul_nonneg (mul_nonneg (geomQ_nonneg v.1) (fiberT_nonneg geomQ geomQ_nonneg k (j - v.1)))
+              (mul_nonneg (fiberT_nonneg muB muB_nonneg (v.1 - 1) (v.2 - 3)) (fiberT_nonneg muB muB_nonneg (j - v.1 - k) (l - v.2 - 3 * k)))
+          · rw [if_neg h]
+        · intro v
+          by_cases h : 1 ≤ v.1 ∧ 3 ≤ v.2 ∧ v.1 ≤ j - k ∧ v.2 ≤ l - 3 * k
+          · rw [if_pos h]
+            obtain ⟨h1, h2, -, -⟩ := h
+            have hle1 : fiberT geomQ k (j - v.1) ≤ 1 := fiberT_le_one geomQ geomQ_nonneg summable_geomQ tsum_geomQ k (j - v.1)
+            have hle2 : fiberT muB (j - v.1 - k) (l - v.2 - 3 * k) ≤ 1 := fiberT_le_one muB muB_nonneg summable_muB tsum_muB (j - v.1 - k) (l - v.2 - 3 * k)
+            have hnn : 0 ≤ holdProb v.1 v.2 := holdProb_nonneg v.1 v.2
+            calc geomQ v.1 * fiberT geomQ k (j - v.1) * (fiberT muB (v.1 - 1) (v.2 - 3) * fiberT muB (j - v.1 - k) (l - v.2 - 3 * k))
+                = holdProb v.1 v.2 * fiberT geomQ k (j - v.1) * fiberT muB (j - v.1 - k) (l - v.2 - 3 * k) := by
+                  rw [holdProb_eq_geomQ_fiberT v.1 v.2 h1 h2]; ring
+              _ ≤ holdProb v.1 v.2 * 1 * 1 := by
+                  apply mul_le_mul
+                  · exact mul_le_mul_of_nonneg_left hle1 hnn
+                  · exact hle2
+                  · exact fiberT_nonneg muB muB_nonneg (j - v.1 - k) (l - v.2 - 3 * k)
+                  · exact mul_nonneg hnn zero_le_one
+              _ = holdProb v.1 v.2 := by ring
+          · rw [if_neg h]
+            exact holdProb_nonneg v.1 v.2
+        · exact summable_holdProb_pair
+      have hFfib : ∀ a : ℕ, Summable (fun b : ℕ => if 1 ≤ a ∧ 3 ≤ b ∧ a ≤ j - k ∧ b ≤ l - 3 * k then
+          geomQ a * fiberT geomQ k (j - a) * (fiberT muB (a - 1) (b - 3) * fiberT muB (j - a - k) (l - b - 3 * k)) else 0) := by
+        intro a
+        apply Summable.of_nonneg_of_le (f := fun b : ℕ => holdProb a b)
+        · intro b
+          by_cases h : 1 ≤ a ∧ 3 ≤ b ∧ a ≤ j - k ∧ b ≤ l - 3 * k
+          · rw [if_pos h]
+            exact mul_nonneg (mul_nonneg (geomQ_nonneg a) (fiberT_nonneg geomQ geomQ_nonneg k (j - a)))
+              (mul_nonneg (fiberT_nonneg muB muB_nonneg (a - 1) (b - 3)) (fiberT_nonneg muB muB_nonneg (j - a - k) (l - b - 3 * k)))
+          · rw [if_neg h]
+        · intro b
+          by_cases h : 1 ≤ a ∧ 3 ≤ b ∧ a ≤ j - k ∧ b ≤ l - 3 * k
+          · rw [if_pos h]
+            obtain ⟨h1, h2, -, -⟩ := h
+            have hle1 : fiberT geomQ k (j - a) ≤ 1 := fiberT_le_one geomQ geomQ_nonneg summable_geomQ tsum_geomQ k (j - a)
+            have hle2 : fiberT muB (j - a - k) (l - b - 3 * k) ≤ 1 := fiberT_le_one muB muB_nonneg summable_muB tsum_muB (j - a - k) (l - b - 3 * k)
+            have hnn : 0 ≤ holdProb a b := holdProb_nonneg a b
+            calc geomQ a * fiberT geomQ k (j - a) * (fiberT muB (a - 1) (b - 3) * fiberT muB (j - a - k) (l - b - 3 * k))
+                = holdProb a b * fiberT geomQ k (j - a) * fiberT muB (j - a - k) (l - b - 3 * k) := by
+                  rw [holdProb_eq_geomQ_fiberT a b h1 h2]; ring
+              _ ≤ holdProb a b * 1 * 1 := by
+                  apply mul_le_mul
+                  · exact mul_le_mul_of_nonneg_left hle1 hnn
+                  · exact hle2
+                  · exact fiberT_nonneg muB muB_nonneg (j - a - k) (l - b - 3 * k)
+                  · exact mul_nonneg hnn zero_le_one
+              _ = holdProb a b := by ring
+          · rw [if_neg h]
+            exact holdProb_nonneg a b
+        · by_cases ha : 1 ≤ a
+          · exact holdProb_summable_j a ha
+          · have h0 : a = 0 := by omega
+            have hfun : (fun b : ℕ => holdProb a b) = fun _ => 0 := by
+              funext b
+              rw [h0, holdProb_zero]
+            rw [hfun]
+            exact summable_zero
+      rw [hFsum.tsum_prod' hFfib]
+      have hbsum : ∀ a : ℕ, (∑' b : ℕ, if 1 ≤ a ∧ 3 ≤ b ∧ a ≤ j - k ∧ b ≤ l - 3 * k then
+          geomQ a * fiberT geomQ k (j - a) * (fiberT muB (a - 1) (b - 3) * fiberT muB (j - a - k) (l - b - 3 * k)) else 0)
+          = (if 1 ≤ a ∧ a ≤ j - k then geomQ a * fiberT geomQ k (j - a) else 0) * fiberT muB (j - k - 1) (l - 3 * (k + 1)) := by
+        intro a
+        by_cases ha : 1 ≤ a ∧ a ≤ j - k
+        · rw [if_pos ha]
+          have hF : ∀ b : ℕ, (if 1 ≤ a ∧ 3 ≤ b ∧ a ≤ j - k ∧ b ≤ l - 3 * k then
+              geomQ a * fiberT geomQ k (j - a) * (fiberT muB (a - 1) (b - 3) * fiberT muB (j - a - k) (l - b - 3 * k)) else 0)
+              = geomQ a * fiberT geomQ k (j - a) *
+                (if 3 ≤ b ∧ b ≤ l - 3 * k then fiberT muB (a - 1) (b - 3) * fiberT muB (j - a - k) (l - b - 3 * k) else 0) := by
+            intro b
+            by_cases hb : 3 ≤ b ∧ b ≤ l - 3 * k
+            · have hguard : 1 ≤ a ∧ 3 ≤ b ∧ a ≤ j - k ∧ b ≤ l - 3 * k := ⟨ha.1, hb.1, ha.2, hb.2⟩
+              rw [if_pos hguard, if_pos hb]
+            · have hguard : ¬ (1 ≤ a ∧ 3 ≤ b ∧ a ≤ j - k ∧ b ≤ l - 3 * k) := by
+                intro h
+                exact hb ⟨h.2.1, h.2.2.2⟩
+              rw [if_neg hguard, if_neg hb, mul_zero]
+          rw [tsum_congr hF, (summable_factor_b a k j l).tsum_mul_left (geomQ a * fiberT geomQ k (j - a)),
+            factor_bsum a k j l ha.1 ha.2 hfin.2]
+        · rw [if_neg ha]
+          have hfun : (fun b : ℕ => if 1 ≤ a ∧ 3 ≤ b ∧ a ≤ j - k ∧ b ≤ l - 3 * k then
+              geomQ a * fiberT geomQ k (j - a) * (fiberT muB (a - 1) (b - 3) * fiberT muB (j - a - k) (l - b - 3 * k)) else 0) = fun _ => 0 := by
+            funext b
+            rw [if_neg (fun h => ha ⟨h.1, h.2.2.1⟩)]
+          rw [hfun, tsum_zero]
+          simp
+      rw [tsum_congr hbsum]
+      have hAsum : Summable (fun a : ℕ => if 1 ≤ a ∧ a ≤ j - k then geomQ a * fiberT geomQ k (j - a) else 0) := by
+        apply Summable.of_nonneg_of_le (f := geomQ)
+        · intro a
+          by_cases h : 1 ≤ a ∧ a ≤ j - k
+          · rw [if_pos h]
+            exact mul_nonneg (geomQ_nonneg a) (fiberT_nonneg geomQ geomQ_nonneg k (j - a))
+          · rw [if_neg h]
+        · intro a
+          by_cases h : 1 ≤ a ∧ a ≤ j - k
+          · rw [if_pos h]
+            calc geomQ a * fiberT geomQ k (j - a) ≤ geomQ a * 1 :=
+                  mul_le_mul_of_nonneg_left (fiberT_le_one geomQ geomQ_nonneg summable_geomQ tsum_geomQ k (j - a)) (geomQ_nonneg a)
+              _ = geomQ a := mul_one _
+          · rw [if_neg h]
+            exact geomQ_nonneg a
+        · exact summable_geomQ
+      rw [hAsum.tsum_mul_right (fiberT muB (j - k - 1) (l - 3 * (k + 1)))]
+      by_cases hk0 : k = 0
+      · rw [hk0]
+        simp only [Nat.sub_zero]
+        rw [factor_asum_zero j (by omega : 1 ≤ j)]
+      · have hk1 : 1 ≤ k := by omega
+        rw [factor_asum k j hk1 hfin.1]
+        have e1 : j - k - 1 = j - (k + 1) := by omega
+        rw [e1]
+    · rw [if_neg hfin]
+      have hzero : ∀ v : ℕ × ℕ, (if v.1 ≤ j ∧ v.2 ≤ l then holdProb v.1 v.2 * (if k ≤ j - v.1 ∧ 3 * k ≤ l - v.2 then
+          fiberT geomQ k (j - v.1) * fiberT muB (j - v.1 - k) (l - v.2 - 3 * k) else 0) else 0) = 0 := by
+        intro v
+        by_cases hv : v.1 ≤ j ∧ v.2 ≤ l
+        · rw [if_pos hv]
+          by_cases hih : k ≤ j - v.1 ∧ 3 * k ≤ l - v.2
+          · rw [if_pos hih]
+            by_cases h1 : 1 ≤ v.1
+            · by_cases h2 : 3 ≤ v.2
+              · exfalso
+                apply hfin
+                constructor
+                · omega
+                · omega
+              · rw [holdProb_eq_zero_of_lt_three v.1 v.2 h1 (by omega : v.2 < 3)]
+                simp
+            · have h10 : v.1 = 0 := by omega
+              rw [h10, holdProb_zero]
+              simp
+          · rw [if_neg hih]
+            simp
+        · rw [if_neg hv]
+      rw [tsum_congr hzero, tsum_zero]
+
+/-! ### μB MGF, mean and second moment. -/
+
+noncomputable def nuB_mgf (θ : ℝ) : ℝ := (Real.exp (4 * θ) + Real.exp (5 * θ)) / 2
+
+noncomputable def muB_mgf (θ : ℝ) : ℝ := (1 / 3) * nuB_mgf θ + (2 / 3) * tauB_mgf θ
+
+lemma summable_nuB_r (r : ℝ) : Summable (fun b : ℕ => nuB b * r ^ b) := by
+  have heq : (fun b : ℕ => nuB b * r ^ b)
+      = (fun b : ℕ => (1 / 2 : ℝ) * (if b = 4 then r ^ 4 else 0)
+          + (1 / 2 : ℝ) * (if b = 5 then r ^ 5 else 0)) := by
+    funext b
+    unfold nuB
+    by_cases h4 : b = 4
+    · rw [h4]; simp
+    · by_cases h5 : b = 5
+      · rw [h5]; simp
+      · simp [h4, h5]
+  rw [heq]
+  exact ((summable_of_ne_finset_zero (s := ({4} : Finset ℕ)) (by
+    intro b hb; rw [Finset.mem_singleton] at hb; rw [if_neg hb])).mul_left (1 / 2 : ℝ)).add
+    ((summable_of_ne_finset_zero (s := ({5} : Finset ℕ)) (by
+    intro b hb; rw [Finset.mem_singleton] at hb; rw [if_neg hb])).mul_left (1 / 2 : ℝ))
+
+lemma tsum_nuB_r (r : ℝ) : (∑' b : ℕ, nuB b * r ^ b) = (r ^ 4 + r ^ 5) / 2 := by
+  have h4 : (∑' b : ℕ, (if b = 4 then r ^ 4 else (0:ℝ))) = r ^ 4 := by
+    rw [tsum_eq_single 4 (by intro b hb; rw [if_neg hb])]; simp
+  have h5 : (∑' b : ℕ, (if b = 5 then r ^ 5 else (0:ℝ))) = r ^ 5 := by
+    rw [tsum_eq_single 5 (by intro b hb; rw [if_neg hb])]; simp
+  have heq : (fun b : ℕ => nuB b * r ^ b)
+      = (fun b : ℕ => (1 / 2 : ℝ) * (if b = 4 then r ^ 4 else 0)
+          + (1 / 2 : ℝ) * (if b = 5 then r ^ 5 else 0)) := by
+    funext b
+    unfold nuB
+    by_cases h4b : b = 4
+    · rw [h4b]; simp
+    · by_cases h5b : b = 5
+      · rw [h5b]; simp
+      · simp [h4b, h5b]
+  rw [heq, Summable.tsum_add
+    ((summable_of_ne_finset_zero (s := ({4} : Finset ℕ)) (by
+      intro b hb; rw [Finset.mem_singleton] at hb; rw [if_neg hb])).mul_left (1 / 2 : ℝ))
+    ((summable_of_ne_finset_zero (s := ({5} : Finset ℕ)) (by
+      intro b hb; rw [Finset.mem_singleton] at hb; rw [if_neg hb])).mul_left (1 / 2 : ℝ)),
+    Summable.tsum_mul_left _ (summable_of_ne_finset_zero (s := ({4} : Finset ℕ)) (by
+      intro b hb; rw [Finset.mem_singleton] at hb; rw [if_neg hb])),
+    Summable.tsum_mul_left _ (summable_of_ne_finset_zero (s := ({5} : Finset ℕ)) (by
+      intro b hb; rw [Finset.mem_singleton] at hb; rw [if_neg hb])), h4, h5]
+  ring
+
+lemma summable_b_nuB : Summable (fun b : ℕ => (b : ℝ) * nuB b) := by
+  have heq : (fun b : ℕ => (b : ℝ) * nuB b)
+      = (fun b : ℕ => (2 : ℝ) * (if b = 4 then (1:ℝ) else 0)
+          + (5 / 2 : ℝ) * (if b = 5 then (1:ℝ) else 0)) := by
+    funext b
+    unfold nuB
+    by_cases h4 : b = 4
+    · rw [h4]; norm_num
+    · by_cases h5 : b = 5
+      · rw [h5]; norm_num
+      · rw [if_neg h4, if_neg h5]; simp
+  rw [heq]
+  exact ((summable_ite_single 4).mul_left 2).add ((summable_ite_single 5).mul_left (5 / 2))
+
+lemma tsum_b_nuB : (∑' b : ℕ, (b : ℝ) * nuB b) = 9 / 2 := by
+  have h4 : (∑' b : ℕ, (if b = 4 then (1:ℝ) else 0)) = 1 := by
+    rw [tsum_eq_single 4 (by intro b hb; rw [ite_eq_right]; exact fun h => hb (by omega))]; simp
+  have h5 : (∑' b : ℕ, (if b = 5 then (1:ℝ) else 0)) = 1 := by
+    rw [tsum_eq_single 5 (by intro b hb; rw [ite_eq_right]; exact fun h => hb (by omega))]; simp
+  have heq : (fun b : ℕ => (b : ℝ) * nuB b)
+      = (fun b : ℕ => (2 : ℝ) * (if b = 4 then (1:ℝ) else 0)
+          + (5 / 2 : ℝ) * (if b = 5 then (1:ℝ) else 0)) := by
+    funext b
+    unfold nuB
+    by_cases h4b : b = 4
+    · rw [h4b]; norm_num
+    · by_cases h5b : b = 5
+      · rw [h5b]; norm_num
+      · simp [h4b, h5b]
+  rw [heq, Summable.tsum_add ((summable_ite_single 4).mul_left 2)
+    ((summable_ite_single 5).mul_left (5 / 2)),
+    (summable_ite_single 4).tsum_mul_left, (summable_ite_single 5).tsum_mul_left, h4, h5]
+  norm_num
+
+lemma summable_muB_r (r : ℝ) (hr0 : 0 < r) (hr1 : r < 2) :
+    Summable (fun b : ℕ => muB b * r ^ b) := by
+  have heq : (fun b : ℕ => muB b * r ^ b)
+      = (fun b : ℕ => (1 / 3 : ℝ) * (nuB b * r ^ b) + (2 / 3 : ℝ) * (tauB b * r ^ b)) := by
+    funext b
+    rw [muB_mixture]
+    ring
+  rw [heq]
+  exact ((summable_nuB_r r).mul_left (1 / 3)).add ((summable_tauB_r r hr0 hr1).mul_left (2 / 3))
+
+lemma muB_mgf_eq (θ : ℝ) (hθ : θ < Real.log 2) :
+    (∑' b : ℕ, muB b * (Real.exp θ) ^ b) = muB_mgf θ := by
+  have hexp2 : Real.exp θ < 2 := by
+    rw [← Real.exp_log (show (0:ℝ) < 2 by norm_num)]
+    exact Real.exp_lt_exp.mpr hθ
+  have hnu : (∑' b : ℕ, nuB b * (Real.exp θ) ^ b) = nuB_mgf θ := by
+    rw [tsum_nuB_r]
+    unfold nuB_mgf
+    have e4 : (Real.exp θ) ^ 4 = Real.exp (4 * θ) := (Real.exp_nat_mul θ 4).symm
+    have e5 : (Real.exp θ) ^ 5 = Real.exp (5 * θ) := (Real.exp_nat_mul θ 5).symm
+    rw [e4, e5]
+  have heq : (fun b : ℕ => muB b * (Real.exp θ) ^ b)
+      = (fun b : ℕ => (1 / 3 : ℝ) * (nuB b * (Real.exp θ) ^ b)
+          + (2 / 3 : ℝ) * (tauB b * (Real.exp θ) ^ b)) := by
+    funext b
+    rw [muB_mixture]
+    ring
+  rw [heq, Summable.tsum_add ((summable_nuB_r _).mul_left (1 / 3))
+    ((summable_tauB_r _ (Real.exp_pos θ) hexp2).mul_left (2 / 3)),
+    (summable_nuB_r _).tsum_mul_left, (summable_tauB_r _ (Real.exp_pos θ) hexp2).tsum_mul_left,
+    hnu, tauB_mgf_eq θ hθ]
+  rfl
+
+lemma muB_mgf_pos (θ : ℝ) (hθ : θ < Real.log 2) : 0 < muB_mgf θ := by
+  rw [← muB_mgf_eq θ hθ]
+  have hsum := summable_muB_r (Real.exp θ) (Real.exp_pos θ) (by
+    rw [← Real.exp_log (show (0:ℝ) < 2 by norm_num)]
+    exact Real.exp_lt_exp.mpr hθ)
+  have h4 : muB 4 * (Real.exp θ) ^ 4 ≤ ∑' b : ℕ, muB b * (Real.exp θ) ^ b := by
+    apply hsum.le_tsum 4
+    intro j _
+    exact mul_nonneg (muB_nonneg j) (by positivity)
+  have h4pos : 0 < muB 4 * (Real.exp θ) ^ 4 := by
+    rw [muB_four]; positivity
+  linarith [h4, h4pos]
+
+lemma summable_b_muB : Summable (fun b : ℕ => (b : ℝ) * muB b) := by
+  have heq : (fun b : ℕ => (b : ℝ) * muB b)
+      = (fun b : ℕ => (1 / 3 : ℝ) * ((b : ℝ) * nuB b) + (2 / 3 : ℝ) * ((b : ℝ) * tauB b)) := by
+    funext b
+    rw [muB_mixture]
+    ring
+  rw [heq]
+  exact (summable_b_nuB.mul_left (1 / 3)).add (summable_b_tauB.mul_left (2 / 3))
+
+lemma tsum_b_muB : (∑' b : ℕ, (b : ℝ) * muB b) = 13 / 3 := by
+  have heq : (fun b : ℕ => (b : ℝ) * muB b)
+      = (fun b : ℕ => (1 / 3 : ℝ) * ((b : ℝ) * nuB b) + (2 / 3 : ℝ) * ((b : ℝ) * tauB b)) := by
+    funext b
+    rw [muB_mixture]
+    ring
+  rw [heq, Summable.tsum_add (summable_b_nuB.mul_left (1 / 3))
+    (summable_b_tauB.mul_left (2 / 3)), summable_b_nuB.tsum_mul_left,
+    summable_b_tauB.tsum_mul_left, tsum_b_nuB, tsum_b_tauB]
+  norm_num
+
+/-! ### μB and νB tilts, and the μB tilt identity. -/
+
+noncomputable def muB_tilt (θ : ℝ) (b : ℕ) : ℝ :=
+  muB b * Real.exp (θ * (b : ℝ)) / muB_mgf θ
+
+lemma muB_tilt_nonneg (θ : ℝ) (hθ : θ < Real.log 2) (b : ℕ) : 0 ≤ muB_tilt θ b := by
+  unfold muB_tilt
+  apply div_nonneg _ (le_of_lt (muB_mgf_pos θ hθ))
+  exact mul_nonneg (muB_nonneg b) (Real.exp_nonneg _)
+
+lemma muB_tilt_zero (θ : ℝ) (hθ : θ < Real.log 2) : muB_tilt θ 0 = 0 := by
+  unfold muB_tilt
+  rw [muB_zero]
+  simp
+
+lemma summable_muB_tilt (θ : ℝ) (hθ : θ < Real.log 2) : Summable (muB_tilt θ) := by
+  have hexp2 : Real.exp θ < 2 := by
+    rw [← Real.exp_log (show (0:ℝ) < 2 by norm_num)]
+    exact Real.exp_lt_exp.mpr hθ
+  have hsum : Summable (fun b : ℕ => muB b * (Real.exp θ) ^ b) :=
+    summable_muB_r (Real.exp θ) (Real.exp_pos θ) hexp2
+  have heq : muB_tilt θ = fun b : ℕ => (muB b * (Real.exp θ) ^ b) / muB_mgf θ := by
+    funext b
+    unfold muB_tilt
+    rw [mul_comm θ (b:ℝ), Real.exp_nat_mul]
+  rw [heq]
+  exact hsum.div_const _
+
+lemma tsum_muB_tilt (θ : ℝ) (hθ : θ < Real.log 2) : (∑' b : ℕ, muB_tilt θ b) = 1 := by
+  have hM : muB_mgf θ ≠ 0 := ne_of_gt (muB_mgf_pos θ hθ)
+  have hexp2 : Real.exp θ < 2 := by
+    rw [← Real.exp_log (show (0:ℝ) < 2 by norm_num)]
+    exact Real.exp_lt_exp.mpr hθ
+  have hsum : Summable (fun b : ℕ => muB b * (Real.exp θ) ^ b) :=
+    summable_muB_r (Real.exp θ) (Real.exp_pos θ) hexp2
+  have heq : muB_tilt θ = fun b : ℕ => (muB b * (Real.exp θ) ^ b) / muB_mgf θ := by
+    funext b
+    unfold muB_tilt
+    rw [mul_comm θ (b:ℝ), Real.exp_nat_mul]
+  have heq2 : (fun b : ℕ => muB b * (Real.exp θ) ^ b / muB_mgf θ)
+      = fun b : ℕ => (muB_mgf θ)⁻¹ * (muB b * (Real.exp θ) ^ b) := by
+    funext b; rw [div_eq_inv_mul]
+  rw [heq, heq2, hsum.tsum_mul_left, muB_mgf_eq θ hθ, inv_mul_cancel₀ hM]
+
+noncomputable def nuB_tilt (θ : ℝ) (b : ℕ) : ℝ :=
+  nuB b * Real.exp (θ * (b : ℝ)) / nuB_mgf θ
+
+lemma nuB_mgf_pos (θ : ℝ) : 0 < nuB_mgf θ := by
+  unfold nuB_mgf
+  positivity
+
+lemma nuB_tilt_nonneg (θ : ℝ) (b : ℕ) : 0 ≤ nuB_tilt θ b := by
+  unfold nuB_tilt
+  apply div_nonneg _ (le_of_lt (nuB_mgf_pos θ))
+  exact mul_nonneg (nuB_nonneg b) (Real.exp_nonneg _)
+
+lemma nuB_zero : nuB 0 = 0 := by simp [nuB]
+
+lemma nuB_tilt_zero (θ : ℝ) : nuB_tilt θ 0 = 0 := by
+  unfold nuB_tilt
+  rw [nuB_zero]
+  simp
+
+lemma summable_nuB_tilt (θ : ℝ) : Summable (nuB_tilt θ) := by
+  have hsum : Summable (fun b : ℕ => nuB b * (Real.exp θ) ^ b) := summable_nuB_r _
+  have heq : nuB_tilt θ = fun b : ℕ => (nuB b * (Real.exp θ) ^ b) / nuB_mgf θ := by
+    funext b
+    unfold nuB_tilt
+    rw [mul_comm θ (b:ℝ), Real.exp_nat_mul]
+  rw [heq]
+  exact hsum.div_const _
+
+lemma tsum_nuB_tilt (θ : ℝ) : (∑' b : ℕ, nuB_tilt θ b) = 1 := by
+  have hM : nuB_mgf θ ≠ 0 := ne_of_gt (nuB_mgf_pos θ)
+  have hsum : Summable (fun b : ℕ => nuB b * (Real.exp θ) ^ b) := summable_nuB_r _
+  have heq : nuB_tilt θ = fun b : ℕ => (nuB b * (Real.exp θ) ^ b) / nuB_mgf θ := by
+    funext b
+    unfold nuB_tilt
+    rw [mul_comm θ (b:ℝ), Real.exp_nat_mul]
+  have heq2 : (fun b : ℕ => nuB b * (Real.exp θ) ^ b / nuB_mgf θ)
+      = fun b : ℕ => (nuB_mgf θ)⁻¹ * (nuB b * (Real.exp θ) ^ b) := by
+    funext b; rw [div_eq_inv_mul]
+  have hnu : (∑' b : ℕ, nuB b * (Real.exp θ) ^ b) = nuB_mgf θ := by
+    rw [tsum_nuB_r]
+    unfold nuB_mgf
+    have e4 : (Real.exp θ) ^ 4 = Real.exp (4 * θ) := (Real.exp_nat_mul θ 4).symm
+    have e5 : (Real.exp θ) ^ 5 = Real.exp (5 * θ) := (Real.exp_nat_mul θ 5).symm
+    rw [e4, e5]
+  rw [heq, heq2, hsum.tsum_mul_left, hnu, inv_mul_cancel₀ hM]
+
+/-- The tilted μB is the mixture of the tilted νB and tilted τB. -/
+lemma muB_tilt_mixture (θ : ℝ) (hθ : θ < Real.log 2) (b : ℕ) :
+    muB_tilt θ b = ((1 / 3) * nuB_mgf θ / muB_mgf θ) * nuB_tilt θ b
+      + (1 - (1 / 3) * nuB_mgf θ / muB_mgf θ) * tauB_tilt θ b := by
+  have hM : muB_mgf θ ≠ 0 := ne_of_gt (muB_mgf_pos θ hθ)
+  have hN : nuB_mgf θ ≠ 0 := ne_of_gt (nuB_mgf_pos θ)
+  have hT : tauB_mgf θ ≠ 0 := ne_of_gt (tauB_mgf_pos θ hθ)
+  unfold muB_tilt nuB_tilt tauB_tilt
+  rw [muB_mixture]
+  field_simp
+  unfold muB_mgf
+  ring
+
+lemma muB_tilt_identity (θ : ℝ) (hθ : θ < Real.log 2) :
+    ∀ n : ℕ, 1 ≤ n → ∀ u : ℕ,
+      fiberT muB n u = Real.exp (-θ * (u:ℝ)) * (muB_mgf θ) ^ n * fiberT (muB_tilt θ) n u := by
+  have hM : muB_mgf θ ≠ 0 := ne_of_gt (muB_mgf_pos θ hθ)
+  intro n hn
+  induction n, hn using Nat.le_induction with
+  | base =>
+    intro u
+    rw [fiberT_one, fiberT_one]
+    show muB u = Real.exp (-θ * (u:ℝ)) * (muB_mgf θ) ^ 1 * muB_tilt θ u
+    have hexp : Real.exp (-θ * (u:ℝ)) * Real.exp (θ * (u:ℝ)) = 1 := by
+      rw [← Real.exp_add]
+      simp
+    rw [pow_one]
+    calc muB u = Real.exp (-θ * (u:ℝ)) * Real.exp (θ * (u:ℝ)) * muB u := by
+            rw [hexp]; simp
+      _ = Real.exp (-θ * (u:ℝ)) * (muB_mgf θ) * muB_tilt θ u := by
+            unfold muB_tilt
+            rw [mul_assoc (Real.exp (-θ * (u:ℝ))) (muB_mgf θ)
+              (muB u * Real.exp (θ * (u:ℝ)) / muB_mgf θ), mul_div_cancel₀ _ hM]
+            ring
+  | succ n hn ih =>
+    intro u
+    rw [fiberT_cons_sub muB summable_muB muB_nonneg muB_zero hn u,
+      fiberT_cons_sub (muB_tilt θ) (summable_muB_tilt θ hθ) (muB_tilt_nonneg θ hθ)
+        (muB_tilt_zero θ hθ) hn u]
+    have hsum1 : Summable (fun b : ℕ => muB b * fiberT muB n (u - b)) := by
+      apply Summable.of_nonneg_of_le (f := muB)
+      · intro b
+        exact mul_nonneg (muB_nonneg b) (fiberT_nonneg muB muB_nonneg n (u - b))
+      · intro b
+        calc muB b * fiberT muB n (u - b) ≤ muB b * 1 :=
+              mul_le_mul_of_nonneg_left
+                (fiberT_le_one muB muB_nonneg summable_muB tsum_muB n (u - b)) (muB_nonneg b)
+          _ = muB b := mul_one _
+      · exact summable_muB
+    have hsum2 : Summable (fun b : ℕ => muB_tilt θ b * fiberT (muB_tilt θ) n (u - b)) := by
+      apply Summable.of_nonneg_of_le (f := muB_tilt θ)
+      · intro b
+        exact mul_nonneg (muB_tilt_nonneg θ hθ b)
+          (fiberT_nonneg (muB_tilt θ) (muB_tilt_nonneg θ hθ) n (u - b))
+      · intro b
+        calc muB_tilt θ b * fiberT (muB_tilt θ) n (u - b) ≤ muB_tilt θ b * 1 :=
+              mul_le_mul_of_nonneg_left
+                (fiberT_le_one (muB_tilt θ) (muB_tilt_nonneg θ hθ)
+                  (summable_muB_tilt θ hθ) (tsum_muB_tilt θ hθ) n (u - b))
+                (muB_tilt_nonneg θ hθ b)
+          _ = muB_tilt θ b := mul_one _
+      · exact summable_muB_tilt θ hθ
+    have hpt : ∀ b : ℕ, muB b * fiberT muB n (u - b)
+        = Real.exp (-θ * (u:ℝ)) * (muB_mgf θ) ^ (n + 1)
+          * (muB_tilt θ b * fiberT (muB_tilt θ) n (u - b)) := by
+      intro b
+      by_cases hle : b ≤ u
+      · have hcast : ((u - b : ℕ) : ℝ) = (u:ℝ) - (b:ℝ) := Nat.cast_sub hle
+        have hih := ih (u - b)
+        rw [hcast] at hih
+        have hexp1 : Real.exp (-θ * ((u:ℝ) - (b:ℝ)))
+            = Real.exp (-θ * (u:ℝ)) * Real.exp (θ * (b:ℝ)) := by
+          rw [← Real.exp_add]
+          congr 1
+          ring
+        have htilt : muB b * Real.exp (θ * (b:ℝ)) = muB_mgf θ * muB_tilt θ b := by
+          unfold muB_tilt
+          rw [mul_div_cancel₀ _ hM]
+        calc muB b * fiberT muB n (u - b)
+            = muB b * (Real.exp (-θ * ((u:ℝ) - (b:ℝ))) * (muB_mgf θ) ^ n
+                * fiberT (muB_tilt θ) n (u - b)) := by rw [hih]
+          _ = Real.exp (-θ * (u:ℝ)) * (muB b * Real.exp (θ * (b:ℝ))) * (muB_mgf θ) ^ n
+                * fiberT (muB_tilt θ) n (u - b) := by
+              rw [hexp1]; ring
+          _ = Real.exp (-θ * (u:ℝ)) * (muB_mgf θ * muB_tilt θ b) * (muB_mgf θ) ^ n
+                * fiberT (muB_tilt θ) n (u - b) := by rw [htilt]
+          _ = Real.exp (-θ * (u:ℝ)) * (muB_mgf θ) ^ (n + 1)
+                * (muB_tilt θ b * fiberT (muB_tilt θ) n (u - b)) := by
+              rw [pow_succ]; ring
+      · have hub : u - b = 0 := by omega
+        rw [hub, fiberT_zero_sum muB muB_zero hn,
+          fiberT_zero_sum (muB_tilt θ) (muB_tilt_zero θ hθ) hn]
+        simp
+    rw [tsum_congr hpt]
+    exact hsum2.tsum_mul_left _
+
+
+/-! ### The μB tilted peak. -/
+
+/-- Convolution bound by the second component. -/
+lemma convFiber_symm (B R : ℕ → ℝ)
+    (hB : ∀ b, 0 ≤ B b) (hR : ∀ b, 0 ≤ R b)
+    (hBs : Summable B) (hBsum : ∑' b, B b = 1)
+    (hRs : Summable R) (hRsum : ∑' b, R b = 1)
+    (C : ℝ) (hC : 0 ≤ C) (k m u : ℕ)
+    (hRm : ∀ s, fiberT R m s ≤ C) :
+    convFiber B R k m u ≤ C := by
+  have hfin : convFiber B R k m u
+      = ∑ s ∈ Finset.range (u + 1), fiberT B k s * fiberT R m (u - s) := by
+    unfold convFiber
+    rw [tsum_eq_sum (s := Finset.range (u + 1))]
+    · apply Finset.sum_congr rfl
+      intro s hs
+      have hsle : s ≤ u := by
+        have hmem := Finset.mem_range.mp hs
+        omega
+      rw [if_pos hsle]
+    · intro s hs
+      rw [if_neg (fun h => hs (Finset.mem_range.mpr (by omega)))]
+  rw [hfin]
+  have hsum_le : (∑ s ∈ Finset.range (u + 1), fiberT B k s) ≤ 1 := by
+    calc (∑ s ∈ Finset.range (u + 1), fiberT B k s)
+        ≤ ∑' s, fiberT B k s :=
+          (summable_fiberT B hB hBs hBsum k).sum_le_tsum _ (fun s _ => fiberT_nonneg B hB k s)
+      _ = 1 := fiberT_total B hB hBs hBsum k
+  calc (∑ s ∈ Finset.range (u + 1), fiberT B k s * fiberT R m (u - s))
+      ≤ ∑ s ∈ Finset.range (u + 1), fiberT B k s * C := by
+        apply Finset.sum_le_sum
+        intro s hs
+        exact mul_le_mul_of_nonneg_left (hRm (u - s)) (fiberT_nonneg B hB k s)
+    _ = (∑ s ∈ Finset.range (u + 1), fiberT B k s) * C := by
+        rw [Finset.sum_mul]
+    _ ≤ 1 * C := mul_le_mul_of_nonneg_right hsum_le hC
+    _ = C := one_mul _
+
+lemma tauB_mgf_ge (θ : ℝ) (hθ : θ < Real.log 2) (hθ1 : -(1/4 : ℝ) ≤ θ) (hθ2 : θ ≤ 1/4) :
+    (3/10 : ℝ) ≤ tauB_mgf θ := by
+  rw [← tauB_mgf_eq θ hθ]
+  have hexp2 : Real.exp θ < 2 := by
+    rw [← Real.exp_log (show (0:ℝ) < 2 by norm_num)]
+    exact Real.exp_lt_exp.mpr hθ
+  have hsum := summable_tauB_r (Real.exp θ) (Real.exp_pos θ) hexp2
+  have h2 : tauB 2 * (Real.exp θ) ^ 2 ≤ ∑' b : ℕ, tauB b * (Real.exp θ) ^ b := by
+    apply hsum.le_tsum 2
+    intro j _
+    exact mul_nonneg (tauB_nonneg j) (by positivity)
+  have hge : (3/10 : ℝ) ≤ tauB 2 * (Real.exp θ) ^ 2 := by
+    have hneg : (3/5 : ℝ) ≤ Real.exp (-(1/2) : ℝ) := by
+      rw [Real.exp_neg, ← one_div]
+      have h := one_div_le_one_div_of_le (Real.exp_pos (1/2 : ℝ)) exp_half_le_five_thirds
+      have h53 : (1:ℝ) / (5/3) = 3/5 := by norm_num
+      rwa [h53] at h
+    have h1 : (3/5 : ℝ) ≤ Real.exp (2 * θ) :=
+      le_trans hneg (Real.exp_le_exp.mpr (by linarith))
+    have h2e : (Real.exp θ) ^ 2 = Real.exp (2 * θ) := (Real.exp_nat_mul θ 2).symm
+    rw [tauB_two, h2e]
+    have h3 : (1/2 : ℝ) * (3/5) ≤ (1/2) * Real.exp (2 * θ) :=
+      mul_le_mul_of_nonneg_left h1 (by norm_num)
+    linarith [h3]
+  linarith [h2, hge]
+
+lemma nuB_mgf_le (θ : ℝ) (hθ1 : -(1/4 : ℝ) ≤ θ) (hθ2 : θ ≤ 1/4) :
+    nuB_mgf θ ≤ 7 / 2 := by
+  unfold nuB_mgf
+  have he1 : Real.exp (1:ℝ) ≤ 3 := by
+    have h := Real.exp_one_lt_d9
+    linarith
+  have h4 : Real.exp (4 * θ) ≤ Real.exp (1:ℝ) :=
+    Real.exp_le_exp.mpr (by linarith)
+  have h5 : Real.exp (5 * θ) ≤ Real.exp (1:ℝ) * Real.exp (1/4 : ℝ) := by
+    have h51 : Real.exp (5 * θ) ≤ Real.exp (5/4 : ℝ) :=
+      Real.exp_le_exp.mpr (by linarith)
+    have h52 : Real.exp (5/4 : ℝ) = Real.exp (1:ℝ) * Real.exp (1/4 : ℝ) := by
+      rw [← Real.exp_add]
+      congr 1
+      ring
+    rw [h52] at h51
+    exact h51
+  have hq : Real.exp (1/4 : ℝ) ≤ 13/10 := exp_quarter_le
+  have h5' : Real.exp (5 * θ) ≤ 39/10 := by
+    calc Real.exp (5 * θ) ≤ Real.exp (1:ℝ) * Real.exp (1/4 : ℝ) := h5
+      _ ≤ 3 * (13/10) := mul_le_mul he1 hq (Real.exp_nonneg _) (by norm_num)
+      _ = 39/10 := by norm_num
+  linarith [h4, h5', he1]
+
+lemma muB_mgf_le (θ : ℝ) (hθ1 : -(1/4 : ℝ) ≤ θ) (hθ2 : θ ≤ 1/4) :
+    muB_mgf θ ≤ 13 / 2 := by
+  unfold muB_mgf
+  have hnu := nuB_mgf_le θ hθ1 hθ2
+  have htau := tauB_mgf_le θ hθ1 hθ2
+  linarith
+
+lemma one_sub_q_ge (θ : ℝ) (hθ : θ < Real.log 2) (hθ1 : -(1/4 : ℝ) ≤ θ) (hθ2 : θ ≤ 1/4) :
+    (2/65 : ℝ) ≤ 1 - (1/3) * nuB_mgf θ / muB_mgf θ := by
+  have hM : 0 < muB_mgf θ := muB_mgf_pos θ hθ
+  have htau : (3/10 : ℝ) ≤ tauB_mgf θ := tauB_mgf_ge θ hθ hθ1 hθ2
+  have hmu := muB_mgf_le θ hθ1 hθ2
+  have hq : 1 - (1/3) * nuB_mgf θ / muB_mgf θ = ((2/3) * tauB_mgf θ) / muB_mgf θ := by
+    field_simp
+    unfold muB_mgf
+    ring
+  rw [hq, le_div_iff₀ hM]
+  have h1 : (2/65 : ℝ) * muB_mgf θ ≤ (2/65) * (13/2) :=
+    mul_le_mul_of_nonneg_left hmu (by norm_num)
+  have h2 : (2/3 : ℝ) * tauB_mgf θ ≥ (2/3) * (3/10) :=
+    mul_le_mul_of_nonneg_left htau (by norm_num)
+  linarith [h1, h2]
+
+/-- The tilted μB peak: `fiberT (muB_tilt θ) n u ≤ 15000 / √(n+1)`. -/
+lemma muB_tilted_peak (θ : ℝ) (hθ : θ < Real.log 2) (hθ1 : -(1/4 : ℝ) ≤ θ) (hθ2 : θ ≤ 1/4) :
+    ∀ n : ℕ, 1 ≤ n → ∀ u : ℕ,
+      fiberT (muB_tilt θ) n u ≤ 15000 / Real.sqrt ((n:ℝ) + 1) := by
+  set q : ℝ := (1/3) * nuB_mgf θ / muB_mgf θ with hqdef
+  have hM : 0 < muB_mgf θ := muB_mgf_pos θ hθ
+  have hN : 0 < nuB_mgf θ := nuB_mgf_pos θ
+  have hT : 0 < tauB_mgf θ := tauB_mgf_pos θ hθ
+  have hq0 : 0 < q := by
+    rw [hqdef]
+    exact div_pos (mul_pos (by norm_num) hN) hM
+  have hq1 : q ≤ 1 := by
+    rw [hqdef, div_le_one hM]
+    unfold muB_mgf
+    have htnn : (0:ℝ) ≤ (2/3) * tauB_mgf θ := by positivity
+    linarith
+  have h1q0 : 0 < 1 - q := by
+    have h := one_sub_q_ge θ hθ hθ1 hθ2
+    rw [← hqdef] at h
+    linarith
+  have h1q1 : 1 - q ≤ 1 := by linarith
+  have h1qge : (2/65 : ℝ) ≤ 1 - q := by
+    have h := one_sub_q_ge θ hθ hθ1 hθ2
+    rw [← hqdef] at h
+    exact h
+  intro n hn u
+  have hfun : muB_tilt θ = fun b => q * nuB_tilt θ b + (1 - q) * tauB_tilt θ b := by
+    funext b
+    exact muB_tilt_mixture θ hθ b
+  rw [hfun]
+  rw [fiberT_mixture (nuB_tilt θ) (tauB_tilt θ) (summable_nuB_tilt θ)
+    (nuB_tilt_nonneg θ) (nuB_tilt_zero θ) (tsum_nuB_tilt θ)
+    (summable_tauB_tilt θ hθ) (tauB_tilt_nonneg θ hθ) (tauB_tilt_zero θ hθ)
+    (tsum_tauB_tilt θ hθ) q (le_of_lt hq0) hq1 n hn u]
+  have hn1 : (0:ℝ) < (n:ℝ) + 1 := by
+    have h0 : (0:ℝ) ≤ (n:ℝ) := Nat.cast_nonneg _
+    linarith
+  have hsp : (0:ℝ) < Real.sqrt ((n:ℝ) + 1) := Real.sqrt_pos.mpr hn1
+  have hkey : ∀ k : ℕ, k ≤ n →
+      convFiber (nuB_tilt θ) (tauB_tilt θ) k (n - k) u
+        ≤ 2500 / Real.sqrt (((n - k : ℕ) : ℝ) + 1) := by
+    intro k hk
+    apply convFiber_symm (nuB_tilt θ) (tauB_tilt θ) (nuB_tilt_nonneg θ)
+      (tauB_tilt_nonneg θ hθ) (summable_nuB_tilt θ) (tsum_nuB_tilt θ)
+      (summable_tauB_tilt θ hθ) (tsum_tauB_tilt θ hθ)
+      (2500 / Real.sqrt (((n - k : ℕ) : ℝ) + 1)) (by positivity) k (n - k) u
+    intro s
+    by_cases hkm : 1 ≤ n - k
+    · exact tilted_peak θ hθ hθ1 hθ2 (n - k) hkm s
+    · have hnk : n - k = 0 := by omega
+      rw [hnk]
+      have h0 : fiberT (tauB_tilt θ) 0 s = if s = 0 then 1 else 0 := fiberT_zero _ s
+      rw [h0]
+      by_cases hs : s = 0
+      · rw [if_pos hs]
+        have h1 : Real.sqrt (((0 : ℕ) : ℝ) + 1) = 1 := by simp
+        rw [h1]
+        norm_num
+      · rw [if_neg hs]
+        positivity
+  calc (∑ k ∈ Finset.range (n + 1), (Nat.choose n k : ℝ) * q ^ k * (1 - q) ^ (n - k)
+        * convFiber (nuB_tilt θ) (tauB_tilt θ) k (n - k) u)
+      ≤ ∑ k ∈ Finset.range (n + 1), (Nat.choose n k : ℝ) * q ^ k * (1 - q) ^ (n - k)
+        * (2500 / Real.sqrt (((n - k : ℕ) : ℝ) + 1)) := by
+        apply Finset.sum_le_sum
+        intro k hk
+        apply mul_le_mul_of_nonneg_left _ _
+        · exact hkey k (by have hmem := Finset.mem_range.mp hk; omega)
+        · exact mul_nonneg (mul_nonneg (Nat.cast_nonneg _) (pow_nonneg (le_of_lt hq0) _))
+            (pow_nonneg (by linarith) _)
+    _ = 2500 * ∑ k ∈ Finset.range (n + 1), (Nat.choose n k : ℝ) * q ^ k * (1 - q) ^ (n - k)
+        / Real.sqrt (((n - k : ℕ) : ℝ) + 1) := by
+        rw [Finset.mul_sum]
+        apply Finset.sum_congr rfl
+        intro k hk
+        ring
+    _ = 2500 * ∑ k ∈ Finset.range (n + 1), (Nat.choose n k : ℝ) * (1 - q) ^ k * q ^ (n - k)
+        / Real.sqrt ((k : ℝ) + 1) := by
+        congr 1
+        rw [← Finset.sum_range_reflect (fun j => (Nat.choose n j : ℝ) * (1 - q) ^ j * q ^ (n - j)
+          / Real.sqrt ((j : ℝ) + 1)) (n + 1)]
+        apply Finset.sum_congr rfl
+        intro k hk
+        have hk_le : k ≤ n := by have hmem := Finset.mem_range.mp hk; omega
+        have e : n + 1 - 1 - k = n - k := by omega
+        rw [e, Nat.sub_sub_self hk_le, Nat.choose_symm hk_le]
+        ring
+    _ ≤ 2500 * (1 / Real.sqrt (((n : ℝ) + 1) * (1 - q))) := by
+        apply mul_le_mul_of_nonneg_left _ (by norm_num)
+        have hrec := recip_sqrt_binom_sum (1 - q) h1q0 h1q1 n
+        have heq : (∑ k ∈ Finset.range (n + 1), (Nat.choose n k : ℝ) * (1 - q) ^ k * q ^ (n - k)
+            / Real.sqrt ((k : ℝ) + 1))
+            = ∑ k ∈ Finset.range (n + 1), (Nat.choose n k : ℝ) * (1 - q) ^ k
+              * (1 - (1 - q)) ^ (n - k) / Real.sqrt ((k : ℝ) + 1) := by
+          apply Finset.sum_congr rfl
+          intro k hk
+          rw [show (1:ℝ) - (1 - q) = q by ring]
+        rw [heq]
+        exact hrec
+    _ ≤ 15000 / Real.sqrt ((n : ℝ) + 1) := by
+        have h1qpos : (0:ℝ) < 1 - q := h1q0
+        have hsqrt2 : Real.sqrt (2/65 : ℝ) ≤ Real.sqrt (1 - q) := Real.sqrt_le_sqrt h1qge
+        have hsq6 : (6 * Real.sqrt (2/65 : ℝ)) ^ 2 = 72/65 := by
+          rw [mul_pow, Real.sq_sqrt (by norm_num : (0:ℝ) ≤ 2/65)]
+          norm_num
+        have h6 : (1:ℝ) ≤ 6 * Real.sqrt (2/65 : ℝ) := by
+          have hnn : (0:ℝ) ≤ 6 * Real.sqrt (2/65 : ℝ) := by positivity
+          have hle : (1:ℝ) ^ 2 ≤ (6 * Real.sqrt (2/65 : ℝ)) ^ 2 := by
+            rw [one_pow, hsq6]; norm_num
+          exact (sq_le_sq₀ (by norm_num : (0:ℝ) ≤ 1) hnn).mp hle
+        have h6q : (1:ℝ) / 6 ≤ Real.sqrt (1 - q) := by
+          have h6' : (1:ℝ) ≤ 6 * Real.sqrt (1 - q) :=
+            le_trans h6 (mul_le_mul_of_nonneg_left hsqrt2 (by norm_num))
+          linarith
+        have hT : Real.sqrt (((n : ℝ) + 1) * (1 - q))
+            = Real.sqrt ((n : ℝ) + 1) * Real.sqrt (1 - q) :=
+          Real.sqrt_mul (by positivity) _
+        rw [hT, mul_one_div]
+        rw [div_le_div_iff₀ (mul_pos hsp (Real.sqrt_pos.mpr h1qpos)) hsp]
+        have h1 : (2500:ℝ) ≤ 15000 * Real.sqrt (1 - q) := by linarith [h6q]
+        calc (2500:ℝ) * Real.sqrt ((n : ℝ) + 1)
+            ≤ (15000 * Real.sqrt (1 - q)) * Real.sqrt ((n : ℝ) + 1) :=
+              mul_le_mul_of_nonneg_right h1 (Real.sqrt_nonneg _)
+          _ = 15000 * (Real.sqrt ((n : ℝ) + 1) * Real.sqrt (1 - q)) := by ring
+
+/-! ### The μB tilted second moment, MGF envelope, and local bound. -/
+
+lemma tsum_b2_nuB_rho :
+    (∑' b : ℕ, (b : ℝ) ^ 2 * nuB b * (Real.exp (1/4 : ℝ)) ^ b)
+      = (16 * (Real.exp (1/4 : ℝ)) ^ 4 + 25 * (Real.exp (1/4 : ℝ)) ^ 5) / 2 := by
+  have heq : (fun b : ℕ => (b : ℝ) ^ 2 * nuB b * (Real.exp (1/4 : ℝ)) ^ b)
+      = (fun b : ℕ => (8 : ℝ) * (Real.exp (1/4 : ℝ)) ^ 4 * (if b = 4 then (1:ℝ) else 0)
+          + (25 / 2 : ℝ) * (Real.exp (1/4 : ℝ)) ^ 5 * (if b = 5 then (1:ℝ) else 0)) := by
+    funext b
+    unfold nuB
+    by_cases h4 : b = 4
+    · rw [h4]; norm_num
+    · by_cases h5 : b = 5
+      · rw [h5]; norm_num
+      · rw [if_neg h4, if_neg h5]; simp
+  have h4 : (∑' b : ℕ, (if b = 4 then (1:ℝ) else 0)) = 1 := by
+    rw [tsum_eq_single 4 (by intro b hb; rw [ite_eq_right]; exact fun h => hb (by omega))]; simp
+  have h5 : (∑' b : ℕ, (if b = 5 then (1:ℝ) else 0)) = 1 := by
+    rw [tsum_eq_single 5 (by intro b hb; rw [ite_eq_right]; exact fun h => hb (by omega))]; simp
+  rw [heq, Summable.tsum_add ((summable_ite_single 4).mul_left _)
+    ((summable_ite_single 5).mul_left _),
+    (summable_ite_single 4).tsum_mul_left, (summable_ite_single 5).tsum_mul_left, h4, h5]
+  ring
+
+lemma tsum_b2_nuB_rho_le :
+    (∑' b : ℕ, (b : ℝ) ^ 2 * nuB b * (Real.exp (1/4 : ℝ)) ^ b) ≤ 70 := by
+  rw [tsum_b2_nuB_rho]
+  have hq : Real.exp (1/4 : ℝ) ≤ 13/10 := exp_quarter_le
+  have hq0 : (0:ℝ) ≤ Real.exp (1/4 : ℝ) := Real.exp_nonneg _
+  have h4 : (Real.exp (1/4 : ℝ)) ^ 4 ≤ (13/10 : ℝ) ^ 4 :=
+    pow_le_pow_left₀ hq0 hq 4
+  have h5 : (Real.exp (1/4 : ℝ)) ^ 5 ≤ (13/10 : ℝ) ^ 5 :=
+    pow_le_pow_left₀ hq0 hq 5
+  have hle : (16 * (Real.exp (1/4 : ℝ)) ^ 4 + 25 * (Real.exp (1/4 : ℝ)) ^ 5) / 2
+      ≤ (16 * (13/10 : ℝ) ^ 4 + 25 * (13/10 : ℝ) ^ 5) / 2 := by
+    apply div_le_div_of_nonneg_right _ (by norm_num)
+    · exact add_le_add (mul_le_mul_of_nonneg_left h4 (by norm_num))
+        (mul_le_mul_of_nonneg_left h5 (by norm_num))
+  have hnum : (16 * (13/10 : ℝ) ^ 4 + 25 * (13/10 : ℝ) ^ 5) / 2 ≤ 70 := by norm_num
+  exact le_trans hle hnum
+
+lemma summable_b2_muB_rho :
+    Summable (fun b : ℕ => (b : ℝ) ^ 2 * muB b * (Real.exp (1/4 : ℝ)) ^ b) := by
+  have heq : (fun b : ℕ => (b : ℝ) ^ 2 * muB b * (Real.exp (1/4 : ℝ)) ^ b)
+      = (fun b : ℕ => (1 / 3 : ℝ) * ((b : ℝ) ^ 2 * nuB b * (Real.exp (1/4 : ℝ)) ^ b)
+          + (2 / 3 : ℝ) * ((b : ℝ) ^ 2 * tauB b * (Real.exp (1/4 : ℝ)) ^ b)) := by
+    funext b
+    rw [muB_mixture]
+    ring
+  have hsnu : Summable (fun b : ℕ => (b : ℝ) ^ 2 * nuB b * (Real.exp (1/4 : ℝ)) ^ b) := by
+    have heq2 : (fun b : ℕ => (b : ℝ) ^ 2 * nuB b * (Real.exp (1/4 : ℝ)) ^ b)
+        = (fun b : ℕ => (8 : ℝ) * (Real.exp (1/4 : ℝ)) ^ 4 * (if b = 4 then (1:ℝ) else 0)
+            + (25 / 2 : ℝ) * (Real.exp (1/4 : ℝ)) ^ 5 * (if b = 5 then (1:ℝ) else 0)) := by
+      funext b
+      unfold nuB
+      by_cases h4 : b = 4
+      · rw [h4]; norm_num
+      · by_cases h5 : b = 5
+        · rw [h5]; norm_num
+        · rw [if_neg h4, if_neg h5]; simp
+    rw [heq2]
+    exact ((summable_ite_single 4).mul_left _).add ((summable_ite_single 5).mul_left _)
+  rw [heq]
+  exact (hsnu.mul_left (1 / 3)).add (summable_b2_tauB_rho.mul_left (2 / 3))
+
+lemma tsum_b2_muB_rho_le :
+    (∑' b : ℕ, (b : ℝ) ^ 2 * muB b * (Real.exp (1/4 : ℝ)) ^ b) ≤ 250 := by
+  have heq : (fun b : ℕ => (b : ℝ) ^ 2 * muB b * (Real.exp (1/4 : ℝ)) ^ b)
+      = (fun b : ℕ => (1 / 3 : ℝ) * ((b : ℝ) ^ 2 * nuB b * (Real.exp (1/4 : ℝ)) ^ b)
+          + (2 / 3 : ℝ) * ((b : ℝ) ^ 2 * tauB b * (Real.exp (1/4 : ℝ)) ^ b)) := by
+    funext b
+    rw [muB_mixture]
+    ring
+  have hsnu : Summable (fun b : ℕ => (b : ℝ) ^ 2 * nuB b * (Real.exp (1/4 : ℝ)) ^ b) := by
+    have heq2 : (fun b : ℕ => (b : ℝ) ^ 2 * nuB b * (Real.exp (1/4 : ℝ)) ^ b)
+        = (fun b : ℕ => (8 : ℝ) * (Real.exp (1/4 : ℝ)) ^ 4 * (if b = 4 then (1:ℝ) else 0)
+            + (25 / 2 : ℝ) * (Real.exp (1/4 : ℝ)) ^ 5 * (if b = 5 then (1:ℝ) else 0)) := by
+      funext b
+      unfold nuB
+      by_cases h4 : b = 4
+      · rw [h4]; norm_num
+      · by_cases h5 : b = 5
+        · rw [h5]; norm_num
+        · rw [if_neg h4, if_neg h5]; simp
+    rw [heq2]
+    exact ((summable_ite_single 4).mul_left _).add ((summable_ite_single 5).mul_left _)
+  rw [heq, Summable.tsum_add (hsnu.mul_left (1 / 3))
+    (summable_b2_tauB_rho.mul_left (2 / 3)), hsnu.tsum_mul_left,
+    summable_b2_tauB_rho.tsum_mul_left]
+  have hnu := tsum_b2_nuB_rho_le
+  have htau := tsum_b2_tauB_rho_le
+  linarith [hnu, htau]
+
+lemma muB_mgf_log_le (θ : ℝ) (hθ1 : -(1/4 : ℝ) ≤ θ) (hθ2 : θ ≤ 1/4) :
+    Real.log (muB_mgf θ) ≤ (13/3) * θ + 125 * θ ^ 2 := by
+  have hθlog : θ < Real.log 2 := by linarith [log_two_ge_half]
+  have hM : 0 < muB_mgf θ := muB_mgf_pos θ hθlog
+  have hexp2 : Real.exp θ < 2 := by
+    rw [← Real.exp_log (show (0:ℝ) < 2 by norm_num)]
+    exact Real.exp_lt_exp.mpr hθlog
+  have hθabs : |θ| ≤ 1/4 := abs_le.mpr ⟨hθ1, hθ2⟩
+  have hterm : ∀ b : ℕ, muB b * (Real.exp θ) ^ b
+      ≤ muB b + θ * ((b : ℝ) * muB b)
+        + (θ ^ 2 / 2) * ((b : ℝ) ^ 2 * muB b * (Real.exp (1/4 : ℝ)) ^ b) := by
+    intro b
+    have hb0 : (0:ℝ) ≤ muB b := muB_nonneg b
+    have hexp : (Real.exp θ) ^ b = Real.exp (θ * (b : ℝ)) := by
+      rw [← Real.exp_nat_mul, mul_comm]
+    have hexp_le : Real.exp |θ * (b : ℝ)| ≤ (Real.exp (1/4 : ℝ)) ^ b := by
+      have h1 : Real.exp |θ * (b : ℝ)| ≤ Real.exp ((b : ℝ) * (1/4 : ℝ)) := by
+        apply Real.exp_le_exp.mpr
+        have hbn : |(b : ℝ)| = (b : ℝ) := abs_of_nonneg (Nat.cast_nonneg b)
+        rw [abs_mul, hbn]
+        calc |θ| * (b : ℝ) ≤ (1/4) * (b : ℝ) :=
+              mul_le_mul_of_nonneg_right hθabs (Nat.cast_nonneg b)
+          _ = (b : ℝ) * (1/4) := by ring
+      have h2 : Real.exp ((b : ℝ) * (1/4 : ℝ)) = (Real.exp (1/4 : ℝ)) ^ b := by
+        rw [← Real.exp_nat_mul]
+      rw [h2] at h1
+      exact h1
+    rw [hexp]
+    calc muB b * Real.exp (θ * (b : ℝ))
+        ≤ muB b * (1 + θ * (b : ℝ)
+            + ((θ * (b : ℝ)) ^ 2 / 2) * (Real.exp (1/4 : ℝ)) ^ b) := by
+          apply mul_le_mul_of_nonneg_left _ hb0
+          calc Real.exp (θ * (b : ℝ))
+              ≤ 1 + θ * (b : ℝ) + ((θ * (b : ℝ)) ^ 2 / 2) * Real.exp |θ * (b : ℝ)| :=
+                exp_le_one_add_sq _
+            _ ≤ 1 + θ * (b : ℝ) + ((θ * (b : ℝ)) ^ 2 / 2) * (Real.exp (1/4 : ℝ)) ^ b := by
+                apply add_le_add_right
+                exact mul_le_mul_of_nonneg_left hexp_le (by positivity)
+      _ = muB b + θ * ((b : ℝ) * muB b)
+          + (θ ^ 2 / 2) * ((b : ℝ) ^ 2 * muB b * (Real.exp (1/4 : ℝ)) ^ b) := by ring
+  have hsum_le : (∑' b : ℕ, muB b * (Real.exp θ) ^ b)
+      ≤ (∑' b : ℕ, (muB b + θ * ((b : ℝ) * muB b)
+          + (θ ^ 2 / 2) * ((b : ℝ) ^ 2 * muB b * (Real.exp (1/4 : ℝ)) ^ b))) := by
+    apply Summable.tsum_le_tsum hterm
+    · exact summable_muB_r (Real.exp θ) (Real.exp_pos θ) hexp2
+    · exact (summable_muB.add (summable_b_muB.mul_left θ)).add
+        (summable_b2_muB_rho.mul_left (θ ^ 2 / 2))
+  have htsum_rhs : (∑' b : ℕ, (muB b + θ * ((b : ℝ) * muB b)
+      + (θ ^ 2 / 2) * ((b : ℝ) ^ 2 * muB b * (Real.exp (1/4 : ℝ)) ^ b)))
+      = 1 + θ * (13/3)
+        + (θ ^ 2 / 2) * (∑' b : ℕ, (b : ℝ) ^ 2 * muB b * (Real.exp (1/4 : ℝ)) ^ b) := by
+    rw [Summable.tsum_add (summable_muB.add (summable_b_muB.mul_left θ))
+        (summable_b2_muB_rho.mul_left (θ ^ 2 / 2)),
+      Summable.tsum_add summable_muB (summable_b_muB.mul_left θ),
+      (summable_b_muB).tsum_mul_left θ,
+      (summable_b2_muB_rho).tsum_mul_left (θ ^ 2 / 2),
+      tsum_muB, tsum_b_muB]
+  have hMle : muB_mgf θ ≤ 1 + (13/3) * θ + 125 * θ ^ 2 := by
+    rw [← muB_mgf_eq θ hθlog]
+    calc (∑' b : ℕ, muB b * (Real.exp θ) ^ b)
+        ≤ (∑' b : ℕ, (muB b + θ * ((b : ℝ) * muB b)
+            + (θ ^ 2 / 2) * ((b : ℝ) ^ 2 * muB b * (Real.exp (1/4 : ℝ)) ^ b))) := hsum_le
+      _ = 1 + θ * (13/3)
+          + (θ ^ 2 / 2) * (∑' b : ℕ, (b : ℝ) ^ 2 * muB b * (Real.exp (1/4 : ℝ)) ^ b) :=
+            htsum_rhs
+      _ ≤ 1 + (13/3) * θ + 125 * θ ^ 2 := by
+          have hθ2nn : (0:ℝ) ≤ θ ^ 2 / 2 := by positivity
+          have hle : (θ ^ 2 / 2)
+              * (∑' b : ℕ, (b : ℝ) ^ 2 * muB b * (Real.exp (1/4 : ℝ)) ^ b)
+              ≤ (θ ^ 2 / 2) * 250 := mul_le_mul_of_nonneg_left tsum_b2_muB_rho_le hθ2nn
+          linarith [hle]
+  have h1y : (1:ℝ) + (13/3) * θ + 125 * θ ^ 2
+      ≤ Real.exp ((13/3) * θ + 125 * θ ^ 2) := by
+    have h := Real.add_one_le_exp ((13/3) * θ + 125 * θ ^ 2)
+    linarith [h]
+  have hlog : Real.log (muB_mgf θ) ≤ (13/3) * θ + 125 * θ ^ 2 := by
+    have h := Real.log_le_log hM (le_trans hMle h1y)
+    rwa [Real.log_exp] at h
+  exact hlog
+
+/-- The μB local bound, by tilting: `fiberT μB n u ≤ 15000 · chernoffEnv(n, (u − (13/3)n)/32) / √(n+1)`. -/
+lemma muB_local (n : ℕ) (hn : 1 ≤ n) (u : ℕ) :
+    fiberT muB n u ≤ 15000 * chernoffEnv (n : ℝ) ((1/32 : ℝ) * ((u : ℝ) - (13/3) * (n : ℝ)))
+      / Real.sqrt ((n : ℝ) + 1) := by
+  set y : ℝ := (u : ℝ) - (13/3) * (n : ℝ) with hy
+  have hnR : (0:ℝ) < (n : ℝ) := by exact_mod_cast hn
+  have hn1 : (0:ℝ) < (n : ℝ) + 1 := by
+    have h0 : (0:ℝ) ≤ (n : ℝ) := Nat.cast_nonneg n
+    linarith
+  have hsp : (0:ℝ) < Real.sqrt ((n : ℝ) + 1) := Real.sqrt_pos.mpr hn1
+  have hkey : ∀ θ : ℝ, |θ| ≤ 1/4 → θ < Real.log 2 →
+      fiberT muB n u ≤ 15000 * Real.exp (-θ * y + 125 * (n : ℝ) * θ ^ 2)
+        / Real.sqrt ((n : ℝ) + 1) := by
+    intro θ hθabs hθlog
+    have hθ1 : -(1/4 : ℝ) ≤ θ := (abs_le.mp hθabs).1
+    have hθ2 : θ ≤ 1/4 := (abs_le.mp hθabs).2
+    have hpeak := muB_tilted_peak θ hθlog hθ1 hθ2 n hn u
+    have henv := muB_mgf_log_le θ hθ1 hθ2
+    have hident := muB_tilt_identity θ hθlog n hn u
+    have hMle : muB_mgf θ ≤ Real.exp ((13/3) * θ + 125 * θ ^ 2) := by
+      rw [← Real.exp_log (muB_mgf_pos θ hθlog)]
+      exact Real.exp_le_exp.mpr henv
+    have hMn : (muB_mgf θ) ^ n ≤ Real.exp ((n : ℝ) * ((13/3) * θ + 125 * θ ^ 2)) := by
+      rw [Real.exp_nat_mul]
+      exact pow_le_pow_left₀ (le_of_lt (muB_mgf_pos θ hθlog)) hMle n
+    rw [hident]
+    calc Real.exp (-θ * (u : ℝ)) * (muB_mgf θ) ^ n * fiberT (muB_tilt θ) n u
+        ≤ Real.exp (-θ * (u : ℝ)) * Real.exp ((n : ℝ) * ((13/3) * θ + 125 * θ ^ 2))
+            * (15000 / Real.sqrt ((n : ℝ) + 1)) := by
+          exact mul_le_mul (mul_le_mul_of_nonneg_left hMn (Real.exp_nonneg _)) hpeak
+            (fiberT_nonneg (muB_tilt θ) (muB_tilt_nonneg θ hθlog) n u) (by positivity)
+      _ = 15000 * Real.exp (-θ * y + 125 * (n : ℝ) * θ ^ 2) / Real.sqrt ((n : ℝ) + 1) := by
+          have hexp : Real.exp (-θ * (u : ℝ))
+              * Real.exp ((n : ℝ) * ((13/3) * θ + 125 * θ ^ 2))
+              = Real.exp (-θ * y + 125 * (n : ℝ) * θ ^ 2) := by
+            rw [← Real.exp_add]
+            congr 1
+            have hu : (u : ℝ) = y + (13/3) * (n : ℝ) := by rw [hy]; ring
+            rw [hu]
+            ring
+          rw [hexp]
+          ring
+  have hfin : ∀ θ : ℝ, |θ| ≤ 1/4 → θ < Real.log 2 →
+      (-θ * y + 125 * (n : ℝ) * θ ^ 2)
+        ≤ -min (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y| →
+      fiberT muB n u ≤ 15000 * chernoffEnv (n : ℝ) ((1/32 : ℝ) * y)
+        / Real.sqrt ((n : ℝ) + 1) := by
+    intro θ hθabs hθlog hexp
+    have hb := hkey θ hθabs hθlog
+    have henv : Real.exp (-θ * y + 125 * (n : ℝ) * θ ^ 2)
+        ≤ chernoffEnv (n : ℝ) ((1/32 : ℝ) * y) := by
+      unfold chernoffEnv
+      exact Real.exp_le_exp.mpr hexp
+    calc fiberT muB n u
+        ≤ 15000 * Real.exp (-θ * y + 125 * (n : ℝ) * θ ^ 2) / Real.sqrt ((n : ℝ) + 1) := hb
+      _ ≤ 15000 * chernoffEnv (n : ℝ) ((1/32 : ℝ) * y) / Real.sqrt ((n : ℝ) + 1) := by
+          rw [div_eq_mul_inv, div_eq_mul_inv]
+          exact mul_le_mul_of_nonneg_right
+            (mul_le_mul_of_nonneg_left henv (by norm_num)) (inv_nonneg.mpr (le_of_lt hsp))
+  by_cases hsmall : |y| ≤ (125/2) * (n : ℝ)
+  · -- small deviation: θ = y / (250n), Gaussian regime
+    have hθabs : |y / (250 * (n : ℝ))| ≤ 1/4 := by
+      rw [abs_div,
+        abs_of_pos (show (0:ℝ) < 250 * (n : ℝ) from mul_pos (by norm_num) hnR),
+        div_le_iff₀ (show (0:ℝ) < 250 * (n : ℝ) from mul_pos (by norm_num) hnR)]
+      have e : (1/4 : ℝ) * (250 * (n : ℝ)) = (125/2) * (n : ℝ) := by ring
+      rw [e]
+      exact hsmall
+    have hθlog : y / (250 * (n : ℝ)) < Real.log 2 := by
+      have hθle : y / (250 * (n : ℝ)) ≤ 1/4 := le_trans (le_abs_self _) hθabs
+      linarith [log_two_ge_half]
+    have hexp_eq : -(y / (250 * (n : ℝ))) * y + 125 * (n : ℝ) * (y / (250 * (n : ℝ))) ^ 2
+        = -(y ^ 2 / (500 * (n : ℝ))) := by
+      field_simp
+      ring
+    have hA : ((1/32 : ℝ) * y) ^ 2 / (n : ℝ) = y ^ 2 / (1024 * (n : ℝ)) := by
+      have hsq : ((1/32 : ℝ) * y) ^ 2 = y ^ 2 / 1024 := by ring
+      rw [hsq, div_div]
+    have hexp_le2 : -(y ^ 2 / (500 * (n : ℝ)))
+        ≤ -min (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y| := by
+      have hle : y ^ 2 / (1024 * (n : ℝ)) ≤ y ^ 2 / (500 * (n : ℝ)) := by
+        apply div_le_div_of_nonneg_left (by positivity) _ _
+        · exact mul_pos (by norm_num) hnR
+        · exact mul_le_mul_of_nonneg_right (by norm_num) (le_of_lt hnR)
+      have h1 : -(y ^ 2 / (500 * (n : ℝ))) ≤ -(((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) := by
+        rw [hA]
+        linarith [hle]
+      exact le_trans h1 (by linarith [min_le_left (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y|])
+    have hexp_le : -(y / (250 * (n : ℝ))) * y + 125 * (n : ℝ) * (y / (250 * (n : ℝ))) ^ 2
+        ≤ -min (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y| := by
+      rw [hexp_eq]
+      exact hexp_le2
+    exact hfin _ hθabs hθlog hexp_le
+  · -- large deviation: θ = ±1/4, linear regime
+    by_cases hy0 : 0 ≤ y
+    · have hθabs : |(1/4 : ℝ)| ≤ 1/4 := by
+        rw [abs_of_pos (by norm_num : (0:ℝ) < 1/4)]
+      have hθlog : (1/4 : ℝ) < Real.log 2 := by linarith [log_two_ge_half]
+      have hy75 : (125/2 : ℝ) * (n : ℝ) ≤ y := by
+        rw [abs_of_nonneg hy0] at hsmall
+        linarith [hsmall]
+      have hexp1 : -(1/4 : ℝ) * y + 125 * (n : ℝ) * (1/4 : ℝ) ^ 2 ≤ -y / 8 := by
+        have e : -(1/4 : ℝ) * y + 125 * (n : ℝ) * (1/4 : ℝ) ^ 2 = -y / 4 + (125/2) * (n : ℝ) / 8 := by
+          ring
+        rw [e]
+        linarith [hy75]
+      have hexp2 : -y / 8 ≤ -min (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y| := by
+        have hB : |(1/32 : ℝ) * y| = y / 32 := by
+          rw [abs_mul, abs_of_nonneg hy0, abs_of_nonneg (show (0:ℝ) ≤ 1/32 by norm_num)]
+          ring
+        have hmin : min (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y| ≤ y / 8 := by
+          calc min (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y|
+              ≤ |(1/32 : ℝ) * y| := min_le_right _ _
+            _ = y / 32 := hB
+            _ ≤ y / 8 := by linarith [hy0]
+        linarith [hmin]
+      exact hfin _ hθabs hθlog (le_trans hexp1 hexp2)
+    · have hθabs : |(-1/4 : ℝ)| ≤ 1/4 := by
+        rw [abs_of_neg (by norm_num : (-1/4:ℝ) < 0)]
+        norm_num
+      have hθlog : (-1/4 : ℝ) < Real.log 2 := by linarith [log_two_ge_half]
+      have hylt : y < 0 := lt_of_not_ge hy0
+      have hy75 : (125/2 : ℝ) * (n : ℝ) ≤ -y := by
+        rw [abs_of_neg hylt] at hsmall
+        linarith [hsmall]
+      have hexp1 : -(-1/4 : ℝ) * y + 125 * (n : ℝ) * (-1/4 : ℝ) ^ 2 ≤ -|y| / 8 := by
+        rw [abs_of_neg hylt]
+        have e : -(-1/4 : ℝ) * y + 125 * (n : ℝ) * (-1/4 : ℝ) ^ 2 = y / 4 + (125/2) * (n : ℝ) / 8 := by
+          ring
+        rw [e]
+        linarith [hy75]
+      have hexp2 : -|y| / 8 ≤ -min (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y| := by
+        have hB : |(1/32 : ℝ) * y| = |y| / 32 := by
+          rw [abs_mul, abs_of_nonneg (show (0:ℝ) ≤ 1/32 by norm_num)]
+          ring
+        have hmin : min (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y| ≤ |y| / 8 := by
+          calc min (((1/32 : ℝ) * y) ^ 2 / (n : ℝ)) |(1/32 : ℝ) * y|
+              ≤ |(1/32 : ℝ) * y| := min_le_right _ _
+            _ = |y| / 32 := hB
+            _ ≤ |y| / 8 := by
+                have hnn : (0:ℝ) ≤ |y| := abs_nonneg y
+                linarith [hnn]
+        linarith [hmin]
+      exact hfin _ hθabs hθlog (le_trans hexp1 hexp2)
+
+/-- `min(x²/A, x/B) ≥ x²/(A+Bx)` for `x ≥ 0`. -/
+lemma min_sq_div_le (x A B : ℝ) (hx : 0 ≤ x) (hA : 0 < A) (hB : 0 < B) :
+    x ^ 2 / (A + B * x) ≤ min (x ^ 2 / A) (x / B) := by
+  have hABx : (0:ℝ) < A + B * x := by
+    have hBx : 0 ≤ B * x := mul_nonneg (le_of_lt hB) hx
+    linarith
+  apply le_min
+  · rw [div_le_div_iff₀ hABx hA]
+    nlinarith [sq_nonneg x, mul_nonneg hx (le_of_lt hB)]
+  · rw [div_le_div_iff₀ hABx hB]
+    nlinarith [sq_nonneg x, hx, hA]
+
+/-- Engel (Titu) form of Cauchy–Schwarz for two terms. -/
+lemma titu (x y A B : ℝ) (hA : 0 < A) (hB : 0 < B) :
+    (x + y) ^ 2 / (A + B) ≤ x ^ 2 / A + y ^ 2 / B := by
+  have hAB : (0:ℝ) < A + B := by linarith
+  have h2 : (x ^ 2 / A + y ^ 2 / B) * (A + B) = (x ^ 2 * B + y ^ 2 * A) * (A + B) / (A * B) := by
+    field_simp
+  rw [div_le_iff₀ hAB, h2, le_div_iff₀ (mul_pos hA hB)]
+  nlinarith [sq_nonneg (B * x - A * y)]
+
+/-- `|d1| + |e| ≥ (3/16) R`, where `e = d2 - (13/3)d1` and `R = √(d1²+d2²)`. -/
+lemma abs_sum_ge (d1 d2 : ℝ) :
+    (3 / 16) * Real.sqrt (d1 ^ 2 + d2 ^ 2) ≤ |d1| + |d2 - (13 / 3) * d1| := by
+  have hR : Real.sqrt (d1 ^ 2 + d2 ^ 2) ≤ |d1| + |d2| := by
+    have h1 : d1 ^ 2 + d2 ^ 2 ≤ (|d1| + |d2|) ^ 2 := by
+      have ha : d1 ^ 2 = |d1| ^ 2 := by rw [sq_abs]
+      have hb : d2 ^ 2 = |d2| ^ 2 := by rw [sq_abs]
+      nlinarith [mul_nonneg (abs_nonneg d1) (abs_nonneg d2)]
+    calc Real.sqrt (d1 ^ 2 + d2 ^ 2) ≤ Real.sqrt ((|d1| + |d2|) ^ 2) := Real.sqrt_le_sqrt h1
+      _ = |d1| + |d2| := Real.sqrt_sq (by positivity)
+  have h2 : |d2| ≤ |d2 - (13 / 3) * d1| + (13 / 3) * |d1| := by
+    have he : d2 = (d2 - (13 / 3) * d1) + (13 / 3) * d1 := by ring
+    calc |d2| = |(d2 - (13 / 3) * d1) + (13 / 3) * d1| := congrArg abs he
+      _ ≤ |d2 - (13 / 3) * d1| + |(13 / 3) * d1| := abs_add_le _ _
+      _ = |d2 - (13 / 3) * d1| + (13 / 3) * |d1| := by
+          rw [abs_mul, abs_of_pos (show (0:ℝ) < 13 / 3 by norm_num)]
+  linarith [hR, h2, abs_nonneg d1, abs_nonneg (d2 - (13 / 3) * d1)]
+
+/-- `√(k+1) ≤ 1000·exp(k/2000000)`, from `exp(x) ≥ 1+x`. -/
+lemma sqrt_comp (k : ℕ) :
+    Real.sqrt ((k : ℝ) + 1) ≤ 1000 * Real.exp ((k : ℝ) / 2000000) := by
+  have h1 : (k : ℝ) + 1 ≤ 10 ^ 6 * Real.exp ((k : ℝ) / 10 ^ 6) := by
+    have h := Real.add_one_le_exp ((k : ℝ) / 10 ^ 6)
+    have h2 : (10 ^ 6 : ℝ) * ((k : ℝ) / 10 ^ 6 + 1) = (k : ℝ) + 10 ^ 6 := by
+      field_simp
+    have h3 : (10 ^ 6 : ℝ) * ((k : ℝ) / 10 ^ 6 + 1) ≤ 10 ^ 6 * Real.exp ((k : ℝ) / 10 ^ 6) := by
+      apply mul_le_mul_of_nonneg_left h (by norm_num)
+    linarith [h2, h3]
+  calc Real.sqrt ((k : ℝ) + 1) ≤ Real.sqrt (10 ^ 6 * Real.exp ((k : ℝ) / 10 ^ 6)) :=
+        Real.sqrt_le_sqrt h1
+    _ = Real.sqrt (10 ^ 6 : ℝ) * Real.sqrt (Real.exp ((k : ℝ) / 10 ^ 6)) :=
+        Real.sqrt_mul (by norm_num) _
+    _ = 1000 * Real.exp ((k : ℝ) / 2000000) := by
+        have hs1 : Real.sqrt (10 ^ 6 : ℝ) = 1000 := by
+          rw [show (10 ^ 6 : ℝ) = 1000 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+        have hs2 : Real.sqrt (Real.exp ((k : ℝ) / 10 ^ 6)) = Real.exp ((k : ℝ) / 2000000) := by
+          have hsq : (Real.exp ((k : ℝ) / 2000000)) ^ 2 = Real.exp ((k : ℝ) / 10 ^ 6) := by
+            rw [sq, ← Real.exp_add]
+            congr 1
+            ring
+          rw [← hsq, Real.sqrt_sq (Real.exp_nonneg _)]
+        rw [hs1, hs2]
+
+/-- The Titu combination: `Bg + Bm ≥ (9/256)(d1²+d2²)/D`. -/
+lemma titu_comb (k : ℕ) (hk : 1 ≤ k) (m : ℕ) (hm : 1 ≤ m) (d1 d2 : ℝ) :
+    (9/256) * (d1^2 + d2^2)
+      / ((160000*(k:ℝ) + 400*|d1|) + (1024*(m:ℝ) + 32*|d2 - (13/3)*d1|))
+      ≤ min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+        + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32) := by
+  set R := Real.sqrt (d1^2 + d2^2) with hRdef
+  set e := d2 - (13/3)*d1 with hedef
+  have hkR : (0:ℝ) < (k:ℝ) := by exact_mod_cast hk
+  have hmR : (0:ℝ) < (m:ℝ) := by exact_mod_cast hm
+  have hA1 : (0:ℝ) < 160000*(k:ℝ) + 400*|d1| := by nlinarith [hkR, abs_nonneg d1]
+  have hB1 : (0:ℝ) < 1024*(m:ℝ) + 32*|e| := by nlinarith [hmR, abs_nonneg e]
+  have hD : (0:ℝ) < (160000*(k:ℝ) + 400*|d1|) + (1024*(m:ℝ) + 32*|e|) := by
+    linarith [hA1, hB1]
+  have hBg := min_sq_div_le |d1| (160000*(k:ℝ)) 400 (abs_nonneg d1) (by nlinarith [hkR]) (by norm_num)
+  rw [sq_abs] at hBg
+  have hBm := min_sq_div_le |e| (1024*(m:ℝ)) 32 (abs_nonneg e) (by nlinarith [hmR]) (by norm_num)
+  rw [sq_abs] at hBm
+  have hTitu := titu |d1| |e| (160000*(k:ℝ) + 400*|d1|) (1024*(m:ℝ) + 32*|e|) hA1 hB1
+  rw [sq_abs, sq_abs] at hTitu
+  have habs := abs_sum_ge d1 d2
+  rw [← hedef] at habs
+  have hR2 : R^2 = d1^2 + d2^2 := by rw [hRdef]; exact Real.sq_sqrt (by positivity)
+  have hnum : (9/256)*(d1^2+d2^2) ≤ (|d1|+|e|)^2 := by
+    have h2 := pow_le_pow_left₀ (by positivity : (0:ℝ) ≤ (3/16)*R) habs 2
+    have h3 : ((3/16)*R)^2 = (9/256)*(d1^2+d2^2) := by rw [← hR2]; ring
+    rwa [h3] at h2
+  calc (9/256)*(d1^2+d2^2)/((160000*(k:ℝ)+400*|d1|)+(1024*(m:ℝ)+32*|e|))
+      ≤ (|d1|+|e|)^2/((160000*(k:ℝ)+400*|d1|)+(1024*(m:ℝ)+32*|e|)) := by
+        gcongr
+    _ ≤ min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+          + min (e^2/(1024*(m:ℝ))) (|e|/32) :=
+        le_trans hTitu (add_le_add hBg hBm)
+
+/-- Exponent combination for `m ≥ k`: `Bg + Bm ≥ min(c²R²/k, cR)` with `c = 1/10⁷`. -/
+lemma exp_bound (k : ℕ) (hk : 1 ≤ k) (m : ℕ) (hm : 1 ≤ m) (hmk : k ≤ m)
+    (d1 d2 : ℝ) (hmR : (m:ℝ) ≤ Real.sqrt (d1^2 + d2^2) + 3*(k:ℝ)) :
+    min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ)) ((1/10^7) * Real.sqrt (d1^2 + d2^2))
+      ≤ min (d1^2 / (160000 * (k:ℝ))) (|d1| / 400)
+        + min ((d2 - (13/3)*d1)^2 / (1024 * (m:ℝ))) (|d2 - (13/3)*d1| / 32) := by
+  set R := Real.sqrt (d1^2 + d2^2) with hRdef
+  set e := d2 - (13/3)*d1 with hedef
+  have hkR : (0:ℝ) < (k:ℝ) := by exact_mod_cast hk
+  have hmR' : (0:ℝ) < (m:ℝ) := by exact_mod_cast hm
+  have hRnn : 0 ≤ R := Real.sqrt_nonneg _
+  have hR1 : |d1| ≤ R := by
+    have h : d1^2 ≤ d1^2 + d2^2 := by nlinarith [sq_nonneg d2]
+    calc |d1| = Real.sqrt (d1^2) := (Real.sqrt_sq_eq_abs d1).symm
+      _ ≤ R := by rw [hRdef]; exact Real.sqrt_le_sqrt h
+  have hR2 : |d2| ≤ R := by
+    have h : d2^2 ≤ d1^2 + d2^2 := by nlinarith [sq_nonneg d1]
+    calc |d2| = Real.sqrt (d2^2) := (Real.sqrt_sq_eq_abs d2).symm
+      _ ≤ R := by rw [hRdef]; exact Real.sqrt_le_sqrt h
+  have heR : |e| ≤ (16/3) * R := by
+    have h1 : |e| ≤ |d2| + (13/3) * |d1| := by
+      have h := abs_add_le d2 (-((13/3)*d1))
+      rw [abs_neg, abs_mul, abs_of_pos (show (0:ℝ) < 13/3 by norm_num)] at h
+      have heq : e = d2 + (-((13/3)*d1)) := by rw [hedef]; ring
+      rw [heq]
+      exact h
+    linarith [h1, hR1, hR2, hRnn]
+  have hcomb := titu_comb k hk m hm d1 d2
+  have hDpos : (0:ℝ) < (160000*(k:ℝ) + 400*|d1|) + (1024*(m:ℝ) + 32*|e|) := by
+    have h1 : (0:ℝ) < 160000*(k:ℝ) + 400*|d1| := by nlinarith [hkR, abs_nonneg d1]
+    have h2 : (0:ℝ) < 1024*(m:ℝ) + 32*|e| := by nlinarith [hmR', abs_nonneg e]
+    linarith
+  have hR2sq : R^2 = d1^2 + d2^2 := by rw [hRdef]; exact Real.sq_sqrt (by positivity)
+  by_cases hcase : R ≤ 10^7 * (k:ℝ)
+  · -- Gaussian regime: `D ≤ 2·10¹⁰·k`, `min = c²R²/k`.
+    have hDle : (160000*(k:ℝ) + 400*|d1|) + (1024*(m:ℝ) + 32*|e|) ≤ 2*10^10*(k:ℝ) := by
+      linarith [hR1, heR, hmR, hcase, hRdef]
+    have hmin : min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ)) ((1/10^7) * R)
+        = ((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ) := by
+      apply min_eq_left
+      rw [div_le_iff₀ hkR, ← hR2sq]
+      nlinarith [hcase, hRnn, hkR,
+        mul_nonneg hRnn (show (0:ℝ) ≤ 10^7*(k:ℝ) - R by linarith [hcase])]
+    rw [hmin]
+    have hstep : ((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ)
+        ≤ (9/256) * (d1^2 + d2^2)
+          / ((160000*(k:ℝ) + 400*|d1|) + (1024*(m:ℝ) + 32*|e|)) := by
+      rw [div_le_div_iff₀ hkR hDpos]
+      nlinarith [mul_nonneg (by positivity : (0:ℝ) ≤ d1^2+d2^2)
+          (show (0:ℝ) ≤ 2*10^10*(k:ℝ) - ((160000*(k:ℝ) + 400*|d1|) + (1024*(m:ℝ) + 32*|e|))
+            by linarith [hDle]),
+        mul_nonneg (by positivity : (0:ℝ) ≤ d1^2+d2^2) hkR.le]
+    exact le_trans hstep hcomb
+  · -- Linear regime: `10⁷·k ≤ R`, `D ≤ 1600·R`, `min = cR`.
+    push_neg at hcase
+    have hRpos : (0:ℝ) < R := by linarith [hcase, hkR]
+    have hkRle : (k:ℝ) ≤ R / 10^7 := by linarith [hcase]
+    have hDle : (160000*(k:ℝ) + 400*|d1|) + (1024*(m:ℝ) + 32*|e|) ≤ 1600*R := by
+      linarith [hR1, heR, hmR, hkRle, hRnn, hRdef]
+    have hmin : min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ)) ((1/10^7) * R)
+        = (1/10^7) * R := by
+      apply min_eq_right
+      rw [le_div_iff₀ hkR, ← hR2sq]
+      nlinarith [hkRle, hRnn,
+        mul_nonneg (by positivity : (0:ℝ) ≤ (1/10^7)*R)
+          (show (0:ℝ) ≤ R/10^7 - (k:ℝ) by linarith [hkRle])]
+    rw [hmin]
+    have hstep : (1/10^7) * R
+        ≤ (9/256) * (d1^2 + d2^2)
+          / ((160000*(k:ℝ) + 400*|d1|) + (1024*(m:ℝ) + 32*|e|)) := by
+      have h1 : (9/256) * (d1^2 + d2^2) / (1600*R)
+          ≤ (9/256) * (d1^2 + d2^2)
+            / ((160000*(k:ℝ) + 400*|d1|) + (1024*(m:ℝ) + 32*|e|)) := by
+        rw [div_le_div_iff₀ (by positivity : (0:ℝ) < 1600*R) hDpos]
+        nlinarith [mul_nonneg (by positivity : (0:ℝ) ≤ (9/256)*(d1^2+d2^2))
+          (show (0:ℝ) ≤ 1600*R - ((160000*(k:ℝ) + 400*|d1|) + (1024*(m:ℝ) + 32*|e|))
+            by linarith [hDle])]
+      have h2 : (9/256) * (d1^2 + d2^2) / (1600*R) = (9/409600) * R := by
+        rw [← hR2sq, div_eq_iff (mul_pos (show (0:ℝ) < 1600 by norm_num) hRpos).ne']
+        ring
+      rw [h2] at h1
+      nlinarith [hRnn, hRpos, h1]
+    exact le_trans hstep hcomb
+
+/-- Exponent combination for `m < k`: `Bg + Bm ≥ min(c²R²/k, cR) + k/2000000`. -/
+lemma exp_bound_small_m (k : ℕ) (hk : 1 ≤ k) (m : ℕ) (hm : 1 ≤ m) (hmk : m < k)
+    (d1 d2 : ℝ) (hmR : (m:ℝ) ≤ Real.sqrt (d1^2 + d2^2) + 3*(k:ℝ))
+    (hd1le : |d1| ≤ 3*(k:ℝ))
+    (hBg : (k:ℝ)/40000 ≤ min (d1^2 / (160000 * (k:ℝ))) (|d1| / 400)) :
+    min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ)) ((1/10^7) * Real.sqrt (d1^2 + d2^2))
+      + (k:ℝ)/2000000
+      ≤ min (d1^2 / (160000 * (k:ℝ))) (|d1| / 400)
+        + min ((d2 - (13/3)*d1)^2 / (1024 * (m:ℝ))) (|d2 - (13/3)*d1| / 32) := by
+  set R := Real.sqrt (d1^2 + d2^2) with hRdef
+  set e := d2 - (13/3)*d1 with hedef
+  have hkR : (0:ℝ) < (k:ℝ) := by exact_mod_cast hk
+  have hmR' : (0:ℝ) < (m:ℝ) := by exact_mod_cast hm
+  have hmkR : (m:ℝ) < (k:ℝ) := by exact_mod_cast hmk
+  have hRnn : 0 ≤ R := Real.sqrt_nonneg _
+  have hR1 : |d1| ≤ R := by
+    have h : d1^2 ≤ d1^2 + d2^2 := by nlinarith [sq_nonneg d2]
+    calc |d1| = Real.sqrt (d1^2) := (Real.sqrt_sq_eq_abs d1).symm
+      _ ≤ R := by rw [hRdef]; exact Real.sqrt_le_sqrt h
+  have hR2 : |d2| ≤ R := by
+    have h : d2^2 ≤ d1^2 + d2^2 := by nlinarith [sq_nonneg d1]
+    calc |d2| = Real.sqrt (d2^2) := (Real.sqrt_sq_eq_abs d2).symm
+      _ ≤ R := by rw [hRdef]; exact Real.sqrt_le_sqrt h
+  have heR : |e| ≤ (16/3) * R := by
+    have h1 : |e| ≤ |d2| + (13/3) * |d1| := by
+      have h := abs_add_le d2 (-((13/3)*d1))
+      rw [abs_neg, abs_mul, abs_of_pos (show (0:ℝ) < 13/3 by norm_num)] at h
+      have heq : e = d2 + (-((13/3)*d1)) := by rw [hedef]; ring
+      rw [heq]
+      exact h
+    linarith [h1, hR1, hR2, hRnn]
+  have hcomb := titu_comb k hk m hm d1 d2
+  have hDpos : (0:ℝ) < (160000*(k:ℝ) + 400*|d1|) + (1024*(m:ℝ) + 32*|e|) := by
+    have h1 : (0:ℝ) < 160000*(k:ℝ) + 400*|d1| := by nlinarith [hkR, abs_nonneg d1]
+    have h2 : (0:ℝ) < 1024*(m:ℝ) + 32*|e| := by nlinarith [hmR', abs_nonneg e]
+    linarith
+  have hR2sq : R^2 = d1^2 + d2^2 := by rw [hRdef]; exact Real.sq_sqrt (by positivity)
+  have hBmnn : 0 ≤ min (e^2/(1024*(m:ℝ))) (|e|/32) :=
+    le_min (by positivity) (by positivity)
+  by_cases hcase : R ≤ 30*(k:ℝ)
+  · -- Small `R`: `min ≤ 9·10⁻¹²·k` and `Bg ≥ k/40000` dominates.
+    have hminle : min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ)) ((1/10^7) * R)
+        ≤ (9/10^12)*(k:ℝ) := by
+      apply le_trans (min_le_left _ _)
+      rw [div_le_iff₀ hkR, ← hR2sq]
+      nlinarith [hcase, hRnn, hkR,
+        mul_nonneg hRnn (show (0:ℝ) ≤ 30*(k:ℝ) - R by linarith [hcase]),
+        mul_nonneg hkR.le (show (0:ℝ) ≤ 30*(k:ℝ) - R by linarith [hcase])]
+    linarith [hBg, hBmnn, hminle, hkR]
+  · -- Large `R`: the Titu bound gives `Bg + Bm ≥ 9R/1536000`, dominating `cR + k/2000000`.
+    push_neg at hcase
+    have hRpos : (0:ℝ) < R := by linarith [hcase, hkR]
+    have hDle : (160000*(k:ℝ) + 400*|d1|) + (1024*(m:ℝ) + 32*|e|) ≤ 6000*R := by
+      linarith [hd1le, heR, hmkR, hcase, hRnn, hRdef, hkR]
+    have hstep : min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ)) ((1/10^7) * R)
+        + (k:ℝ)/2000000
+        ≤ (9/256) * (d1^2 + d2^2)
+          / ((160000*(k:ℝ) + 400*|d1|) + (1024*(m:ℝ) + 32*|e|)) := by
+      have h1 : (9/256) * (d1^2 + d2^2) / (6000*R)
+          ≤ (9/256) * (d1^2 + d2^2)
+            / ((160000*(k:ℝ) + 400*|d1|) + (1024*(m:ℝ) + 32*|e|)) := by
+        rw [div_le_div_iff₀ (by positivity : (0:ℝ) < 6000*R) hDpos]
+        nlinarith [mul_nonneg (by positivity : (0:ℝ) ≤ (9/256)*(d1^2+d2^2))
+          (show (0:ℝ) ≤ 6000*R - ((160000*(k:ℝ) + 400*|d1|) + (1024*(m:ℝ) + 32*|e|))
+            by linarith [hDle])]
+      have h2 : (9/256) * (d1^2 + d2^2) / (6000*R) = (9/1536000) * R := by
+        rw [← hR2sq, div_eq_iff (mul_pos (show (0:ℝ) < 6000 by norm_num) hRpos).ne']
+        ring
+      rw [h2] at h1
+      have hminle : min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ)) ((1/10^7) * R)
+          ≤ (1/10^7)*R := min_le_right _ _
+      linarith [hminle, h1, hcase, hkR]
+    exact le_trans hstep hcomb
+
+/-- Sqrt compensation: the `√(k+1)` from the local bounds is absorbed by
+`exp(k/2000000)` at the cost of a factor `1000`. -/
+lemma div_sqrt_comp (k m : ℕ) (hk : 1 ≤ k) (A B : ℝ) (hA : 0 ≤ A)
+    (hAB : A * (1000 * Real.exp ((k:ℝ)/2000000)) ≤ B) :
+    A / (Real.sqrt ((k:ℝ)+1) * Real.sqrt ((m:ℝ)+1)) ≤ B / ((k:ℝ)+1) := by
+  have hkR : (0:ℝ) < (k:ℝ) := by exact_mod_cast hk
+  have hk1 : (0:ℝ) < (k:ℝ)+1 := by linarith [hkR]
+  have hspk : (0:ℝ) < Real.sqrt ((k:ℝ)+1) := Real.sqrt_pos.mpr hk1
+  have hspm : (0:ℝ) < Real.sqrt ((m:ℝ)+1) := Real.sqrt_pos.mpr (by positivity)
+  have h1 : (1:ℝ) ≤ Real.sqrt ((m:ℝ)+1) := by
+    have hm0 : (0:ℝ) ≤ (m:ℝ) := Nat.cast_nonneg m
+    calc (1:ℝ) = Real.sqrt 1 := (Real.sqrt_one).symm
+      _ ≤ Real.sqrt ((m:ℝ)+1) := Real.sqrt_le_sqrt (by linarith)
+  have hBnn : 0 ≤ B :=
+    le_trans (mul_nonneg hA (mul_nonneg (by norm_num : (0:ℝ) ≤ 1000) (Real.exp_nonneg _))) hAB
+  have hA1 : A / (Real.sqrt ((k:ℝ)+1) * Real.sqrt ((m:ℝ)+1))
+      ≤ (A * (1000 * Real.exp ((k:ℝ)/2000000))) / ((k:ℝ)+1) := by
+    rw [div_le_div_iff₀ (mul_pos hspk hspm) hk1]
+    have h2 : A * Real.sqrt ((k:ℝ)+1) ≤ A * (1000 * Real.exp ((k:ℝ)/2000000)) :=
+      mul_le_mul_of_nonneg_left (sqrt_comp k) hA
+    calc A * ((k:ℝ)+1) = A * (Real.sqrt ((k:ℝ)+1) * Real.sqrt ((k:ℝ)+1)) := by
+          congr 1
+          exact (Real.mul_self_sqrt (by positivity : (0:ℝ) ≤ (k:ℝ)+1)).symm
+      _ = (A * Real.sqrt ((k:ℝ)+1)) * Real.sqrt ((k:ℝ)+1) := by ring
+      _ ≤ (A * (1000 * Real.exp ((k:ℝ)/2000000))) * Real.sqrt ((k:ℝ)+1) :=
+          mul_le_mul_of_nonneg_right h2 (Real.sqrt_nonneg _)
+      _ ≤ (A * (1000 * Real.exp ((k:ℝ)/2000000)))
+            * (Real.sqrt ((k:ℝ)+1) * Real.sqrt ((m:ℝ)+1)) := by
+          apply mul_le_mul_of_nonneg_left _ (mul_nonneg hA (by positivity))
+          calc Real.sqrt ((k:ℝ)+1) = Real.sqrt ((k:ℝ)+1) * 1 := (mul_one _).symm
+            _ ≤ Real.sqrt ((k:ℝ)+1) * Real.sqrt ((m:ℝ)+1) :=
+                mul_le_mul_of_nonneg_left h1 (Real.sqrt_nonneg _)
+  exact le_trans hA1
+    (mul_le_mul_of_nonneg_right hAB (le_of_lt (inv_pos.mpr hk1)))
+
+set_option maxHeartbeats 400000 in
+/-- Lemma 2.2(i) for `Hold` (used by Lemma 7.7): the local limit bound for
+the sum of `k` iid copies of `Hold`, whose mean is `(4, 16)`. -/
+theorem holdChernoff :
+    ∃ C : ℝ, ∃ c : ℝ, 0 < C ∧ 0 < c ∧ ∀ k : ℕ, 1 ≤ k → ∀ j l : ℕ,
+      (∑' vs : List (ℕ × ℕ),
+        if vs.length = k ∧ vs.sum = (j, l)
+        then ((vs.map (fun v => holdProb v.1 v.2)).prod)
+        else 0)
+        ≤ C * chernoffEnv2 k (c * ((j : ℝ) - 4 * k)) (c * ((l : ℝ) - 16 * k))
+          / (k + 1) := by
+  refine ⟨10^11, 1/10^7, by norm_num, by norm_num, ?_⟩
+  intro k hk j l
+  set d1 : ℝ := (j : ℝ) - 4 * (k : ℝ) with hd1
+  set d2 : ℝ := (l : ℝ) - 16 * (k : ℝ) with hd2
+  set m : ℕ := j - k with hmdef
+  have hkR : (0:ℝ) < (k:ℝ) := by exact_mod_cast hk
+  have hEnv : chernoffEnv2 (k:ℝ) ((1/10^7 : ℝ) * d1) ((1/10^7 : ℝ) * d2)
+      = Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+          ((1/10^7) * Real.sqrt (d1^2 + d2^2))) := by
+    have h1 : ((1/10^7 : ℝ) * d1)^2 + ((1/10^7 : ℝ) * d2)^2
+        = (1/10^7)^2 * (d1^2 + d2^2) := by ring
+    have h2 : Real.sqrt (((1/10^7 : ℝ) * d1)^2 + ((1/10^7 : ℝ) * d2)^2)
+        = (1/10^7) * Real.sqrt (d1^2 + d2^2) := by
+      rw [h1, Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq (by norm_num : (0:ℝ) ≤ 1/10^7)]
+    unfold chernoffEnv2
+    rw [h1, Real.sqrt_mul (sq_nonneg (1/10^7 : ℝ)),
+      Real.sqrt_sq (by norm_num : (0:ℝ) ≤ 1/10^7)]
+  rw [hEnv]
+  rw [holdChernoff_factor]
+  by_cases hvalid : k ≤ j ∧ 3 * k ≤ l
+  · rw [if_pos hvalid, ← hmdef]
+    have hmR : (m:ℝ) = (j:ℝ) - (k:ℝ) := by rw [hmdef]; exact Nat.cast_sub hvalid.1
+    have hlR : ((l - 3*k : ℕ) : ℝ) = (l:ℝ) - 3*(k:ℝ) := by
+      exact_mod_cast Nat.cast_sub hvalid.2
+    have heq2 : (l:ℝ) - 3*(k:ℝ) - (13/3)*((j:ℝ) - (k:ℝ)) = d2 - (13/3)*d1 := by
+      rw [hd1, hd2]; ring
+    have hBgE : chernoffEnv (k:ℝ) ((1/400 : ℝ) * d1)
+        = Real.exp (-min (d1^2 / (160000 * (k:ℝ))) (|d1| / 400)) := by
+      have h1 : ((1/400 : ℝ) * d1)^2 / (k:ℝ) = d1^2 / (160000 * (k:ℝ)) := by ring
+      have h2 : |(1/400 : ℝ) * d1| = |d1| / 400 := by
+        rw [abs_mul, abs_of_pos (show (0:ℝ) < 1/400 by norm_num)]; ring
+      unfold chernoffEnv
+      rw [h1, h2]
+    have hBmE : chernoffEnv (m:ℝ) ((1/32 : ℝ) * (d2 - (13/3)*d1))
+        = Real.exp (-min ((d2 - (13/3)*d1)^2 / (1024 * (m:ℝ)))
+            (|d2 - (13/3)*d1| / 32)) := by
+      have h1 : ((1/32 : ℝ) * (d2 - (13/3)*d1))^2 / (m:ℝ)
+          = (d2 - (13/3)*d1)^2 / (1024 * (m:ℝ)) := by ring
+      have h2 : |(1/32 : ℝ) * (d2 - (13/3)*d1)| = |d2 - (13/3)*d1| / 32 := by
+        rw [abs_mul, abs_of_pos (show (0:ℝ) < 1/32 by norm_num)]; ring
+      unfold chernoffEnv
+      rw [h1, h2]
+    have hG := negBinom_local k hk j
+    rw [← hd1] at hG
+    rw [hBgE] at hG
+    by_cases hm0 : m = 0
+    · have hjk : j = k := by rw [hmdef] at hm0; omega
+      by_cases hl3 : l = 3 * k
+      · -- `m = 0`, `l = 3k`: the geomQ bound plus sqrt compensation.
+        have hjkR : (j:ℝ) = (k:ℝ) := by exact_mod_cast hjk
+        have hl3R : (l:ℝ) = 3*(k:ℝ) := by exact_mod_cast hl3
+        have hd1v : d1 = -3*(k:ℝ) := by rw [hd1, hjkR]; ring
+        have hd2v : d2 = -13*(k:ℝ) := by rw [hd2, hl3R]; ring
+        have hMle : fiberT muB m (l - 3*k) ≤ 1 := by
+          rw [hm0]
+          exact fiberT_le_one muB muB_nonneg summable_muB tsum_muB 0 (l - 3*k)
+        have hBg0 : (9:ℝ)*(k:ℝ)/160000
+            ≤ min (d1^2/(160000*(k:ℝ))) (|d1|/400) := by
+          apply le_min
+          · rw [hd1v, div_le_div_iff₀ (by norm_num : (0:ℝ) < 160000)
+              (by positivity : (0:ℝ) < 160000 * (k:ℝ))]
+            have h1 : ((-3:ℝ)*(k:ℝ))^2 = 9*(k:ℝ)^2 := by ring
+            rw [h1]
+            nlinarith [sq_nonneg (k:ℝ)]
+          · rw [hd1v]
+            have habs : |(-3:ℝ)*(k:ℝ)| = 3*(k:ℝ) := by
+              rw [abs_mul, show |(-3:ℝ)| = 3 by norm_num, abs_of_nonneg hkR.le]
+            rw [habs, div_le_div_iff₀ (by norm_num : (0:ℝ) < 160000) (by norm_num : (0:ℝ) < 400)]
+            nlinarith [hkR.le]
+        have hS0 : fiberT geomQ k j * fiberT muB m (l - 3*k)
+            ≤ 2500 * Real.exp (-(9 * (k:ℝ) / 160000)) / Real.sqrt ((k:ℝ)+1) := by
+          have hexp : Real.exp (-min (d1^2/(160000*(k:ℝ))) (|d1|/400))
+              ≤ Real.exp (-(9 * (k:ℝ) / 160000)) :=
+            Real.exp_le_exp.mpr (neg_le_neg hBg0)
+          calc fiberT geomQ k j * fiberT muB m (l - 3*k)
+              ≤ (2500 * Real.exp (-min (d1^2/(160000*(k:ℝ))) (|d1|/400))
+                  / Real.sqrt ((k:ℝ)+1)) * 1 :=
+                mul_le_mul hG hMle (fiberT_nonneg muB muB_nonneg m (l - 3*k)) (by positivity)
+            _ = 2500 * Real.exp (-min (d1^2/(160000*(k:ℝ))) (|d1|/400))
+                / Real.sqrt ((k:ℝ)+1) := mul_one _
+            _ ≤ 2500 * Real.exp (-(9 * (k:ℝ) / 160000)) / Real.sqrt ((k:ℝ)+1) := by
+                have hsp : (0:ℝ) < Real.sqrt ((k:ℝ)+1) :=
+                  Real.sqrt_pos.mpr (by linarith [hkR])
+                rw [div_le_div_iff₀ hsp hsp]
+                nlinarith [mul_nonneg
+                  (sub_nonneg.mpr
+                    (mul_le_mul_of_nonneg_left hexp (by norm_num : (0:ℝ) ≤ 2500)))
+                  (Real.sqrt_nonneg ((k:ℝ)+1))]
+        have hmin0 : min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+            ((1/10^7) * Real.sqrt (d1^2 + d2^2)) ≤ (178/10^14)*(k:ℝ) := by
+          apply le_trans (min_le_left _ _)
+          have hR2 : d1^2 + d2^2 = 178*(k:ℝ)^2 := by rw [hd1v, hd2v]; ring
+          rw [hR2, div_le_iff₀ hkR]
+          exact le_of_eq (by ring)
+        have hAB0 : (2500 * Real.exp (-(9 * (k:ℝ) / 160000)))
+            * (1000 * Real.exp ((k:ℝ)/2000000))
+            ≤ 10^11 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                ((1/10^7) * Real.sqrt (d1^2 + d2^2))) := by
+          have hexp3 : Real.exp (-(9 * (k:ℝ) / 160000) + (k:ℝ)/2000000)
+              ≤ Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                  ((1/10^7) * Real.sqrt (d1^2 + d2^2))) :=
+            Real.exp_le_exp.mpr (by linarith [hmin0, hkR])
+          have heq : (2500 * Real.exp (-(9 * (k:ℝ) / 160000)))
+              * (1000 * Real.exp ((k:ℝ)/2000000))
+              = 2500 * 1000 * Real.exp (-(9 * (k:ℝ) / 160000) + (k:ℝ)/2000000) := by
+            have h1 : (2500 * Real.exp (-(9 * (k:ℝ) / 160000)))
+                * (1000 * Real.exp ((k:ℝ)/2000000))
+                = (2500*1000) * (Real.exp (-(9 * (k:ℝ) / 160000))
+                    * Real.exp ((k:ℝ)/2000000)) := by ring
+            rw [h1, ← Real.exp_add]
+          rw [heq]
+          calc 2500 * 1000 * Real.exp (-(9 * (k:ℝ) / 160000) + (k:ℝ)/2000000)
+              ≤ 2500 * 1000 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                  ((1/10^7) * Real.sqrt (d1^2 + d2^2))) :=
+                mul_le_mul_of_nonneg_left hexp3 (by norm_num)
+            _ ≤ 10^11 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                  ((1/10^7) * Real.sqrt (d1^2 + d2^2))) :=
+                mul_le_mul_of_nonneg_right (by norm_num) (Real.exp_nonneg _)
+        have hfin := div_sqrt_comp k m hk (2500 * Real.exp (-(9 * (k:ℝ) / 160000)))
+          (10^11 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+            ((1/10^7) * Real.sqrt (d1^2 + d2^2)))) (by positivity) hAB0
+        rw [hm0] at hfin
+        simp only [Nat.cast_zero, zero_add, Real.sqrt_one, mul_one] at hfin
+        exact le_trans hS0 hfin
+      · -- `m = 0`, `l ≠ 3k`: the μB fiber vanishes.
+        have hM0 : fiberT muB m (l - 3*k) = 0 := by
+          rw [hm0, fiberT_zero]
+          simp [show l - 3*k ≠ 0 by omega]
+        rw [hM0, mul_zero]
+        positivity
+    · have hm1 : 1 ≤ m := Nat.one_le_iff_ne_zero.mpr hm0
+      have hM := muB_local m hm1 (l - 3*k)
+      have harg : (1/32 : ℝ) * (↑(l - 3*k) - (13/3) * (m:ℝ))
+          = (1/32) * (d2 - (13/3)*d1) := by
+        rw [hlR, hmR, heq2]
+      rw [harg, hBmE] at hM
+      have hprod : fiberT geomQ k j * fiberT muB m (l - 3*k)
+          ≤ (2500 * Real.exp (-min (d1^2/(160000*(k:ℝ))) (|d1|/400))
+              / Real.sqrt ((k:ℝ)+1))
+            * (15000 * Real.exp (-min ((d2-(13/3)*d1)^2/(1024*(m:ℝ)))
+                (|d2-(13/3)*d1|/32)) / Real.sqrt ((m:ℝ)+1)) :=
+        mul_le_mul hG hM (fiberT_nonneg muB muB_nonneg m (l - 3*k)) (by positivity)
+      have hcomb2 : (2500 * Real.exp (-min (d1^2/(160000*(k:ℝ))) (|d1|/400))
+            / Real.sqrt ((k:ℝ)+1))
+          * (15000 * Real.exp (-min ((d2-(13/3)*d1)^2/(1024*(m:ℝ)))
+              (|d2-(13/3)*d1|/32)) / Real.sqrt ((m:ℝ)+1))
+          = 37500000 * Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+              + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32)))
+            / (Real.sqrt ((k:ℝ)+1) * Real.sqrt ((m:ℝ)+1)) := by
+        have hexp : Real.exp (-min (d1^2/(160000*(k:ℝ))) (|d1|/400))
+            * Real.exp (-min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32))
+            = Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+                + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32))) := by
+          rw [← Real.exp_add]; congr 1; ring
+        have h1 : (2500 * Real.exp (-min (d1^2/(160000*(k:ℝ))) (|d1|/400)))
+            * (15000 * Real.exp (-min ((d2-(13/3)*d1)^2/(1024*(m:ℝ)))
+                (|d2-(13/3)*d1|/32)))
+            = 37500000 * Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+                + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32))) := by
+          rw [show (2500 * Real.exp (-min (d1^2/(160000*(k:ℝ))) (|d1|/400)))
+              * (15000 * Real.exp (-min ((d2-(13/3)*d1)^2/(1024*(m:ℝ)))
+                  (|d2-(13/3)*d1|/32)))
+              = (2500*15000) * (Real.exp (-min (d1^2/(160000*(k:ℝ))) (|d1|/400))
+                  * Real.exp (-min ((d2-(13/3)*d1)^2/(1024*(m:ℝ)))
+                      (|d2-(13/3)*d1|/32))) by ring, hexp]
+          norm_num
+        rw [div_mul_div_comm, h1]
+      rw [hcomb2] at hprod
+      have hmR' : (m:ℝ) ≤ Real.sqrt (d1^2 + d2^2) + 3*(k:ℝ) := by
+        rw [hmR]
+        have h1 : (j:ℝ) - (k:ℝ) ≤ |d1| + 3*(k:ℝ) := by
+          have hd : (j:ℝ) - (k:ℝ) = d1 + 3*(k:ℝ) := by rw [hd1]; ring
+          rw [hd]; linarith [le_abs_self d1]
+        have h2 : |d1| ≤ Real.sqrt (d1^2 + d2^2) := by
+          have h : d1^2 ≤ d1^2 + d2^2 := by nlinarith [sq_nonneg d2]
+          calc |d1| = Real.sqrt (d1^2) := (Real.sqrt_sq_eq_abs d1).symm
+            _ ≤ Real.sqrt (d1^2 + d2^2) := Real.sqrt_le_sqrt h
+        linarith [h1, h2]
+      by_cases hmk : k ≤ m
+      · -- `m ≥ k`: prefactor `≤ 1/(k+1)` directly, `exp_bound` for the exponent.
+        have hexp := exp_bound k hk m hm1 hmk d1 d2 hmR'
+        have hexp2 : Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+            + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32)))
+            ≤ Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                ((1/10^7) * Real.sqrt (d1^2 + d2^2))) :=
+          Real.exp_le_exp.mpr (neg_le_neg hexp)
+        have hsqrt : (k:ℝ) + 1 ≤ Real.sqrt ((k:ℝ)+1) * Real.sqrt ((m:ℝ)+1) := by
+          have h1 : Real.sqrt ((k:ℝ)+1) ≤ Real.sqrt ((m:ℝ)+1) := by
+            apply Real.sqrt_le_sqrt
+            have hkm : (k:ℝ) ≤ (m:ℝ) := by exact_mod_cast hmk
+            linarith
+          calc (k:ℝ) + 1 = Real.sqrt ((k:ℝ)+1) * Real.sqrt ((k:ℝ)+1) :=
+                (Real.mul_self_sqrt (by positivity : (0:ℝ) ≤ (k:ℝ)+1)).symm
+            _ ≤ Real.sqrt ((k:ℝ)+1) * Real.sqrt ((m:ℝ)+1) :=
+                mul_le_mul_of_nonneg_left h1 (Real.sqrt_nonneg _)
+        have hab : 37500000 * Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+            + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32)))
+            ≤ 10^11 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                ((1/10^7) * Real.sqrt (d1^2 + d2^2))) := by
+          calc 37500000 * Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+              + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32)))
+              ≤ 37500000 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                  ((1/10^7) * Real.sqrt (d1^2 + d2^2))) :=
+                mul_le_mul_of_nonneg_left hexp2 (by norm_num)
+            _ ≤ 10^11 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                  ((1/10^7) * Real.sqrt (d1^2 + d2^2))) :=
+                mul_le_mul_of_nonneg_right (by norm_num) (Real.exp_nonneg _)
+        exact le_trans hprod (by gcongr)
+      · -- `m < k`: `exp_bound_small_m` plus sqrt compensation.
+        have hmk' : m < k := Nat.lt_of_not_ge hmk
+        have hj2 : (j:ℝ) < 2*(k:ℝ) := by
+          have hj2n : j < 2*k := by rw [hmdef] at hmk'; omega
+          exact_mod_cast hj2n
+        have hd1neg : d1 < 0 := by
+          rw [hd1]
+          have hk0 : (0:ℝ) ≤ (k:ℝ) := Nat.cast_nonneg k
+          linarith [hj2, hk0]
+        have hd1le : |d1| ≤ 3*(k:ℝ) := by
+          rw [abs_of_neg hd1neg]
+          have hjkR : (k:ℝ) ≤ (j:ℝ) := by exact_mod_cast hvalid.1
+          rw [hd1]; linarith [hjkR]
+        have hd1gt : (2:ℝ)*(k:ℝ) < |d1| := by
+          rw [abs_of_neg hd1neg, hd1]
+          linarith [hj2]
+        have hBg' : (k:ℝ)/40000
+            ≤ min (d1^2/(160000*(k:ℝ))) (|d1|/400) := by
+          apply le_min
+          · rw [div_le_div_iff₀ (by norm_num : (0:ℝ) < 40000)
+              (by positivity : (0:ℝ) < 160000 * (k:ℝ))]
+            have h1 : (4:ℝ)*(k:ℝ)^2 ≤ d1^2 := by
+              have h2 : (2*(k:ℝ))^2 ≤ |d1|^2 :=
+                pow_le_pow_left₀ (by linarith [hkR]) hd1gt.le 2
+              rw [sq_abs] at h2
+              have h3 : (2*(k:ℝ))^2 = 4*(k:ℝ)^2 := by ring
+              rw [h3] at h2
+              exact h2
+            have h4 : (k:ℝ)*(160000*(k:ℝ)) = ((4:ℝ)*(k:ℝ)^2)*40000 := by ring
+            rw [h4]
+            exact mul_le_mul_of_nonneg_right h1 (by norm_num : (0:ℝ) ≤ 40000)
+          · rw [div_le_div_iff₀ (by norm_num : (0:ℝ) < 40000)
+              (by norm_num : (0:ℝ) < 400)]
+            have h6 : (k:ℝ)/100 ≤ |d1| := by linarith [hd1gt, hkR.le]
+            have h7 : (k:ℝ)*400 = ((k:ℝ)/100)*40000 := by ring
+            rw [h7]
+            exact mul_le_mul_of_nonneg_right h6 (by norm_num : (0:ℝ) ≤ 40000)
+        have hexp := exp_bound_small_m k hk m hm1 hmk' d1 d2 hmR' hd1le hBg'
+        have hAB : (37500000 * Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+            + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32))))
+            * (1000 * Real.exp ((k:ℝ)/2000000))
+            ≤ 10^11 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                ((1/10^7) * Real.sqrt (d1^2 + d2^2))) := by
+          have hexp3 : Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+              + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32))
+              + (k:ℝ)/2000000)
+              ≤ Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                  ((1/10^7) * Real.sqrt (d1^2 + d2^2))) :=
+            Real.exp_le_exp.mpr (by linarith [hexp])
+          have heq : (37500000 * Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+              + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32))))
+              * (1000 * Real.exp ((k:ℝ)/2000000))
+              = 37500000 * 1000 * Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+                  + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32))
+                  + (k:ℝ)/2000000) := by
+            have h1 : (37500000 * Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+                + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32))))
+                * (1000 * Real.exp ((k:ℝ)/2000000))
+                = (37500000*1000) * (Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+                    + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32)))
+                    * Real.exp ((k:ℝ)/2000000)) := by ring
+            rw [h1, ← Real.exp_add]
+          rw [heq]
+          calc 37500000 * 1000 * Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+              + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32))
+              + (k:ℝ)/2000000)
+              ≤ 37500000 * 1000 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                  ((1/10^7) * Real.sqrt (d1^2 + d2^2))) :=
+                mul_le_mul_of_nonneg_left hexp3 (by norm_num)
+            _ ≤ 10^11 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                  ((1/10^7) * Real.sqrt (d1^2 + d2^2))) :=
+                mul_le_mul_of_nonneg_right (by norm_num) (Real.exp_nonneg _)
+        exact le_trans hprod (div_sqrt_comp k m hk _ _ (by positivity) hAB)
+  · rw [if_neg hvalid]
+    positivity
 
 /-- Lemma 7.7 (distribution of first passage location): the first-passage
 location is roughly uniform in a `(1+s)^{1/2}`-wide band around
