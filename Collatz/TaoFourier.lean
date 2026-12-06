@@ -2249,12 +2249,15 @@ noncomputable def firstPassLoc (s : ℕ) (vs : List (ℕ × ℕ)) : Option (ℕ 
   firstPassIdx s vs |>.map (fun k => (vs.take k).sum)
 
 /-- The first-passage location distribution: the probability (as a path
-`∑'`) that the first-passage location for level `s` is exactly `(j, l)`. -/
+`∑'`) that the first-passage location for level `s` is exactly `(j, l)`.
+Paths are restricted to those ending exactly at first passage
+(`firstPassIdx s w = some w.length`); the earlier form summed over all
+paths with `firstPassLoc s vs = some (j, l)`, which is identically `0`
+(free tails make the family non-summable), so it was vacuous. -/
 noncomputable def firstPassProb (s : ℕ) (j l : ℕ) : ℝ :=
-  ∑' vs : List (ℕ × ℕ),
-    if firstPassLoc s vs = some (j, l)
-    then ((vs.map (fun v => holdProb v.1 v.2)).prod)
-    else 0
+  ∑' w : List (ℕ × ℕ),
+    if firstPassIdx s w = some w.length ∧ w.sum = (j, l)
+    then ((w.map (fun v => holdProb v.1 v.2)).prod) else 0
 
 /-! ### Helpers for `holdChernoff` (transplanted 2026-11-29)
 
@@ -10454,6 +10457,3787 @@ theorem holdChernoff :
   · rw [if_neg hvalid]
     positivity
 
+/-! ### Helpers for `lemma_7_7` (transplanted 2026-12-06)
+
+The transitive dependency closure of the `lemma_7_7` proof from
+`~/workspace/scratch_holdchernoff.lean` (60 declarations), proved on the
+standard axioms. `firstPassProb` above was redefined to the
+paths-ending-at-first-passage form (the scratch `firstPassProbFixed`);
+references renamed accordingly. -/
+
+lemma holdProb_zero_left (l : ℕ) : holdProb 0 l = 0 := by
+  unfold holdProb
+  rw [if_neg (by omega : ¬ (1 : ℕ) ≤ 0)]
+
+lemma length_le_sum_fst {w : List (ℕ × ℕ)} (h : ∀ v ∈ w, 1 ≤ v.1) :
+    w.length ≤ w.sum.1 := by
+  induction w with
+  | nil => simp
+  | cons v ws ih =>
+    simp only [List.length_cons, List.sum_cons]
+    have h1 : 1 ≤ v.1 := h v (List.mem_cons.mpr (Or.inl rfl))
+    have h2 : ws.length ≤ ws.sum.1 := ih (fun u hu => h u (List.mem_cons.mpr (Or.inr hu)))
+    have h3 : (v + ws.sum).1 = v.1 + ws.sum.1 := rfl
+    omega
+
+lemma majorant_nonneg (j : ℕ) (w : List (ℕ × ℕ)) :
+    0 ≤ (if w.length ≤ j then ((w.map (fun v => holdProb v.1 v.2)).prod) else 0) := by
+  by_cases hw : w.length ≤ j
+  · rw [if_pos hw]
+    apply List.prod_nonneg
+    intro a ha
+    rw [List.mem_map] at ha
+    obtain ⟨v, -, rfl⟩ := ha
+    exact holdProb_nonneg v.1 v.2
+  · rw [if_neg hw]
+
+lemma firstPassProbFixed_term_nonneg (s : ℕ) (j l : ℕ) (w : List (ℕ × ℕ)) :
+    0 ≤ (if firstPassIdx s w = some w.length ∧ w.sum = (j, l)
+      then ((w.map (fun v => holdProb v.1 v.2)).prod) else 0) := by
+  by_cases hc : firstPassIdx s w = some w.length ∧ w.sum = (j, l)
+  · rw [if_pos hc]
+    apply List.prod_nonneg
+    intro a ha
+    rw [List.mem_map] at ha
+    obtain ⟨v, -, rfl⟩ := ha
+    exact holdProb_nonneg v.1 v.2
+  · rw [if_neg hc]
+
+lemma summable_firstPassProbFixed (s j l : ℕ) :
+    Summable (fun w : List (ℕ × ℕ) =>
+      if firstPassIdx s w = some w.length ∧ w.sum = (j, l)
+      then ((w.map (fun v => holdProb v.1 v.2)).prod) else 0) := by
+  have hGsum : Summable (fun w : List (ℕ × ℕ) =>
+      if w.length ≤ j then ((w.map (fun v => holdProb v.1 v.2)).prod) else 0) := by
+    have hGeq : (fun w : List (ℕ × ℕ) =>
+        if w.length ≤ j then ((w.map (fun v => holdProb v.1 v.2)).prod) else 0)
+        = fun w => ∑ m ∈ Finset.range (j + 1),
+          (if w.length = m then ((w.map (fun v => holdProb v.1 v.2)).prod) else 0) := by
+      funext w
+      rw [Finset.sum_ite_eq _ w.length _]
+      by_cases hw : w.length ≤ j
+      · rw [if_pos hw, if_pos (Finset.mem_range.mpr (by omega : w.length < j + 1))]
+      · rw [if_neg hw, if_neg (Finset.mem_range.not.mpr (by omega : ¬ w.length < j + 1))]
+    rw [hGeq]
+    exact summable_sum (fun m _ => (pair_list_tsum_prod m).1)
+  apply Summable.of_nonneg_of_le _ _ hGsum
+  · intro w
+    exact firstPassProbFixed_term_nonneg s j l w
+  · intro w
+    by_cases hc : firstPassIdx s w = some w.length ∧ w.sum = (j, l)
+    · rw [if_pos hc]
+      by_cases hprod : ((w.map (fun v => holdProb v.1 v.2)).prod) = 0
+      · rw [hprod]
+        by_cases hw : w.length ≤ j
+        · rw [if_pos hw]
+        · rw [if_neg hw]
+      · have hge : ∀ v ∈ w, 1 ≤ v.1 := by
+          intro v hv
+          by_contra hlt
+          push_neg at hlt
+          have hv0 : v.1 = 0 := by omega
+          have hz : holdProb v.1 v.2 = 0 := by rw [hv0]; exact holdProb_zero_left v.2
+          have hmem : (0 : ℝ) ∈ w.map (fun v => holdProb v.1 v.2) := by
+            rw [← hz]; exact List.mem_map_of_mem hv
+          exact hprod (List.prod_eq_zero_iff.mpr hmem)
+        have hlen : w.length ≤ j := by
+          have h1 := length_le_sum_fst hge
+          have h2 : w.sum.1 = j := by rw [hc.2]
+          omega
+        rw [if_pos hlen]
+    · rw [if_neg hc]
+      exact majorant_nonneg j w
+
+/-- Non-degeneracy witness: the fixed definition is not vacuous — the
+single Hold step `[(1, 3)]` has first passage at level `2` with mass `1/4`. -/
+
+lemma firstPassIdx_eq_length_iff {s : ℕ} {vs : List (ℕ × ℕ)} :
+    firstPassIdx s vs = some vs.length ↔
+      (∀ i, i < vs.length → (vs.take i).sum.2 ≤ s) ∧ s < vs.sum.2 := by
+  have hfind : firstPassIdx s vs =
+      (List.range (vs.length + 1)).find? (fun k => s < (vs.take k).sum.2) := by
+    simp [firstPassIdx]
+  rw [hfind, List.find?_eq_some_iff_getElem]
+  constructor
+  · rintro ⟨hp, i, hi, hget, hneg⟩
+    have hi_eq : i = vs.length := by
+      rw [List.getElem_range hi] at hget
+      exact hget
+    subst hi_eq
+    constructor
+    · intro j hj
+      have h3 := hneg j hj
+      rw [List.getElem_range (show j < (List.range (vs.length + 1)).length by
+        rw [List.length_range]; omega)] at h3
+      have h4 : ¬ s < (vs.take j).sum.2 := by simpa using h3
+      omega
+    · simp only [List.take_length] at hp
+      exact of_decide_eq_true hp
+  · rintro ⟨hpre, hlast⟩
+    refine ⟨?_, vs.length, ?_, ?_, ?_⟩
+    · show decide (s < (vs.take vs.length).sum.2) = true
+      rw [List.take_length]
+      exact decide_eq_true hlast
+    · rw [List.length_range]; omega
+    · rw [List.getElem_range (show vs.length < (List.range (vs.length + 1)).length by
+        rw [List.length_range]; omega)]
+    · intro j hj
+      rw [List.getElem_range (show j < (List.range (vs.length + 1)).length by
+        rw [List.length_range]; omega)]
+      have hle := hpre j (by omega)
+      simpa using hle
+
+/-- The `k`-th first-passage term: paths of length `k` whose first passage
+happens at step `k` (all earlier partial `l`-sums are `≤ s`, the total is
+`(j, l)`). -/
+
+noncomputable def fpTerm (s k j l : ℕ) : ℝ :=
+  ∑' vs : List (ℕ × ℕ),
+    if vs.length = k ∧ (∀ i, i < k → (vs.take i).sum.2 ≤ s) ∧ s < l ∧ vs.sum = (j, l)
+    then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0
+
+set_option maxHeartbeats 400000 in
+lemma firstPassProbFixed_eq_tsum_fpTerm (s j l : ℕ) :
+    firstPassProb s j l = ∑' k, fpTerm s k j l := by
+  have hA : (∑' w : List (ℕ × ℕ),
+        if firstPassIdx s w = some w.length ∧ w.sum = (j, l)
+        then ((w.map (fun v => holdProb v.1 v.2)).prod) else 0)
+      = ∑' x : Σ k : ℕ, {vs : List (ℕ × ℕ) // vs.length = k},
+        (if firstPassIdx s x.2.1 = some x.2.1.length ∧ x.2.1.sum = (j, l)
+        then ((x.2.1.map (fun v => holdProb v.1 v.2)).prod) else 0) := by
+    exact ((Equiv.sigmaFiberEquiv List.length).tsum_eq _).symm
+  have hfiber : ∀ k : ℕ, Summable (fun vs : {vs : List (ℕ × ℕ) // vs.length = k} =>
+      (if firstPassIdx s vs.1 = some vs.1.length ∧ vs.1.sum = (j, l)
+      then ((vs.1.map (fun v => holdProb v.1 v.2)).prod) else 0)) := by
+    intro k
+    apply Summable.of_nonneg_of_le
+      (f := fun vs : {vs : List (ℕ × ℕ) // vs.length = k} =>
+        ((vs.1.map (fun v => holdProb v.1 v.2)).prod))
+    · intro vs
+      by_cases hc : firstPassIdx s vs.1 = some vs.1.length ∧ vs.1.sum = (j, l)
+      · rw [if_pos hc]
+        apply List.prod_nonneg
+        intro a ha
+        rw [List.mem_map] at ha
+        obtain ⟨v, -, rfl⟩ := ha
+        exact holdProb_nonneg v.1 v.2
+      · rw [if_neg hc]
+    · intro vs
+      by_cases hc : firstPassIdx s vs.1 = some vs.1.length ∧ vs.1.sum = (j, l)
+      · rw [if_pos hc]
+      · rw [if_neg hc]
+        apply List.prod_nonneg
+        intro a ha
+        rw [List.mem_map] at ha
+        obtain ⟨v, -, rfl⟩ := ha
+        exact holdProb_nonneg v.1 v.2
+    · have h2 : Summable (fun vs : {vs : List (ℕ × ℕ) // vs.length = k} =>
+          ((vs.1.map (fun v => holdProb v.1 v.2)).prod)) := by
+        have h := (pair_list_tsum_prod k).1
+        have h2' := h.comp_injective
+          (Subtype.val_injective (p := fun vs : List (ℕ × ℕ) => vs.length = k))
+        have h3 : (fun vs : List (ℕ × ℕ) =>
+              if vs.length = k then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0)
+              ∘ Subtype.val
+            = fun vs : {vs : List (ℕ × ℕ) // vs.length = k} =>
+              ((vs.1.map (fun v => holdProb v.1 v.2)).prod) := by
+          funext vs
+          exact if_pos vs.2
+        rw [h3] at h2'
+        exact h2'
+      exact h2
+  have hgsum : Summable (fun k : ℕ => ∑' vs : {vs : List (ℕ × ℕ) // vs.length = k},
+      (if firstPassIdx s vs.1 = some vs.1.length ∧ vs.1.sum = (j, l)
+      then ((vs.1.map (fun v => holdProb v.1 v.2)).prod) else 0)) := by
+    apply summable_of_ne_finset_zero (s := Finset.range (j + 1))
+    intro k hk
+    rw [Finset.mem_range] at hk
+    push_neg at hk
+    have hzero : ∀ vs : {vs : List (ℕ × ℕ) // vs.length = k},
+        (if firstPassIdx s vs.1 = some vs.1.length ∧ vs.1.sum = (j, l)
+        then ((vs.1.map (fun v => holdProb v.1 v.2)).prod) else 0) = 0 := by
+      intro vs
+      by_cases hc : firstPassIdx s vs.1 = some vs.1.length ∧ vs.1.sum = (j, l)
+      · rw [if_pos hc]
+        by_contra hne
+        have hge : ∀ v ∈ vs.1, 1 ≤ v.1 := by
+          intro v hv
+          by_contra hlt
+          push_neg at hlt
+          have hv0 : v.1 = 0 := by omega
+          have hz : holdProb v.1 v.2 = 0 := by rw [hv0]; exact holdProb_zero_left v.2
+          have hmem : (0 : ℝ) ∈ vs.1.map (fun v => holdProb v.1 v.2) := by
+            rw [← hz]; exact List.mem_map_of_mem hv
+          exact hne (List.prod_eq_zero_iff.mpr hmem)
+        have h1 := length_le_sum_fst hge
+        have h2 : vs.1.sum.1 = j := by rw [hc.2]
+        have h3 : vs.1.length = k := vs.2
+        omega
+      · rw [if_neg hc]
+    rw [tsum_congr hzero, tsum_zero]
+  have hHasSumSig : HasSum (fun x : Σ k : ℕ, {vs : List (ℕ × ℕ) // vs.length = k} =>
+      (if firstPassIdx s x.2.1 = some x.2.1.length ∧ x.2.1.sum = (j, l)
+      then ((x.2.1.map (fun v => holdProb v.1 v.2)).prod) else 0))
+      (firstPassProb s j l) := by
+    have hsumSig : Summable (fun x : Σ k : ℕ, {vs : List (ℕ × ℕ) // vs.length = k} =>
+        (if firstPassIdx s x.2.1 = some x.2.1.length ∧ x.2.1.sum = (j, l)
+        then ((x.2.1.map (fun v => holdProb v.1 v.2)).prod) else 0)) := by
+      have h2 : Summable ((fun w : List (ℕ × ℕ) =>
+          if firstPassIdx s w = some w.length ∧ w.sum = (j, l)
+          then ((w.map (fun v => holdProb v.1 v.2)).prod) else 0) ∘
+          (Equiv.sigmaFiberEquiv List.length)) :=
+        (Equiv.summable_iff (Equiv.sigmaFiberEquiv List.length)).mpr
+          (summable_firstPassProbFixed s j l)
+      exact h2
+    have h3 := hsumSig.hasSum
+    unfold firstPassProb
+    rw [hA]
+    exact h3
+  have hsplit : (∑' k : ℕ, ∑' vs : {vs : List (ℕ × ℕ) // vs.length = k},
+      (if firstPassIdx s vs.1 = some vs.1.length ∧ vs.1.sum = (j, l)
+      then ((vs.1.map (fun v => holdProb v.1 v.2)).prod) else 0))
+      = firstPassProb s j l := by
+    have h1 := HasSum.sigma hHasSumSig (fun k => (hfiber k).hasSum)
+    exact h1.tsum_eq
+  have hconv : ∀ k : ℕ, (∑' vs : {vs : List (ℕ × ℕ) // vs.length = k},
+      (if firstPassIdx s vs.1 = some vs.1.length ∧ vs.1.sum = (j, l)
+      then ((vs.1.map (fun v => holdProb v.1 v.2)).prod) else 0))
+      = fpTerm s k j l := by
+    intro k
+    have hsub : (∑' vs : {vs : List (ℕ × ℕ) // vs.length = k},
+        (if firstPassIdx s vs.1 = some vs.1.length ∧ vs.1.sum = (j, l)
+        then ((vs.1.map (fun v => holdProb v.1 v.2)).prod) else 0))
+        = ∑' vs : List (ℕ × ℕ),
+          (if vs.length = k then
+            (if firstPassIdx s vs = some vs.length ∧ vs.sum = (j, l)
+            then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0) else 0) := by
+      show (∑' vs : ↑{vs : List (ℕ × ℕ) | vs.length = k},
+          (if firstPassIdx s vs.1 = some vs.1.length ∧ vs.1.sum = (j, l)
+          then ((vs.1.map (fun v => holdProb v.1 v.2)).prod) else 0))
+          = ∑' vs : List (ℕ × ℕ),
+            (if vs.length = k then
+              (if firstPassIdx s vs = some vs.length ∧ vs.sum = (j, l)
+              then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0) else 0)
+      have h := tsum_subtype {vs : List (ℕ × ℕ) | vs.length = k}
+        (fun vs => if firstPassIdx s vs = some vs.length ∧ vs.sum = (j, l)
+          then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0)
+      rw [h]
+      apply tsum_congr
+      intro vs
+      rw [Set.indicator_apply]
+      simp only [Set.mem_setOf_eq]
+    rw [hsub]
+    unfold fpTerm
+    apply tsum_congr
+    intro vs
+    by_cases hlen : vs.length = k
+    · rw [if_pos hlen]
+      by_cases hL : firstPassIdx s vs = some vs.length ∧ vs.sum = (j, l)
+      · rw [if_pos hL]
+        have hchar := (firstPassIdx_eq_length_iff (s := s) (vs := vs)).mp hL.1
+        have hsum2 : vs.sum.2 = l := congrArg Prod.snd hL.2
+        rw [if_pos ⟨hlen, fun i hi => hchar.1 i (by omega), by omega, hL.2⟩]
+      · rw [if_neg hL]
+        rw [if_neg (fun h => hL ⟨(firstPassIdx_eq_length_iff (s := s) (vs := vs)).mpr
+          ⟨fun i hi => h.2.1 i (by omega), by
+            have hsum2 : vs.sum.2 = l := congrArg Prod.snd h.2.2.2
+            omega⟩, h.2.2.2⟩)]
+    · rw [if_neg hlen, if_neg (fun h => hlen h.1)]
+  rw [← hsplit]
+  exact tsum_congr hconv
+
+lemma log_four_thirds_ge : (1/4 : ℝ) ≤ Real.log (4/3) := by
+  have h := Real.log_le_sub_one_of_pos (show (0:ℝ) < 3/4 by norm_num)
+  have h2 : Real.log (3/4 : ℝ) ≤ -1/4 := by linarith
+  have h3 : Real.log (4/3 : ℝ) = -Real.log (3/4 : ℝ) := by
+    rw [← Real.log_inv]
+    congr 1
+    norm_num
+  linarith
+
+lemma fiberT_muB_le (n u : ℕ) : fiberT muB n u ≤ 15000 := by
+  by_cases hn : n = 0
+  · subst hn
+    rw [fiberT_zero]
+    split_ifs <;> norm_num
+  · have hn1 : 1 ≤ n := by omega
+    have h := muB_local n hn1 u
+    have hce : chernoffEnv (n:ℝ) ((1/32:ℝ) * ((u:ℝ) - (13/3)*(n:ℝ))) ≤ 1 := by
+      unfold chernoffEnv
+      apply Real.exp_le_one_iff.mpr
+      apply neg_nonpos.mpr
+      apply le_min
+      · exact div_nonneg (sq_nonneg _) (Nat.cast_nonneg n)
+      · exact abs_nonneg _
+    have hsqrt : (1:ℝ) ≤ Real.sqrt ((n:ℝ) + 1) := by
+      rw [Real.one_le_sqrt]
+      have h0 : (0:ℝ) ≤ (n:ℝ) := Nat.cast_nonneg n
+      linarith
+    calc fiberT muB n u
+        ≤ 15000 * chernoffEnv (n:ℝ) ((1/32:ℝ) * ((u:ℝ) - (13/3)*(n:ℝ)))
+            / Real.sqrt ((n:ℝ) + 1) := h
+      _ ≤ 15000 / Real.sqrt ((n:ℝ) + 1) := by
+          have h1 : 15000 * chernoffEnv (n:ℝ) ((1/32:ℝ) * ((u:ℝ) - (13/3)*(n:ℝ))) ≤ 15000 := by
+            calc 15000 * chernoffEnv (n:ℝ) ((1/32:ℝ) * ((u:ℝ) - (13/3)*(n:ℝ)))
+                ≤ 15000 * 1 := mul_le_mul_of_nonneg_left hce (by norm_num)
+              _ = 15000 := mul_one _
+          gcongr
+      _ ≤ 15000 / 1 := by
+          gcongr
+      _ = 15000 := by norm_num
+
+lemma holdProb_le_geom (a b : ℕ) : holdProb a b ≤ 3750 * (3/4:ℝ)^(a-1) := by
+  by_cases ha : a = 0
+  · subst ha
+    rw [holdProb_zero_left]
+    positivity
+  · by_cases hb : b < 3
+    · rw [holdProb_eq_zero_of_lt_three a b (by omega) hb]
+      positivity
+    · rw [holdProb_eq_geomQ_fiberT a b (by omega) (by omega), geomQ_apply a (by omega)]
+      have hf := fiberT_muB_le (a-1) (b-3)
+      calc (1/4) * (3/4:ℝ)^(a-1) * fiberT muB (a-1) (b-3)
+          ≤ (1/4) * (3/4:ℝ)^(a-1) * 15000 := by
+            apply mul_le_mul_of_nonneg_left hf (by positivity)
+        _ = 3750 * (3/4:ℝ)^(a-1) := by ring
+
+lemma holdProb_le_exp (a b : ℕ) :
+    holdProb a b ≤ 3750 * Real.exp (-((b:ℝ) - 3)/500) := by
+  by_cases ha : a = 0
+  · subst ha
+    rw [holdProb_zero_left]
+    positivity
+  · by_cases hb : b < 3
+    · rw [holdProb_eq_zero_of_lt_three a b (by omega) hb]
+      positivity
+    · have ha1 : 1 ≤ a := by omega
+      have hb3 : 3 ≤ b := by omega
+      have hb3R : (3:ℝ) ≤ (b:ℝ) := by exact_mod_cast hb3
+      rw [holdProb_eq_geomQ_fiberT a b ha1 hb3, geomQ_apply a ha1]
+      by_cases ha2 : a = 1
+      · subst ha2
+        have h10 : (1:ℕ) - 1 = 0 := rfl
+        rw [h10, fiberT_zero]
+        by_cases hbb : b - 3 = 0
+        · rw [if_pos hbb]
+          have hbv : (b:ℝ) = 3 := by exact_mod_cast (by omega : b = 3)
+          rw [hbv]
+          simp only [show (3:ℝ) - 3 = 0 by norm_num, neg_zero, zero_div, Real.exp_zero,
+            pow_zero, mul_one]
+          norm_num
+        · rw [if_neg hbb]
+          simp only [pow_zero, mul_one, mul_zero]
+          positivity
+      · have ha2' : 1 ≤ a - 1 := by omega
+        have haR : (2:ℝ) ≤ (a:ℝ) := by exact_mod_cast (by omega : 2 ≤ a)
+        have hfib := muB_local (a-1) ha2' (b-3)
+        have hcast1 : (((a-1 : ℕ) : ℝ)) = (a:ℝ) - 1 := by
+          rw [Nat.cast_sub (by omega : 1 ≤ a)]; norm_num
+        have hcast2 : (((b-3 : ℕ) : ℝ)) = (b:ℝ) - 3 := by
+          rw [Nat.cast_sub hb3]; norm_num
+        rw [hcast1, hcast2] at hfib
+        have hgeom : (1/4 : ℝ) * (3/4:ℝ)^(a-1) ≤ 1/4 := by
+          apply mul_le_of_le_one_right (by norm_num : (0:ℝ) ≤ 1/4)
+          exact pow_le_one₀ (by norm_num) (by norm_num)
+        have hsqrt1 : (1:ℝ) ≤ Real.sqrt (((a:ℝ) - 1) + 1) := by
+          rw [Real.one_le_sqrt]
+          linarith
+        -- The `chernoffEnv` factor decays in `b` in both regimes.
+        by_cases hcase : (13/3 : ℝ) * ((a:ℝ) - 1) ≤ ((b:ℝ) - 3) / 2
+        · -- Case (i): `b` is large relative to `a`; Gaussian regime.
+          set y : ℝ := (1/32 : ℝ) * (((b:ℝ) - 3) - (13/3) * ((a:ℝ) - 1)) with hy
+          have hy1 : ((b:ℝ) - 3)/64 ≤ y := by
+            rw [hy]
+            linarith
+          have hy0 : 0 ≤ y := by linarith
+          have ha1R : ((a:ℝ) - 1) ≤ (3/26 : ℝ) * ((b:ℝ) - 3) := by linarith
+          have hmin : ((b:ℝ) - 3)/500 ≤ min (y^2 / ((a:ℝ) - 1)) y := by
+            apply le_min
+            · rw [le_div_iff₀ (by linarith : (0:ℝ) < (a:ℝ) - 1)]
+              have h1 : ((b:ℝ) - 3)/500 * ((a:ℝ) - 1) ≤ (((b:ℝ) - 3)/64)^2 := by
+                have h1a : ((b:ℝ) - 3)/500 * ((a:ℝ) - 1)
+                    ≤ ((b:ℝ) - 3)/500 * ((3/26:ℝ) * ((b:ℝ) - 3)) :=
+                  mul_le_mul_of_nonneg_left ha1R (by linarith)
+                have h1b : ((b:ℝ) - 3)/500 * ((3/26:ℝ) * ((b:ℝ) - 3))
+                    ≤ (((b:ℝ) - 3)/64)^2 := by
+                  nlinarith [sq_nonneg ((b:ℝ) - 3)]
+                exact le_trans h1a h1b
+              calc ((b:ℝ) - 3)/500 * ((a:ℝ) - 1)
+                  ≤ (((b:ℝ) - 3)/64)^2 := h1
+                _ ≤ y^2 := pow_le_pow_left₀ (by linarith) hy1 2
+            · linarith
+          have hce : chernoffEnv ((a:ℝ) - 1) y ≤ Real.exp (-((b:ℝ) - 3)/500) := by
+            unfold chernoffEnv
+            apply Real.exp_le_exp.mpr
+            have habs : |y| = y := abs_of_nonneg hy0
+            rw [habs]
+            linarith [hmin]
+          calc (1/4) * (3/4:ℝ)^(a-1) * fiberT muB (a-1) (b-3)
+              ≤ (1/4) * (3/4:ℝ)^(a-1) * (15000 * Real.exp (-((b:ℝ) - 3)/500)) := by
+                apply mul_le_mul_of_nonneg_left _ (by positivity)
+                calc fiberT muB (a-1) (b-3)
+                    ≤ 15000 * chernoffEnv ((a:ℝ) - 1) y / Real.sqrt (((a:ℝ) - 1) + 1) := hfib
+                  _ ≤ 15000 * Real.exp (-((b:ℝ) - 3)/500) := by
+                      calc 15000 * chernoffEnv ((a:ℝ) - 1) y / Real.sqrt (((a:ℝ) - 1) + 1)
+                          ≤ 15000 * Real.exp (-((b:ℝ) - 3)/500) / Real.sqrt (((a:ℝ) - 1) + 1) := by
+                            gcongr
+                        _ ≤ 15000 * Real.exp (-((b:ℝ) - 3)/500) / 1 := by
+                            gcongr
+                        _ = 15000 * Real.exp (-((b:ℝ) - 3)/500) := by norm_num
+            _ ≤ (1/4) * 1 * (15000 * Real.exp (-((b:ℝ) - 3)/500)) := by
+                apply mul_le_mul_of_nonneg_right _ (by positivity)
+                rw [mul_one]
+                exact hgeom
+            _ = 3750 * Real.exp (-((b:ℝ) - 3)/500) := by ring
+        · -- Case (ii): `a` is large relative to `b`; geometric tail in `a`.
+          push_neg at hcase
+          have ha1R : (3/26 : ℝ) * ((b:ℝ) - 3) < (a:ℝ) - 1 := by linarith
+          have hpow : (3/4:ℝ)^(a-1) ≤ Real.exp (-((b:ℝ) - 3)/500) := by
+            have hcast : (((a-1 : ℕ) : ℝ)) = (a:ℝ) - 1 := by
+              rw [Nat.cast_sub (by omega : 1 ≤ a)]; norm_num
+            have h1 : (3/4:ℝ)^(a-1) = Real.exp (-(((a:ℝ) - 1) * Real.log (4/3))) := by
+              conv_lhs => rw [← Real.exp_log (show (0:ℝ) < 3/4 by norm_num)]
+              rw [← Real.exp_nat_mul, hcast]
+              congr 1
+              rw [show Real.log (3/4 : ℝ) = -Real.log (4/3 : ℝ) by
+                rw [← Real.log_inv]; congr 1; norm_num]
+              ring
+            have h2 : ((3/26 : ℝ) * ((b:ℝ) - 3)) * (1/4)
+                ≤ ((a:ℝ) - 1) * Real.log (4/3) :=
+              mul_le_mul ha1R.le log_four_thirds_ge (by linarith) (by linarith)
+            have h3 : ((b:ℝ) - 3)/500 ≤ ((3/26 : ℝ) * ((b:ℝ) - 3)) * (1/4) := by
+              have hpos : (0:ℝ) ≤ (b:ℝ) - 3 := by linarith
+              have e1 : ((b:ℝ) - 3)/500 = ((b:ℝ) - 3) * (1/500) := by ring
+              have e2 : ((3/26 : ℝ) * ((b:ℝ) - 3)) * (1/4) = ((b:ℝ) - 3) * (3/104) := by ring
+              rw [e1, e2]
+              exact mul_le_mul_of_nonneg_left (by norm_num : (1/500:ℝ) ≤ 3/104) hpos
+            rw [h1]
+            apply Real.exp_le_exp.mpr
+            linarith [h2, h3]
+          calc (1/4) * (3/4:ℝ)^(a-1) * fiberT muB (a-1) (b-3)
+              ≤ (1/4) * Real.exp (-((b:ℝ) - 3)/500) * 15000 := by
+                apply mul_le_mul _ (fiberT_muB_le (a-1) (b-3))
+                  (fiberT_nonneg muB muB_nonneg (a-1) (b-3)) (by positivity)
+                exact mul_le_mul_of_nonneg_left hpow (by norm_num)
+            _ = 3750 * Real.exp (-((b:ℝ) - 3)/500) := by ring
+
+lemma sqrt_pow_of_nonneg {x : ℝ} (hx : 0 ≤ x) (n : ℕ) :
+    Real.sqrt (x ^ n) = (Real.sqrt x) ^ n := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [pow_succ, Real.sqrt_mul (pow_nonneg hx n), ih, pow_succ]
+
+lemma sqrt_exp_aux (x : ℝ) : Real.sqrt (Real.exp x) = Real.exp (x / 2) := by
+  rw [← Real.sqrt_sq (Real.exp_nonneg (x / 2))]
+  congr 1
+  rw [← Real.exp_nat_mul]
+  congr 1
+  ring
+
+/-- Geometric-mean tail bound: decays in both `a` and `b`. -/
+
+lemma holdProb_tail (a b : ℕ) :
+    holdProb a b ≤ 3750 * Real.exp (-((b:ℝ) - 3)/1000) * (Real.sqrt (3/4:ℝ))^(a-1) := by
+  have h1 := holdProb_le_exp a b
+  have h2 := holdProb_le_geom a b
+  have h0 := holdProb_nonneg a b
+  have hsq : holdProb a b ^ 2
+      ≤ (3750 * Real.exp (-((b:ℝ)-3)/500)) * (3750 * (3/4:ℝ)^(a-1)) := by
+    rw [pow_two]
+    exact mul_le_mul h1 h2 h0 (by positivity)
+  have hle : holdProb a b
+      ≤ Real.sqrt ((3750 * Real.exp (-((b:ℝ)-3)/500)) * (3750 * (3/4:ℝ)^(a-1))) := by
+    rw [Real.le_sqrt h0 (by positivity)]
+    exact hsq
+  have hsqrt : Real.sqrt ((3750 * Real.exp (-((b:ℝ)-3)/500)) * (3750 * (3/4:ℝ)^(a-1)))
+      = 3750 * Real.exp (-((b:ℝ)-3)/1000) * (Real.sqrt (3/4:ℝ))^(a-1) := by
+    have e1 : (3750 * Real.exp (-((b:ℝ)-3)/500)) * (3750 * (3/4:ℝ)^(a-1))
+        = (3750:ℝ)^2 * (Real.exp (-((b:ℝ)-3)/500) * (3/4:ℝ)^(a-1)) := by ring
+    rw [e1, Real.sqrt_mul (by positivity), Real.sqrt_sq (by norm_num : (0:ℝ) ≤ 3750),
+      Real.sqrt_mul (by positivity), sqrt_exp_aux,
+      sqrt_pow_of_nonneg (by norm_num : (0:ℝ) ≤ 3/4), mul_assoc]
+    congr 1
+    congr 1
+    ring
+  rw [hsqrt] at hle
+  exact hle
+
+lemma one_sub_exp_neg_ge {x : ℝ} (hx0 : 0 ≤ x) (hx : x ≤ 1/2) :
+    x / 2 ≤ 1 - Real.exp (-x) := by
+  have hlog2 : (1/2 : ℝ) ≤ Real.log 2 := by
+    have h := Real.log_le_sub_one_of_pos (show (0:ℝ) < 1/2 by norm_num)
+    have h2 : Real.log (1/2 : ℝ) ≤ -1/2 := by linarith
+    have h3 : Real.log (2 : ℝ) = -Real.log (1/2 : ℝ) := by
+      rw [← Real.log_inv]
+      congr 1
+      norm_num
+    linarith
+  have hexp : (1/2 : ℝ) ≤ Real.exp (-x) := by
+    have h1 : Real.exp (-Real.log 2) ≤ Real.exp (-x) := by
+      apply Real.exp_le_exp.mpr
+      linarith [hlog2, hx]
+    rw [Real.exp_neg, Real.exp_log (by norm_num : (0:ℝ) < 2)] at h1
+    have h2 : (2:ℝ)⁻¹ = 1/2 := by norm_num
+    rwa [h2] at h1
+  have h2 : (x:ℝ) ≤ Real.exp x - 1 := by
+    have h := Real.add_one_le_exp x
+    linarith
+  have h3 : 1 - Real.exp (-x) = Real.exp (-x) * (Real.exp x - 1) := by
+    rw [mul_sub, ← Real.exp_add]
+    simp
+  rw [h3]
+  calc x / 2 = (1/2) * x := by ring
+    _ ≤ Real.exp (-x) * (Real.exp x - 1) :=
+        mul_le_mul hexp h2 (by linarith) (Real.exp_nonneg _)
+
+lemma tsum_geom_tail {r : ℝ} (hr0 : 0 < r) (hr1 : r < 1) (N : ℕ) :
+    (∑' n : ℕ, if N ≤ n then r ^ n else 0) = r ^ N / (1 - r) := by
+  have hge : (∑' n : ℕ, r ^ n) = (1 - r)⁻¹ := tsum_geometric_of_lt_one hr0.le hr1
+  have hmul : (∑' n : ℕ, r ^ (n + N)) = r ^ N * (∑' n : ℕ, r ^ n) := by
+    rw [← tsum_mul_left]
+    apply tsum_congr
+    intro n
+    rw [pow_add, mul_comm]
+  have h2 : (∑' n : ℕ, if N ≤ n then r ^ n else 0) = ∑' n : ℕ, r ^ (n + N) := by
+    apply tsum_eq_tsum_of_ne_zero_bij
+      (fun x : ↑(Function.support (fun n : ℕ => r ^ (n + N))) => (x : ℕ) + N)
+    · intro ⟨a, ha⟩ ⟨b, hb⟩ h
+      dsimp only at h
+      exact Subtype.ext (Nat.add_right_cancel h)
+    · intro n hn
+      rw [Function.mem_support] at hn
+      by_cases hN : N ≤ n
+      · refine ⟨⟨n - N, ?_⟩, ?_⟩
+        · rw [Function.mem_support, Nat.sub_add_cancel hN]
+          exact pow_ne_zero _ hr0.ne'
+        · show (n - N) + N = n
+          omega
+      · rw [if_neg hN] at hn
+        exact absurd hn (by simp)
+    · intro ⟨n, hn⟩
+      show (if N ≤ n + N then r ^ (n + N) else 0) = r ^ (n + N)
+      rw [if_pos (by omega : N ≤ n + N)]
+  rw [h2, hmul, hge, div_eq_mul_inv]
+
+lemma sqrt_three_fourths : Real.sqrt (3/4:ℝ) = Real.exp (-(Real.log (4/3)/2)) := by
+  have h1 : (3/4:ℝ) = Real.exp (-Real.log (4/3)) := by
+    rw [Real.exp_neg, Real.exp_log (by norm_num : (0:ℝ) < 4/3)]
+    norm_num
+  rw [h1, sqrt_exp_aux]
+  congr 1
+  ring
+
+lemma one_sub_sqrt_three_fourths_ge : (1/16:ℝ) ≤ 1 - Real.sqrt (3/4:ℝ) := by
+  rw [sqrt_three_fourths]
+  have hx0 : (0:ℝ) ≤ Real.log (4/3)/2 := by
+    have h := log_four_thirds_ge
+    linarith
+  have hx : Real.log (4/3)/2 ≤ 1/2 := by
+    have h := Real.log_le_sub_one_of_pos (show (0:ℝ) < 4/3 by norm_num)
+    linarith
+  have h := one_sub_exp_neg_ge hx0 hx
+  have hge : (1/8:ℝ) ≤ Real.log (4/3)/2 := by linarith [log_four_thirds_ge]
+  linarith
+
+lemma geom_a_sum_le : (∑' a : ℕ, (Real.sqrt (3/4:ℝ))^(a-1)) ≤ 32 := by
+  have hr0 : (0:ℝ) < Real.sqrt (3/4:ℝ) := by positivity
+  have hr1 : Real.sqrt (3/4:ℝ) < 1 := by
+    rw [← Real.sqrt_one]
+    exact Real.sqrt_lt_sqrt (by norm_num) (by norm_num)
+  have hle : ∀ a : ℕ, (Real.sqrt (3/4:ℝ))^(a-1) ≤ 2 * (Real.sqrt (3/4:ℝ))^a := by
+    intro a
+    by_cases ha : a = 0
+    · subst ha
+      norm_num
+    · have hr2 : (1/2:ℝ) ≤ Real.sqrt (3/4:ℝ) := by
+        rw [Real.le_sqrt (by norm_num) (by norm_num)]
+        norm_num
+      have h3 : (Real.sqrt (3/4:ℝ))^(a-1) * Real.sqrt (3/4:ℝ) = (Real.sqrt (3/4:ℝ))^a := by
+        rw [← pow_succ, Nat.sub_add_cancel (by omega : 1 ≤ a)]
+      have h4 : (Real.sqrt (3/4:ℝ))^(a-1) * Real.sqrt (3/4:ℝ)
+          ≤ (2 * (Real.sqrt (3/4:ℝ))^a) * Real.sqrt (3/4:ℝ) := by
+        rw [h3]
+        calc (Real.sqrt (3/4:ℝ))^a = (Real.sqrt (3/4:ℝ))^a * 1 := by rw [mul_one]
+          _ ≤ (Real.sqrt (3/4:ℝ))^a * (2 * Real.sqrt (3/4:ℝ)) := by
+              apply mul_le_mul_of_nonneg_left _ (by positivity)
+              linarith [hr2]
+          _ = (2 * (Real.sqrt (3/4:ℝ))^a) * Real.sqrt (3/4:ℝ) := by ring
+      exact le_of_mul_le_mul_right h4 (by positivity : (0:ℝ) < Real.sqrt (3/4:ℝ))
+  have hsum1 : Summable (fun a : ℕ => 2 * (Real.sqrt (3/4:ℝ))^a) :=
+    (summable_geometric_of_lt_one hr0.le hr1).mul_left 2
+  have hsum0 : Summable (fun a : ℕ => (Real.sqrt (3/4:ℝ))^(a-1)) :=
+    Summable.of_nonneg_of_le (fun a => by positivity) hle hsum1
+  have hinv : (1 - Real.sqrt (3/4:ℝ))⁻¹ ≤ 16 := by
+    have h := one_div_le_one_div_of_le (show (0:ℝ) < 1/16 by norm_num)
+      one_sub_sqrt_three_fourths_ge
+    rw [one_div, one_div] at h
+    have h16 : ((1/16 : ℝ))⁻¹ = 16 := by norm_num
+    rwa [h16] at h
+  calc (∑' a : ℕ, (Real.sqrt (3/4:ℝ))^(a-1))
+      ≤ ∑' a : ℕ, 2 * (Real.sqrt (3/4:ℝ))^a :=
+        Summable.tsum_le_tsum hle hsum0 hsum1
+    _ = 2 * (1 - Real.sqrt (3/4:ℝ))⁻¹ := by
+        rw [tsum_mul_left, tsum_geometric_of_lt_one hr0.le hr1]
+    _ ≤ 2 * 16 := mul_le_mul_of_nonneg_left hinv (by norm_num)
+    _ = 32 := by norm_num
+
+/-- The total `holdProb` mass with second coordinate `≥ t` decays like
+`exp(-t/1000)`. -/
+
+lemma holdProb_tail_tsum (t : ℕ) :
+    (∑' p : ℕ × ℕ, if t ≤ p.2 then holdProb p.1 p.2 else 0)
+      ≤ 10^9 * Real.exp (-((t:ℝ) - 3)/1000) := by
+  set r : ℝ := Real.sqrt (3/4:ℝ) with hr
+  have hr0 : 0 < r := by rw [hr]; positivity
+  have hr1 : r < 1 := by
+    rw [hr, ← Real.sqrt_one]
+    exact Real.sqrt_lt_sqrt (by norm_num) (by norm_num)
+  have hle : ∀ p : ℕ × ℕ, (if t ≤ p.2 then holdProb p.1 p.2 else 0)
+      ≤ (if t ≤ p.2 then 3750 * Real.exp (-((p.2:ℝ) - 3)/1000) * r^(p.1-1) else 0) := by
+    intro p
+    by_cases h : t ≤ p.2
+    · rw [if_pos h, if_pos h]
+      exact holdProb_tail p.1 p.2
+    · rw [if_neg h, if_neg h]
+  have hR : Summable (fun a : ℕ => r^(a-1)) := by
+    have h1 : ∀ a : ℕ, r^(a-1) ≤ 2 * r^a := by
+      intro a
+      by_cases ha : a = 0
+      · subst ha
+        norm_num
+      · have hr2 : (1/2:ℝ) ≤ r := by
+          rw [hr, Real.le_sqrt (by norm_num) (by norm_num)]
+          norm_num
+        have h3 : r^(a-1) * r = r^a := by
+          rw [← pow_succ, Nat.sub_add_cancel (by omega : 1 ≤ a)]
+        have h4 : r^(a-1) * r ≤ (2 * r^a) * r := by
+          rw [h3]
+          calc r^a = r^a * 1 := by rw [mul_one]
+            _ ≤ r^a * (2 * r) := by
+                apply mul_le_mul_of_nonneg_left _ (by positivity)
+                linarith [hr2]
+            _ = (2 * r^a) * r := by ring
+        exact le_of_mul_le_mul_right h4 hr0
+    exact Summable.of_nonneg_of_le (fun a => by positivity) h1
+      ((summable_geometric_of_lt_one hr0.le hr1).mul_left 2)
+  have hE : ∀ b : ℕ, Real.exp (-((b:ℝ) - 3)/1000)
+      = Real.exp (3/1000) * (Real.exp (-(1:ℝ)/1000))^b := by
+    intro b
+    rw [← Real.exp_nat_mul, ← Real.exp_add]
+    congr 1
+    ring
+  have hexp0 : (0:ℝ) < Real.exp (-(1:ℝ)/1000) := by positivity
+  have hexp1 : Real.exp (-(1:ℝ)/1000) < 1 := by
+    rw [Real.exp_lt_one_iff]
+    norm_num
+  have hG : Summable (fun b : ℕ => if t ≤ b then 3750 * Real.exp (-((b:ℝ) - 3)/1000) else 0) := by
+    have h1 : Summable (fun b : ℕ => (Real.exp (-(1:ℝ)/1000))^b) :=
+      summable_geometric_of_lt_one hexp0.le hexp1
+    apply Summable.of_nonneg_of_le _ _ ((h1.mul_left (3750 * Real.exp (3/1000))))
+    · intro b
+      by_cases h : t ≤ b
+      · rw [if_pos h]
+        positivity
+      · rw [if_neg h]
+    · intro b
+      by_cases h : t ≤ b
+      · rw [if_pos h, hE b]
+        rw [mul_assoc]
+      · rw [if_neg h]
+        positivity
+  have hGval : (∑' b : ℕ, if t ≤ b then 3750 * Real.exp (-((b:ℝ) - 3)/1000) else 0)
+      = 3750 * Real.exp (3/1000) * (Real.exp (-(t:ℝ)/1000) / (1 - Real.exp (-(1:ℝ)/1000))) := by
+    have h1 : ∀ b : ℕ, (if t ≤ b then 3750 * Real.exp (-((b:ℝ) - 3)/1000) else 0)
+        = 3750 * Real.exp (3/1000) * (if t ≤ b then (Real.exp (-(1:ℝ)/1000))^b else 0) := by
+      intro b
+      by_cases h : t ≤ b
+      · rw [if_pos h, if_pos h, hE b]
+        ring
+      · rw [if_neg h, if_neg h]
+        ring
+    rw [tsum_congr h1, tsum_mul_left, tsum_geom_tail hexp0 hexp1]
+    congr 1
+    rw [← Real.exp_nat_mul]
+    congr 1
+    ring
+  have hGbound : (∑' b : ℕ, if t ≤ b then 3750 * Real.exp (-((b:ℝ) - 3)/1000) else 0)
+      ≤ 3750 * (6000 * Real.exp (-((t:ℝ) - 3)/1000)) := by
+    rw [hGval]
+    have hexp3 : Real.exp (3/1000 : ℝ) ≤ 3 := by
+      have h1 : Real.exp (3/1000 : ℝ) ≤ Real.exp 1 := Real.exp_le_exp.mpr (by norm_num)
+      have h2 := Real.exp_one_lt_d9
+      linarith
+    have h1m : (0:ℝ) ≤ 1 - Real.exp (-(1:ℝ)/1000) := by
+      have h := one_sub_exp_neg_ge (show (0:ℝ) ≤ 1/1000 by norm_num)
+        (show (1/1000:ℝ) ≤ 1/2 by norm_num)
+      linarith
+    have hinv : (1 - Real.exp (-(1:ℝ)/1000))⁻¹ ≤ 2000 := by
+      have h := one_sub_exp_neg_ge (show (0:ℝ) ≤ 1/1000 by norm_num)
+        (show (1/1000:ℝ) ≤ 1/2 by norm_num)
+      have h2 := one_div_le_one_div_of_le (show (0:ℝ) < 1/2000 by norm_num)
+        (show (1/2000:ℝ) ≤ 1 - Real.exp (-(1:ℝ)/1000) by linarith [h])
+      rw [one_div, one_div] at h2
+      have h2000 : ((1/2000 : ℝ))⁻¹ = 2000 := by norm_num
+      rwa [h2000] at h2
+    have hexp_t : Real.exp (-(t:ℝ)/1000) ≤ Real.exp (-((t:ℝ) - 3)/1000) := by
+      apply Real.exp_le_exp.mpr
+      have hle2 : ((t:ℝ) - 3) ≤ (t:ℝ) := by linarith
+      linarith
+    calc 3750 * Real.exp (3/1000) * (Real.exp (-(t:ℝ)/1000) / (1 - Real.exp (-(1:ℝ)/1000)))
+        = 3750 * Real.exp (3/1000) * (Real.exp (-(t:ℝ)/1000) * (1 - Real.exp (-(1:ℝ)/1000))⁻¹) := by
+          rw [div_eq_mul_inv (Real.exp (-(t:ℝ)/1000)) (1 - Real.exp (-(1:ℝ)/1000))]
+      _ ≤ 3750 * 3 * (Real.exp (-((t:ℝ) - 3)/1000) * 2000) := by
+          gcongr
+      _ = 3750 * (6000 * Real.exp (-((t:ℝ) - 3)/1000)) := by ring
+  have hFnonneg : ∀ p : ℕ × ℕ,
+      0 ≤ (if t ≤ p.2 then 3750 * Real.exp (-((p.2:ℝ) - 3)/1000) * r^(p.1-1) else 0) := by
+    intro p
+    by_cases h : t ≤ p.2
+    · rw [if_pos h]
+      positivity
+    · rw [if_neg h]
+  have hfib : ∀ a : ℕ, Summable (fun b : ℕ =>
+      (if t ≤ b then 3750 * Real.exp (-((b:ℝ) - 3)/1000) * r^(a-1) else 0)) := by
+    intro a
+    have heq : (fun b : ℕ => (if t ≤ b then 3750 * Real.exp (-((b:ℝ) - 3)/1000) * r^(a-1) else 0))
+        = fun b => r^(a-1) * (if t ≤ b then 3750 * Real.exp (-((b:ℝ) - 3)/1000) else 0) := by
+      funext b
+      by_cases h : t ≤ b <;> simp [h, mul_comm]
+    rw [heq]
+    exact hG.mul_left _
+  have hFsum : Summable (fun p : ℕ × ℕ =>
+      (if t ≤ p.2 then 3750 * Real.exp (-((p.2:ℝ) - 3)/1000) * r^(p.1-1) else 0)) := by
+    apply (summable_prod_of_nonneg hFnonneg).mpr
+    constructor
+    · exact hfib
+    · have heq : (fun a : ℕ => ∑' b : ℕ,
+          (if t ≤ b then 3750 * Real.exp (-((b:ℝ) - 3)/1000) * r^(a-1) else 0))
+          = fun a => r^(a-1) * (∑' b : ℕ, if t ≤ b then 3750 * Real.exp (-((b:ℝ) - 3)/1000) else 0) := by
+        funext a
+        rw [← tsum_mul_left]
+        apply tsum_congr
+        intro b
+        by_cases h : t ≤ b <;> simp [h, mul_comm]
+      rw [heq]
+      exact hR.mul_right _
+  have hHsum : Summable (fun p : ℕ × ℕ => if t ≤ p.2 then holdProb p.1 p.2 else 0) :=
+    Summable.of_nonneg_of_le (fun p => by
+      by_cases h : t ≤ p.2
+      · rw [if_pos h]
+        exact holdProb_nonneg _ _
+      · rw [if_neg h]) hle hFsum
+  have hFval : (∑' p : ℕ × ℕ, (if t ≤ p.2 then 3750 * Real.exp (-((p.2:ℝ) - 3)/1000) * r^(p.1-1) else 0))
+      = (∑' a : ℕ, r^(a-1)) * (∑' b : ℕ, if t ≤ b then 3750 * Real.exp (-((b:ℝ) - 3)/1000) else 0) := by
+    rw [hFsum.tsum_prod' hfib]
+    have hinner : ∀ a : ℕ, (∑' b : ℕ, (if t ≤ b then 3750 * Real.exp (-((b:ℝ) - 3)/1000) * r^(a-1) else 0))
+        = r^(a-1) * (∑' b : ℕ, if t ≤ b then 3750 * Real.exp (-((b:ℝ) - 3)/1000) else 0) := by
+      intro a
+      rw [← tsum_mul_left]
+      apply tsum_congr
+      intro b
+      by_cases h : t ≤ b <;> simp [h, mul_comm]
+    simp_rw [hinner, tsum_mul_right]
+  have ha_sum : (∑' a : ℕ, r^(a-1)) ≤ 32 := by
+    have h := geom_a_sum_le
+    rwa [← hr] at h
+  calc (∑' p : ℕ × ℕ, if t ≤ p.2 then holdProb p.1 p.2 else 0)
+      ≤ ∑' p : ℕ × ℕ, (if t ≤ p.2 then 3750 * Real.exp (-((p.2:ℝ) - 3)/1000) * r^(p.1-1) else 0) :=
+        Summable.tsum_le_tsum hle hHsum hFsum
+    _ = (∑' a : ℕ, r^(a-1)) * (∑' b : ℕ, if t ≤ b then 3750 * Real.exp (-((b:ℝ) - 3)/1000) else 0) := hFval
+    _ ≤ 32 * (3750 * (6000 * Real.exp (-((t:ℝ) - 3)/1000))) := by
+        apply mul_le_mul ha_sum hGbound (by
+          apply tsum_nonneg
+          intro b
+          by_cases h : t ≤ b
+          · rw [if_pos h]
+            positivity
+          · rw [if_neg h]) (by norm_num)
+    _ ≤ 10^9 * Real.exp (-((t:ℝ) - 3)/1000) := by
+        have hE : (0:ℝ) ≤ Real.exp (-((t:ℝ) - 3)/1000) := Real.exp_nonneg _
+        calc 32 * (3750 * (6000 * Real.exp (-((t:ℝ) - 3)/1000)))
+            = (32 * (3750 * 6000)) * Real.exp (-((t:ℝ) - 3)/1000) := by ring
+          _ ≤ (10^9 : ℝ) * Real.exp (-((t:ℝ) - 3)/1000) :=
+              mul_le_mul_of_nonneg_right (by norm_num) hE
+
+/-- Snoc analogue of `tsum_list_cons_pair`: split a length-`m+1` path tsum at the
+LAST element. -/
+
+lemma tsum_list_snoc_pair (Φ : List (ℕ × ℕ) → ℝ) (m : ℕ) (s : ℕ × ℕ)
+    (hsum : Summable (fun p : (ℕ × ℕ) × List (ℕ × ℕ) =>
+      if p.2.length = m ∧ p.2.sum + p.1 = s then Φ (p.2 ++ [p.1]) else 0))
+    (hsum_fib : ∀ b : ℕ × ℕ, Summable (fun bs : List (ℕ × ℕ) =>
+      if bs.length = m ∧ bs.sum + b = s then Φ (bs ++ [b]) else 0)) :
+    (∑' vs : List (ℕ × ℕ), if vs.length = m + 1 ∧ vs.sum = s then Φ vs else 0)
+      = ∑' b : ℕ × ℕ, ∑' bs : List (ℕ × ℕ),
+        if bs.length = m ∧ bs.sum + b = s then Φ (bs ++ [b]) else 0 := by
+  have hi : Function.Injective
+      (fun p : Function.support (fun p : (ℕ × ℕ) × List (ℕ × ℕ) =>
+        if p.2.length = m ∧ p.2.sum + p.1 = s then Φ (p.2 ++ [p.1]) else 0) =>
+        p.1.2 ++ [p.1.1]) := by
+    intro ⟨p, hp⟩ ⟨q, hq⟩ h
+    dsimp only at h
+    have hplen : p.2.length = m := by
+      by_contra hcon
+      apply hp
+      show (if p.2.length = m ∧ p.2.sum + p.1 = s then Φ (p.2 ++ [p.1]) else 0) = 0
+      rw [ite_eq_right (fun h => hcon h.1)]
+    have hqlen : q.2.length = m := by
+      by_contra hcon
+      apply hq
+      show (if q.2.length = m ∧ q.2.sum + q.1 = s then Φ (q.2 ++ [q.1]) else 0) = 0
+      rw [ite_eq_right (fun h => hcon h.1)]
+    have happ := List.append_inj h (by rw [hplen, hqlen])
+    exact Subtype.ext (Prod.ext (List.cons.inj happ.2).1 happ.1)
+  have hf : Function.support (fun a : List (ℕ × ℕ) => if a.length = m + 1 ∧ a.sum = s then Φ a else 0) ⊆
+      Set.range (fun p : Function.support (fun p : (ℕ × ℕ) × List (ℕ × ℕ) =>
+        if p.2.length = m ∧ p.2.sum + p.1 = s then Φ (p.2 ++ [p.1]) else 0) =>
+        p.1.2 ++ [p.1.1]) := by
+    intro a ha
+    have hne : (if a.length = m + 1 ∧ a.sum = s then Φ a else 0) ≠ 0 := ha
+    by_cases hPc : a.length = m + 1 ∧ a.sum = s
+    · have hane : a ≠ [] := by
+        intro hnil
+        simp [hnil] at hPc
+      obtain ⟨b, x, rfl⟩ : ∃ b x, a = b ++ [x] := by
+        exact ⟨a.dropLast, a.getLast hane, (List.dropLast_append_getLast hane).symm⟩
+      have hb : b.length = m := by
+        have h2 : (b ++ [x]).length = m + 1 := hPc.1
+        simpa using h2
+      have hsum : b.sum + x = s := by
+        have h2 : (b ++ [x]).sum = s := hPc.2
+        simpa using h2
+      have hΦ : Φ (b ++ [x]) ≠ 0 := by
+        have hPc' : (b ++ [x]).length = m + 1 ∧ (b ++ [x]).sum = s := ⟨by simp [hb], by simp [hsum]⟩
+        rw [ite_eq_left hPc'] at hne
+        exact hne
+      have hGne : (if b.length = m ∧ b.sum + x = s then Φ (b ++ [x]) else 0) ≠ 0 := by
+        rw [ite_eq_left ⟨hb, hsum⟩]
+        exact hΦ
+      exact ⟨⟨(x, b), hGne⟩, rfl⟩
+    · exact absurd (ite_eq_right hPc) hne
+  have hfg : ∀ x : Function.support (fun p : (ℕ × ℕ) × List (ℕ × ℕ) =>
+      if p.2.length = m ∧ p.2.sum + p.1 = s then Φ (p.2 ++ [p.1]) else 0),
+      (if (x.1.2 ++ [x.1.1]).length = m + 1 ∧ (x.1.2 ++ [x.1.1]).sum = s then Φ (x.1.2 ++ [x.1.1]) else 0)
+      = (if x.1.2.length = m ∧ x.1.2.sum + x.1.1 = s then Φ (x.1.2 ++ [x.1.1]) else 0) := by
+    intro ⟨p, hp⟩
+    have hplen : p.2.length = m := by
+      by_contra hcon
+      apply hp
+      show (if p.2.length = m ∧ p.2.sum + p.1 = s then Φ (p.2 ++ [p.1]) else 0) = 0
+      rw [ite_eq_right (fun h => hcon h.1)]
+    have hpsum : p.2.sum + p.1 = s := by
+      by_contra hcon
+      apply hp
+      show (if p.2.length = m ∧ p.2.sum + p.1 = s then Φ (p.2 ++ [p.1]) else 0) = 0
+      rw [ite_eq_right (fun h => hcon h.2)]
+    have hcond : (p.2 ++ [p.1]).length = m + 1 ∧ (p.2 ++ [p.1]).sum = s := by
+      refine ⟨by simp [hplen], by simp [hpsum]⟩
+    rw [ite_eq_left hcond, ite_eq_left ⟨hplen, hpsum⟩]
+  have hval : (∑' vs : List (ℕ × ℕ), if vs.length = m + 1 ∧ vs.sum = s then Φ vs else 0)
+      = ∑' p : (ℕ × ℕ) × List (ℕ × ℕ), (if p.2.length = m ∧ p.2.sum + p.1 = s then Φ (p.2 ++ [p.1]) else 0) :=
+    tsum_eq_tsum_of_ne_zero_bij (fun p : Function.support (fun p : (ℕ × ℕ) × List (ℕ × ℕ) =>
+      if p.2.length = m ∧ p.2.sum + p.1 = s then Φ (p.2 ++ [p.1]) else 0) => p.1.2 ++ [p.1.1]) hi hf hfg
+  rw [hval, hsum.tsum_prod' hsum_fib]
+
+lemma summable_fpTerm (s k j l : ℕ) :
+    Summable (fun vs : List (ℕ × ℕ) =>
+      if vs.length = k ∧ (∀ i, i < k → (vs.take i).sum.2 ≤ s) ∧ s < l ∧ vs.sum = (j, l)
+      then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0) := by
+  apply Summable.of_nonneg_of_le _ _ (summable_holdSum k j l)
+  · intro vs
+    by_cases h : vs.length = k ∧ (∀ i, i < k → (vs.take i).sum.2 ≤ s) ∧ s < l ∧ vs.sum = (j, l)
+    · rw [if_pos h]
+      exact List.prod_nonneg (fun x hx => by
+        simp only [List.mem_map] at hx
+        obtain ⟨y, _, rfl⟩ := hx
+        exact holdProb_nonneg y.1 y.2)
+    · rw [if_neg h]
+  · intro vs
+    by_cases h : vs.length = k ∧ (∀ i, i < k → (vs.take i).sum.2 ≤ s) ∧ s < l ∧ vs.sum = (j, l)
+    · rw [if_pos h, if_pos ⟨h.1, h.2.2.2⟩]
+    · rw [if_neg h]
+      by_cases h2 : vs.length = k ∧ vs.sum = (j, l)
+      · rw [if_pos h2]
+        exact List.prod_nonneg (fun x hx => by
+          simp only [List.mem_map] at hx
+          obtain ⟨y, _, rfl⟩ := hx
+          exact holdProb_nonneg y.1 y.2)
+      · rw [if_neg h2]
+
+/-- Bound A: dropping the prefix constraint, `fpTerm` is at most the
+unconstrained `k`-fold Hold term. -/
+
+lemma fpTerm_le_unconstrained (s k j l : ℕ) :
+    fpTerm s k j l ≤ ∑' vs : List (ℕ × ℕ),
+      if vs.length = k ∧ vs.sum = (j, l) then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0 := by
+  unfold fpTerm
+  apply Summable.tsum_le_tsum _ (summable_fpTerm s k j l) (summable_holdSum k j l)
+  intro vs
+  by_cases h : vs.length = k ∧ (∀ i, i < k → (vs.take i).sum.2 ≤ s) ∧ s < l ∧ vs.sum = (j, l)
+  · rw [if_pos h, if_pos ⟨h.1, h.2.2.2⟩]
+  · rw [if_neg h]
+    by_cases h2 : vs.length = k ∧ vs.sum = (j, l)
+    · rw [if_pos h2]
+      exact List.prod_nonneg (fun x hx => by
+        simp only [List.mem_map] at hx
+        obtain ⟨y, _, rfl⟩ := hx
+        exact holdProb_nonneg y.1 y.2)
+    · rw [if_neg h2]
+
+lemma chernoffEnv2_le_one {n x y : ℝ} (hn : 0 ≤ n) : chernoffEnv2 n x y ≤ 1 := by
+  unfold chernoffEnv2
+  rw [Real.exp_le_one_iff]
+  apply neg_nonpos.mpr
+  apply le_min
+  · exact div_nonneg (by positivity) hn
+  · exact Real.sqrt_nonneg _
+
+lemma sqrt_chernoffEnv2_le {n c x y : ℝ} (hn : 0 < n) (hc : 0 ≤ c) :
+    Real.sqrt (chernoffEnv2 n (c * x) (c * y)) ≤ chernoffEnv2 n ((c/2) * x) ((c/2) * y) := by
+  have hD2 : ((c/2) * x)^2 + ((c/2) * y)^2 = ((c * x)^2 + (c * y)^2) / 4 := by ring
+  have hD : Real.sqrt (((c/2) * x)^2 + ((c/2) * y)^2)
+      = Real.sqrt ((c * x)^2 + (c * y)^2) / 2 := by
+    rw [hD2, Real.sqrt_div (by positivity : (0:ℝ) ≤ (c*x)^2 + (c*y)^2)]
+    congr 1
+    rw [show (4:ℝ) = 2^2 by norm_num, Real.sqrt_sq (by norm_num)]
+  have hA : ((c * x)^2 + (c * y)^2) / 4 / n ≤ ((c * x)^2 + (c * y)^2) / n / 2 := by
+    rw [div_div, div_div]
+    exact div_le_div_of_nonneg_left (by positivity) (by linarith [hn]) (by linarith [hn.le])
+  have hmin : min (((c * x)^2 + (c * y)^2) / 4 / n) (Real.sqrt ((c * x)^2 + (c * y)^2) / 2)
+      ≤ min (((c * x)^2 + (c * y)^2) / n) (Real.sqrt ((c * x)^2 + (c * y)^2)) / 2 := by
+    have h1 : min (((c * x)^2 + (c * y)^2) / 4 / n) (Real.sqrt ((c * x)^2 + (c * y)^2) / 2)
+        ≤ min (((c * x)^2 + (c * y)^2) / n / 2) (Real.sqrt ((c * x)^2 + (c * y)^2) / 2) :=
+      min_le_min hA le_rfl
+    have h2 : min (((c * x)^2 + (c * y)^2) / n / 2) (Real.sqrt ((c * x)^2 + (c * y)^2) / 2)
+        = min (((c * x)^2 + (c * y)^2) / n) (Real.sqrt ((c * x)^2 + (c * y)^2)) / 2 := by
+      rcases le_total (((c * x)^2 + (c * y)^2) / n) (Real.sqrt ((c * x)^2 + (c * y)^2)) with h | h
+      · rw [min_eq_left h, min_eq_left (by linarith : ((c * x)^2 + (c * y)^2) / n / 2 ≤ Real.sqrt ((c * x)^2 + (c * y)^2) / 2)]
+      · rw [min_eq_right h, min_eq_right (by linarith : Real.sqrt ((c * x)^2 + (c * y)^2) / 2 ≤ ((c * x)^2 + (c * y)^2) / n / 2)]
+    exact h1.trans_eq h2
+  unfold chernoffEnv2
+  rw [sqrt_exp_aux]
+  apply Real.exp_le_exp.mpr
+  rw [hD, hD2, neg_div]
+  apply neg_le_neg
+  exact hmin
+
+/-- The prefix-conditioned product used in the last-step split of `fpTerm`. -/
+
+noncomputable def fpPhi (s m l : ℕ) (vs : List (ℕ × ℕ)) : ℝ :=
+  if (∀ i, i < m + 1 → (vs.take i).sum.2 ≤ s) ∧ s < l
+  then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0
+
+set_option maxHeartbeats 400000 in
+/-- Last-step decomposition of `fpTerm`: split off the final Hold step. -/
+
+lemma fpTerm_snoc (s m j l : ℕ) :
+    fpTerm s (m + 1) j l = ∑' b : ℕ × ℕ, ∑' bs : List (ℕ × ℕ),
+      if bs.length = m ∧ bs.sum + b = (j, l) ∧ (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+      then ((bs.map (fun v => holdProb v.1 v.2)).prod) * holdProb b.1 b.2 else 0 := by
+  have hsum : Summable (fun p : (ℕ × ℕ) × List (ℕ × ℕ) =>
+      if p.2.length = m ∧ p.2.sum + p.1 = (j, l) then
+        (if (∀ i, i < m + 1 → ((p.2 ++ [p.1]).take i).sum.2 ≤ s) ∧ s < l
+        then (((p.2 ++ [p.1]).map (fun v => holdProb v.1 v.2)).prod) else 0) else 0) := by
+    apply Summable.of_nonneg_of_le (f := fun p : (ℕ × ℕ) × List (ℕ × ℕ) =>
+      holdProb p.1.1 p.1.2 * (if p.2.length = m then ((p.2.map (fun v => holdProb v.1 v.2)).prod) else 0))
+    · intro p
+      by_cases h : p.2.length = m ∧ p.2.sum + p.1 = (j, l)
+      · rw [if_pos h]
+        by_cases h2 : (∀ i, i < m + 1 → ((p.2 ++ [p.1]).take i).sum.2 ≤ s) ∧ s < l
+        · rw [if_pos h2]
+          exact List.prod_nonneg (fun x hx => by
+            simp only [List.mem_map] at hx
+            obtain ⟨y, _, rfl⟩ := hx
+            exact holdProb_nonneg y.1 y.2)
+        · rw [if_neg h2]
+      · rw [if_neg h]
+    · intro p
+      by_cases h : p.2.length = m ∧ p.2.sum + p.1 = (j, l)
+      · rw [if_pos h, if_pos h.1]
+        by_cases h2 : (∀ i, i < m + 1 → ((p.2 ++ [p.1]).take i).sum.2 ≤ s) ∧ s < l
+        · rw [if_pos h2]
+          simp only [List.map_append, List.prod_append, List.map_singleton, List.prod_singleton]
+          rw [mul_comm]
+        · rw [if_neg h2]
+          exact mul_nonneg (holdProb_nonneg p.1.1 p.1.2) (List.prod_nonneg (fun x hx => by
+            simp only [List.mem_map] at hx
+            obtain ⟨y, _, rfl⟩ := hx
+            exact holdProb_nonneg y.1 y.2))
+      · rw [if_neg h]
+        by_cases h2 : p.2.length = m
+        · rw [if_pos h2]
+          exact mul_nonneg (holdProb_nonneg p.1.1 p.1.2) (List.prod_nonneg (fun x hx => by
+            simp only [List.mem_map] at hx
+            obtain ⟨y, _, rfl⟩ := hx
+            exact holdProb_nonneg y.1 y.2))
+        · rw [if_neg h2]
+          simp
+    · apply summable_mul_of_summable_norm (f := fun v : ℕ × ℕ => holdProb v.1 v.2)
+        (g := fun bs : List (ℕ × ℕ) => if bs.length = m then ((bs.map (fun v => holdProb v.1 v.2)).prod) else 0)
+      · have heq : (fun v : ℕ × ℕ => ‖holdProb v.1 v.2‖) = (fun v : ℕ × ℕ => holdProb v.1 v.2) := by
+          funext v
+          rw [Real.norm_eq_abs, abs_of_nonneg (holdProb_nonneg v.1 v.2)]
+        rw [heq]
+        exact summable_holdProb_pair
+      · have heq : (fun bs : List (ℕ × ℕ) => ‖if bs.length = m then ((bs.map (fun v => holdProb v.1 v.2)).prod) else 0‖)
+            = (fun bs : List (ℕ × ℕ) => if bs.length = m then ((bs.map (fun v => holdProb v.1 v.2)).prod) else 0) := by
+          funext bs
+          rw [Real.norm_eq_abs, abs_of_nonneg]
+          by_cases h2 : bs.length = m
+          · rw [if_pos h2]
+            exact List.prod_nonneg (fun x hx => by
+              simp only [List.mem_map] at hx
+              obtain ⟨y, _, rfl⟩ := hx
+              exact holdProb_nonneg y.1 y.2)
+          · rw [if_neg h2]
+        rw [heq]
+        exact (pair_list_tsum_prod m).1
+  have hsum_fib : ∀ b : ℕ × ℕ, Summable (fun bs : List (ℕ × ℕ) =>
+      if bs.length = m ∧ bs.sum + b = (j, l) then
+        (if (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+        then (((bs ++ [b]).map (fun v => holdProb v.1 v.2)).prod) else 0) else 0) := by
+    intro b
+    apply Summable.of_nonneg_of_le (f := fun bs : List (ℕ × ℕ) =>
+      holdProb b.1 b.2 * (if bs.length = m then ((bs.map (fun v => holdProb v.1 v.2)).prod) else 0))
+    · intro bs
+      by_cases h : bs.length = m ∧ bs.sum + b = (j, l)
+      · rw [if_pos h]
+        by_cases h2 : (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+        · rw [if_pos h2]
+          exact List.prod_nonneg (fun x hx => by
+            simp only [List.mem_map] at hx
+            obtain ⟨y, _, rfl⟩ := hx
+            exact holdProb_nonneg y.1 y.2)
+        · rw [if_neg h2]
+      · rw [if_neg h]
+    · intro bs
+      by_cases h : bs.length = m ∧ bs.sum + b = (j, l)
+      · rw [if_pos h, if_pos h.1]
+        by_cases h2 : (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+        · rw [if_pos h2]
+          simp only [List.map_append, List.prod_append, List.map_singleton, List.prod_singleton]
+          rw [mul_comm]
+        · rw [if_neg h2]
+          exact mul_nonneg (holdProb_nonneg b.1 b.2) (List.prod_nonneg (fun x hx => by
+            simp only [List.mem_map] at hx
+            obtain ⟨y, _, rfl⟩ := hx
+            exact holdProb_nonneg y.1 y.2))
+      · rw [if_neg h]
+        by_cases h2 : bs.length = m
+        · rw [if_pos h2]
+          exact mul_nonneg (holdProb_nonneg b.1 b.2) (List.prod_nonneg (fun x hx => by
+            simp only [List.mem_map] at hx
+            obtain ⟨y, _, rfl⟩ := hx
+            exact holdProb_nonneg y.1 y.2))
+        · rw [if_neg h2]
+          simp
+    · exact (pair_list_tsum_prod m).1.mul_left (holdProb b.1 b.2)
+  have hsnoc := tsum_list_snoc_pair (fpPhi s m l) m (j, l) hsum hsum_fib
+  have hfp : fpTerm s (m + 1) j l = ∑' vs : List (ℕ × ℕ),
+      if vs.length = m + 1 ∧ vs.sum = (j, l) then
+        (if (∀ i, i < m + 1 → (vs.take i).sum.2 ≤ s) ∧ s < l
+        then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0) else 0 := by
+    unfold fpTerm
+    apply tsum_congr
+    intro vs
+    by_cases h1 : vs.length = m + 1 ∧ vs.sum = (j, l)
+    · by_cases h2 : (∀ i, i < m + 1 → (vs.take i).sum.2 ≤ s) ∧ s < l
+      · rw [if_pos ⟨h1.1, h2.1, h2.2, h1.2⟩, if_pos h1, if_pos h2]
+      · rw [if_neg (fun h => h2 ⟨h.2.1, h.2.2.1⟩), if_pos h1, if_neg h2]
+    · rw [if_neg (fun h => h1 ⟨h.1, h.2.2.2⟩), if_neg h1]
+  rw [hfp]
+  refine hsnoc.trans ?_
+  apply tsum_congr
+  intro b
+  apply tsum_congr
+  intro bs
+  show (if bs.length = m ∧ bs.sum + b = (j, l) then
+      (if (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+      then (((bs ++ [b]).map (fun v => holdProb v.1 v.2)).prod) else 0) else 0)
+    = (if bs.length = m ∧ bs.sum + b = (j, l) ∧ (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+      then ((bs.map (fun v => holdProb v.1 v.2)).prod) * holdProb b.1 b.2 else 0)
+  by_cases h1 : bs.length = m ∧ bs.sum + b = (j, l)
+  · by_cases h2 : (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+    · rw [if_pos h1, if_pos h2, if_pos ⟨h1.1, h1.2, h2.1, h2.2⟩]
+      simp only [List.map_append, List.prod_append, List.map_singleton, List.prod_singleton]
+    · rw [if_pos h1, if_neg h2, if_neg (fun h => h2 ⟨h.2.2.1, h.2.2.2⟩)]
+  · rw [if_neg h1, if_neg (fun h => h1 ⟨h.1, h.2.1⟩)]
+
+/-- Bound B: the last Hold step carries the `exp(-(l-s)/1000)` tail, while the
+remaining `m`-fold term is bounded by `holdChernoff` (with `env2 ≤ 1`). -/
+
+lemma fpTerm_tail_bound {C₀ c₀ : ℝ} (hC₀ : 0 < C₀) (hc₀ : 0 < c₀)
+    (hb : ∀ k : ℕ, 1 ≤ k → ∀ j l : ℕ,
+      (∑' vs : List (ℕ × ℕ), if vs.length = k ∧ vs.sum = (j, l) then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0)
+        ≤ C₀ * chernoffEnv2 k (c₀ * ((j:ℝ) - 4*k)) (c₀ * ((l:ℝ) - 16*k)) / (k + 1))
+    (s m j l : ℕ) (hm : 1 ≤ m) (hsl : s < l) :
+    fpTerm s (m + 1) j l ≤ (C₀ / ((m:ℝ) + 1)) * (10^9 * Real.exp (-(((l:ℝ) - s) - 3)/1000)) := by
+  have hinner_sum : ∀ b : ℕ × ℕ, Summable (fun bs : List (ℕ × ℕ) =>
+      if bs.length = m ∧ bs.sum + b = (j, l) ∧ (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+      then ((bs.map (fun v => holdProb v.1 v.2)).prod) * holdProb b.1 b.2 else 0) := by
+    intro b
+    apply Summable.of_nonneg_of_le (f := fun bs : List (ℕ × ℕ) =>
+      holdProb b.1 b.2 * (if bs.length = m then ((bs.map (fun v => holdProb v.1 v.2)).prod) else 0))
+    · intro bs
+      by_cases h : bs.length = m ∧ bs.sum + b = (j, l) ∧ (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+      · rw [if_pos h]
+        exact mul_nonneg (List.prod_nonneg (fun x hx => by
+          simp only [List.mem_map] at hx
+          obtain ⟨y, _, rfl⟩ := hx
+          exact holdProb_nonneg y.1 y.2)) (holdProb_nonneg _ _)
+      · rw [if_neg h]
+    · intro bs
+      by_cases h : bs.length = m ∧ bs.sum + b = (j, l) ∧ (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+      · rw [if_pos h, if_pos h.1, mul_comm]
+      · rw [if_neg h]
+        by_cases h2 : bs.length = m
+        · rw [if_pos h2]
+          exact mul_nonneg (holdProb_nonneg _ _) (List.prod_nonneg (fun x hx => by
+            simp only [List.mem_map] at hx
+            obtain ⟨y, _, rfl⟩ := hx
+            exact holdProb_nonneg y.1 y.2))
+        · rw [if_neg h2, mul_zero]
+    · exact (pair_list_tsum_prod m).1.mul_left (holdProb b.1 b.2)
+  have hinner : ∀ b : ℕ × ℕ,
+      (∑' bs : List (ℕ × ℕ),
+        if bs.length = m ∧ bs.sum + b = (j, l) ∧ (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+        then ((bs.map (fun v => holdProb v.1 v.2)).prod) * holdProb b.1 b.2 else 0)
+      ≤ holdProb b.1 b.2 * (∑' bs : List (ℕ × ℕ),
+        if bs.length = m ∧ bs.sum = (j - b.1, l - b.2) then ((bs.map (fun v => holdProb v.1 v.2)).prod) else 0) := by
+    intro b
+    rw [← (summable_holdSum m (j - b.1) (l - b.2)).tsum_mul_left (holdProb b.1 b.2)]
+    apply Summable.tsum_le_tsum _ (hinner_sum b)
+      ((summable_holdSum m (j - b.1) (l - b.2)).mul_left (holdProb b.1 b.2))
+    intro bs
+    by_cases h : bs.length = m ∧ bs.sum + b = (j, l) ∧ (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+    · rw [if_pos h]
+      have hbj : b.1 ≤ j := by
+        have h1 : bs.sum.1 + b.1 = j := congrArg Prod.fst h.2.1
+        omega
+      have hbl : b.2 ≤ l := by
+        have h2 : bs.sum.2 + b.2 = l := congrArg Prod.snd h.2.1
+        omega
+      have hsum' : bs.sum = (j - b.1, l - b.2) := by
+        apply Prod.ext
+        · show bs.sum.1 = j - b.1
+          have h1 : bs.sum.1 + b.1 = j := congrArg Prod.fst h.2.1
+          omega
+        · show bs.sum.2 = l - b.2
+          have h2 : bs.sum.2 + b.2 = l := congrArg Prod.snd h.2.1
+          omega
+      rw [if_pos ⟨h.1, hsum'⟩, mul_comm]
+    · rw [if_neg h]
+      by_cases h2 : bs.length = m ∧ bs.sum = (j - b.1, l - b.2)
+      · rw [if_pos h2]
+        exact mul_nonneg (holdProb_nonneg _ _) (List.prod_nonneg (fun x hx => by
+          simp only [List.mem_map] at hx
+          obtain ⟨y, _, rfl⟩ := hx
+          exact holdProb_nonneg y.1 y.2))
+      · rw [if_neg h2, mul_zero]
+  have hinner_zero : ∀ b : ℕ × ℕ, b.2 < l - s →
+      (∑' bs : List (ℕ × ℕ),
+        if bs.length = m ∧ bs.sum + b = (j, l) ∧ (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+        then ((bs.map (fun v => holdProb v.1 v.2)).prod) * holdProb b.1 b.2 else 0) = 0 := by
+    intro b hb2
+    have hfun : (fun bs : List (ℕ × ℕ) =>
+        if bs.length = m ∧ bs.sum + b = (j, l) ∧ (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+        then ((bs.map (fun v => holdProb v.1 v.2)).prod) * holdProb b.1 b.2 else 0) = fun _ => 0 := by
+      funext bs
+      rw [if_neg]
+      intro h
+      have htake : (bs ++ [b]).take m = bs := by
+        have hsub : m - bs.length = 0 := by omega
+        rw [List.take_append, hsub]
+        simp [List.take_of_length_le (show bs.length ≤ m by omega)]
+      have hpre := h.2.2.1 m (by omega : m < m + 1)
+      rw [htake] at hpre
+      have h2 : bs.sum.2 + b.2 = l := congrArg Prod.snd h.2.1
+      omega
+    rw [hfun, tsum_zero]
+  have hinner_le : ∀ b : ℕ × ℕ,
+      (∑' bs : List (ℕ × ℕ),
+        if bs.length = m ∧ bs.sum + b = (j, l) ∧ (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+        then ((bs.map (fun v => holdProb v.1 v.2)).prod) * holdProb b.1 b.2 else 0)
+      ≤ (C₀ / ((m:ℝ) + 1)) * holdProb b.1 b.2 := by
+    intro b
+    have hU := hb m hm (j - b.1) (l - b.2)
+    have hE : chernoffEnv2 (m:ℝ) (c₀ * (((j - b.1 : ℕ):ℝ) - 4*(m:ℝ))) (c₀ * (((l - b.2 : ℕ):ℝ) - 16*(m:ℝ))) ≤ 1 :=
+      chernoffEnv2_le_one (by positivity : (0:ℝ) ≤ (m:ℝ))
+    calc (∑' bs : List (ℕ × ℕ),
+          if bs.length = m ∧ bs.sum + b = (j, l) ∧ (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+          then ((bs.map (fun v => holdProb v.1 v.2)).prod) * holdProb b.1 b.2 else 0)
+        ≤ holdProb b.1 b.2 * (∑' bs : List (ℕ × ℕ),
+          if bs.length = m ∧ bs.sum = (j - b.1, l - b.2) then ((bs.map (fun v => holdProb v.1 v.2)).prod) else 0) :=
+          hinner b
+      _ ≤ holdProb b.1 b.2 * (C₀ * 1 / ((m:ℝ) + 1)) := by
+          apply mul_le_mul_of_nonneg_left _ (holdProb_nonneg _ _)
+          calc (∑' bs : List (ℕ × ℕ),
+              if bs.length = m ∧ bs.sum = (j - b.1, l - b.2) then ((bs.map (fun v => holdProb v.1 v.2)).prod) else 0)
+              ≤ C₀ * chernoffEnv2 (m:ℝ) (c₀ * (((j - b.1 : ℕ):ℝ) - 4*(m:ℝ))) (c₀ * (((l - b.2 : ℕ):ℝ) - 16*(m:ℝ))) / ((m:ℝ) + 1) := hU
+            _ ≤ C₀ * 1 / ((m:ℝ) + 1) := by gcongr
+      _ = (C₀ / ((m:ℝ) + 1)) * holdProb b.1 b.2 := by ring
+  have houter : (∑' b : ℕ × ℕ, ∑' bs : List (ℕ × ℕ),
+        if bs.length = m ∧ bs.sum + b = (j, l) ∧ (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+        then ((bs.map (fun v => holdProb v.1 v.2)).prod) * holdProb b.1 b.2 else 0)
+      = ∑' b : ℕ × ℕ, if l - s ≤ b.2 then
+        (∑' bs : List (ℕ × ℕ),
+          if bs.length = m ∧ bs.sum + b = (j, l) ∧ (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+          then ((bs.map (fun v => holdProb v.1 v.2)).prod) * holdProb b.1 b.2 else 0) else 0 := by
+    apply tsum_congr
+    intro b
+    by_cases h : l - s ≤ b.2
+    · rw [if_pos h]
+    · rw [if_neg h, hinner_zero b (by omega : b.2 < l - s)]
+  have hLHS_sum : Summable (fun b : ℕ × ℕ => if l - s ≤ b.2 then
+      (∑' bs : List (ℕ × ℕ),
+        if bs.length = m ∧ bs.sum + b = (j, l) ∧ (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+        then ((bs.map (fun v => holdProb v.1 v.2)).prod) * holdProb b.1 b.2 else 0) else 0) := by
+    apply Summable.of_nonneg_of_le (f := fun b : ℕ × ℕ => (C₀ / ((m:ℝ) + 1)) * holdProb b.1 b.2)
+    · intro b
+      by_cases h : l - s ≤ b.2
+      · rw [if_pos h]
+        apply tsum_nonneg
+        intro bs
+        by_cases h2 : bs.length = m ∧ bs.sum + b = (j, l) ∧ (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+        · rw [if_pos h2]
+          exact mul_nonneg (List.prod_nonneg (fun x hx => by
+            simp only [List.mem_map] at hx
+            obtain ⟨y, _, rfl⟩ := hx
+            exact holdProb_nonneg y.1 y.2)) (holdProb_nonneg _ _)
+        · rw [if_neg h2]
+      · rw [if_neg h]
+    · intro b
+      by_cases h : l - s ≤ b.2
+      · rw [if_pos h]
+        exact hinner_le b
+      · rw [if_neg h]
+        exact mul_nonneg (by positivity) (holdProb_nonneg _ _)
+    · exact summable_holdProb_pair.mul_left (C₀ / ((m:ℝ) + 1))
+  have hRHS_sum : Summable (fun b : ℕ × ℕ => if l - s ≤ b.2 then (C₀ / ((m:ℝ) + 1)) * holdProb b.1 b.2 else 0) := by
+    apply Summable.of_nonneg_of_le (f := fun b : ℕ × ℕ => (C₀ / ((m:ℝ) + 1)) * holdProb b.1 b.2)
+    · intro b
+      by_cases h : l - s ≤ b.2
+      · rw [if_pos h]
+        exact mul_nonneg (by positivity) (holdProb_nonneg _ _)
+      · rw [if_neg h]
+    · intro b
+      by_cases h : l - s ≤ b.2
+      · rw [if_pos h]
+      · rw [if_neg h]
+        exact mul_nonneg (by positivity) (holdProb_nonneg _ _)
+    · exact summable_holdProb_pair.mul_left (C₀ / ((m:ℝ) + 1))
+  rw [fpTerm_snoc, houter]
+  calc (∑' b : ℕ × ℕ, if l - s ≤ b.2 then
+        (∑' bs : List (ℕ × ℕ),
+          if bs.length = m ∧ bs.sum + b = (j, l) ∧ (∀ i, i < m + 1 → ((bs ++ [b]).take i).sum.2 ≤ s) ∧ s < l
+          then ((bs.map (fun v => holdProb v.1 v.2)).prod) * holdProb b.1 b.2 else 0) else 0)
+      ≤ ∑' b : ℕ × ℕ, if l - s ≤ b.2 then (C₀ / ((m:ℝ) + 1)) * holdProb b.1 b.2 else 0 :=
+        Summable.tsum_le_tsum (fun b => by
+          by_cases h : l - s ≤ b.2
+          · rw [if_pos h, if_pos h]
+            exact hinner_le b
+          · rw [if_neg h, if_neg h]) hLHS_sum hRHS_sum
+    _ = (C₀ / ((m:ℝ) + 1)) * (∑' b : ℕ × ℕ, if l - s ≤ b.2 then holdProb b.1 b.2 else 0) := by
+        rw [← tsum_mul_left]
+        apply tsum_congr
+        intro b
+        by_cases h : l - s ≤ b.2 <;> simp [h]
+    _ ≤ (C₀ / ((m:ℝ) + 1)) * (10^9 * Real.exp (-(((l:ℝ) - s) - 3)/1000)) := by
+        apply mul_le_mul_of_nonneg_left _ (by positivity)
+        have h := holdProb_tail_tsum (l - s)
+        have hcast : (((l - s : ℕ)):ℝ) = (l:ℝ) - s := by exact_mod_cast Nat.cast_sub hsl.le
+        rwa [hcast] at h
+
+/-- Per-term bound: geometric mean of the `holdChernoff` bound (A) and the
+last-step tail bound (B). Both carry the `1/(m+1)` factor, so it survives. -/
+
+lemma exp_neg_le_four_div_sq {y : ℝ} (hy : 0 < y) :
+    Real.exp (-y) ≤ 4 / y ^ 2 := by
+  have h1 : (1 : ℝ) + y / 2 ≤ Real.exp (y / 2) := by
+    have h := Real.add_one_le_exp (y / 2)
+    linarith
+  have h2 : (y / 2) ^ 2 ≤ Real.exp y := by
+    have h3 : Real.exp y = Real.exp (y / 2) * Real.exp (y / 2) := by
+      rw [← Real.exp_add]
+      congr 1
+      ring
+    rw [h3]
+    have h4 : (0 : ℝ) ≤ Real.exp (y / 2) := (Real.exp_pos _).le
+    have h5 : (0 : ℝ) ≤ y / 2 := by linarith
+    nlinarith [h1, h4, h5, mul_nonneg (sub_nonneg.mpr h1) (by linarith : (0:ℝ) ≤ Real.exp (y / 2) + y / 2)]
+  rw [Real.exp_neg]
+  have h5 : (Real.exp y)⁻¹ ≤ ((y / 2) ^ 2)⁻¹ :=
+    inv_anti₀ (pow_pos (by linarith : (0:ℝ) < y / 2) 2) h2
+  have h6 : ((y / 2 : ℝ) ^ 2)⁻¹ = 4 / y ^ 2 := by
+    field_simp
+    ring
+  exact h5.trans_eq h6
+
+/-- Geometric exponential sum: `∑' k, exp (-d * k) ≤ 1 + 1 / d` for `d > 0`. -/
+
+lemma geom_exp_tsum_le {d : ℝ} (hd : 0 < d) :
+    ∑' k : ℕ, Real.exp (-d * k) ≤ 1 + 1 / d := by
+  have hd0 : d ≠ 0 := ne_of_gt hd
+  have hd1 : (1 : ℝ) + d ≠ 0 := by linarith
+  have hr : (0 : ℝ) ≤ Real.exp (-d) := (Real.exp_pos _).le
+  have hr1 : Real.exp (-d) < 1 := by
+    have h := Real.exp_strictMono (show (-d) < (0 : ℝ) by linarith)
+    simpa using h
+  have htsum : ∑' k : ℕ, Real.exp (-d * k) = (1 - Real.exp (-d))⁻¹ := by
+    have hterm : ∀ k : ℕ, Real.exp (-d * k) = Real.exp (-d) ^ k := by
+      intro k
+      rw [mul_comm (-d) (k : ℝ), Real.exp_nat_mul]
+    rw [tsum_congr hterm]
+    exact tsum_geometric_of_lt_one hr hr1
+  rw [htsum]
+  have h1 : Real.exp (-d) ≤ (1 + d)⁻¹ := by
+    rw [Real.exp_neg]
+    have h := Real.add_one_le_exp d
+    exact inv_anti₀ (by linarith : (0:ℝ) < 1 + d) (by linarith : (1:ℝ) + d ≤ Real.exp d)
+  have h2 : (0 : ℝ) < 1 - Real.exp (-d) := by linarith
+  have h3 : d / (1 + d) ≤ 1 - Real.exp (-d) := by
+    have h4 : (1 : ℝ) - (1 + d)⁻¹ = d / (1 + d) := by
+      field_simp
+      ring
+    linarith [h1, h4]
+  have h5 : (1 - Real.exp (-d))⁻¹ ≤ (d / (1 + d))⁻¹ :=
+    inv_anti₀ (div_pos hd (by linarith : (0:ℝ) < 1 + d)) h3
+  have h6 : (d / (1 + d))⁻¹ = 1 + 1 / d := by
+    field_simp
+    ring
+  exact h5.trans_eq h6
+
+/-- If `t ≤ x` and `0 ≤ t`, then `exp (-c * x ^ 2 / n) ≤ exp (-c * t * x / n)`. -/
+
+lemma exp_neg_sq_le_exp_neg_mul {c n x t : ℝ} (hc : 0 < c) (hn : 0 < n)
+    (ht : 0 ≤ t) (hx : t ≤ x) :
+    Real.exp (-c * x ^ 2 / n) ≤ Real.exp (-c * t * x / n) := by
+  apply Real.exp_le_exp.mpr
+  have hx0 : (0 : ℝ) ≤ x := le_trans ht hx
+  have h : t * x ≤ x ^ 2 := by
+    have hnn : (0 : ℝ) ≤ x * (x - t) :=
+      mul_nonneg hx0 (by linarith)
+    nlinarith [hnn]
+  have h2 : -c * x ^ 2 ≤ -c * t * x := by nlinarith [h, hc]
+  have hn0 : (n : ℝ) ≠ 0 := ne_of_gt hn
+  rw [div_le_iff₀ hn]
+  have hcan : -c * t * x / n * n = -c * t * x := by field_simp
+  rw [hcan]
+  exact h2
+
+/-- The Gaussian k-sum summand. -/
+
+noncomputable def gaussTerm (n : ℕ) (a c : ℝ) (m : ℕ) : ℝ :=
+  Real.exp (-c * (((m : ℝ) - a) ^ 2 / n)) / ((m : ℝ) + 1)
+
+/-- `x / n ≤ y / n` for `x ≤ y` and `0 < n`. -/
+
+lemma div_le_div_of_le {x y n : ℝ} (hn : 0 < n) (h : x ≤ y) : x / n ≤ y / n := by
+  rw [div_le_iff₀ hn]
+  have hn0 : n ≠ 0 := ne_of_gt hn
+  have hcan : y / n * n = y := by field_simp
+  rw [hcan]
+  exact h
+
+lemma div_lt_div_of_lt {x y n : ℝ} (hn : 0 < n) (h : x < y) : x / n < y / n := by
+  rw [div_lt_iff₀ hn]
+  have hcan : y / n * n = y := by field_simp
+  rw [hcan]
+  exact h
+
+lemma fpTerm_zero (s j l : ℕ) (hsl : s < l) : fpTerm s 0 j l = 0 := by
+  unfold fpTerm
+  have hfun : (fun vs : List (ℕ × ℕ) =>
+        if vs.length = 0 ∧ (∀ i : ℕ, i < 0 → (vs.take i).sum.2 ≤ s) ∧ s < l ∧ vs.sum = (j, l)
+        then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0) = fun _ => 0 := by
+    funext vs
+    rw [if_neg]
+    rintro ⟨hlen, -, -, hsum⟩
+    cases vs with
+    | nil =>
+      have hl : l = 0 := by simpa using (congrArg Prod.snd hsum).symm
+      omega
+    | cons a t => simp at hlen
+  rw [hfun, tsum_zero]
+
+lemma chernoffEnv_ge_exp_neg (n y : ℝ) : Real.exp (-|y|) ≤ chernoffEnv n y := by
+  unfold chernoffEnv
+  exact Real.exp_le_exp.mpr (neg_le_neg (min_le_right _ _))
+
+lemma min_pow_abs_ge {c₀ κ : ℝ} (hκpos : 0 < κ) (hκ1 : 2 * κ ≤ c₀) (hκ2 : 2 * κ ≤ c₀ ^ 2)
+    (t : ℝ) (ht : 0 ≤ t) : 2 * κ * t - 2 * κ ≤ min (c₀ ^ 2 * t ^ 2) (c₀ * t) := by
+  apply le_min
+  · rcases le_total 1 t with ht1 | ht1
+    · have h1 : 2 * κ * t ≤ c₀ ^ 2 * t := mul_le_mul_of_nonneg_right hκ2 ht
+      have h2 : c₀ ^ 2 * t ≤ c₀ ^ 2 * t ^ 2 := by
+        apply mul_le_mul_of_nonneg_left _ (sq_nonneg c₀)
+        nlinarith [mul_nonneg ht (sub_nonneg.mpr ht1)]
+      linarith
+    · have h1 : 2 * κ * t - 2 * κ ≤ 0 := by
+        nlinarith [mul_nonneg hκpos.le (sub_nonneg.mpr ht1)]
+      have h2 : (0 : ℝ) ≤ c₀ ^ 2 * t ^ 2 := by positivity
+      linarith
+  · have h1 : 2 * κ * t ≤ c₀ * t := mul_le_mul_of_nonneg_right hκ1 ht
+    linarith
+
+lemma min_sq_abs_ge {c₀ κ : ℝ} (hc₀ : 0 < c₀) (hκpos : 0 < κ) (hκ1 : 2 * κ ≤ c₀)
+    (hκ2 : 2 * κ ≤ c₀ ^ 2) (x : ℝ) :
+    2 * κ * |x| - 2 * κ ≤ min ((c₀ * x) ^ 2) |c₀ * x| := by
+  have h := min_pow_abs_ge hκpos hκ1 hκ2 |x| (abs_nonneg x)
+  rw [sq_abs] at h
+  rw [mul_pow, abs_mul, abs_of_pos hc₀]
+  exact h
+
+lemma chernoffEnv2_one_le_exp {c₀ κ : ℝ} (hc₀ : 0 < c₀) (hκpos : 0 < κ)
+    (hκ1 : 2 * κ ≤ c₀) (hκ2 : 2 * κ ≤ c₀ ^ 2) (x y : ℝ) :
+    chernoffEnv2 1 (c₀ * x) (c₀ * y)
+      ≤ Real.exp (2 * κ) * Real.exp (-κ * |x|) * Real.exp (-κ * |y|) := by
+  have ha := min_sq_abs_ge hc₀ hκpos hκ1 hκ2 x
+  have hb := min_sq_abs_ge hc₀ hκpos hκ1 hκ2 y
+  have hsqrt : ∀ a b : ℝ, min (a ^ 2) |a| ≤ Real.sqrt (a ^ 2 + b ^ 2) := by
+    intro a b
+    refine le_trans (min_le_right _ _) ?_
+    rw [← Real.sqrt_sq_eq_abs]
+    apply Real.sqrt_le_sqrt
+    have h2 : (0 : ℝ) ≤ b ^ 2 := sq_nonneg b
+    linarith
+  have hmin : (min ((c₀ * x) ^ 2) |c₀ * x| + min ((c₀ * y) ^ 2) |c₀ * y|) / 2
+      ≤ min (((c₀ * x) ^ 2 + (c₀ * y) ^ 2) / 1) (Real.sqrt ((c₀ * x) ^ 2 + (c₀ * y) ^ 2)) := by
+    apply le_min
+    · have h1 : min ((c₀ * x) ^ 2) |c₀ * x| ≤ (c₀ * x) ^ 2 := min_le_left _ _
+      have h2 : min ((c₀ * y) ^ 2) |c₀ * y| ≤ (c₀ * y) ^ 2 := min_le_left _ _
+      have h3 : (0 : ℝ) ≤ (c₀ * x) ^ 2 + (c₀ * y) ^ 2 := by positivity
+      rw [div_one]
+      linarith
+    · have h1 := hsqrt (c₀ * x) (c₀ * y)
+      have h2 := hsqrt (c₀ * y) (c₀ * x)
+      rw [add_comm ((c₀ * y) ^ 2) ((c₀ * x) ^ 2)] at h2
+      linarith
+  unfold chernoffEnv2
+  calc Real.exp (-min (((c₀ * x) ^ 2 + (c₀ * y) ^ 2) / 1)
+          (Real.sqrt ((c₀ * x) ^ 2 + (c₀ * y) ^ 2)))
+      ≤ Real.exp (-((min ((c₀ * x) ^ 2) |c₀ * x| + min ((c₀ * y) ^ 2) |c₀ * y|) / 2)) :=
+        Real.exp_le_exp.mpr (neg_le_neg hmin)
+    _ = Real.exp (-(min ((c₀ * x) ^ 2) |c₀ * x|) / 2)
+          * Real.exp (-(min ((c₀ * y) ^ 2) |c₀ * y|) / 2) := by
+        rw [← Real.exp_add]
+        congr 1
+        ring
+    _ ≤ (Real.exp κ * Real.exp (-κ * |x|)) * (Real.exp κ * Real.exp (-κ * |y|)) := by
+        apply mul_le_mul _ _ (Real.exp_pos _).le (by positivity)
+        · rw [← Real.exp_add]
+          apply Real.exp_le_exp.mpr
+          linarith [ha]
+        · rw [← Real.exp_add]
+          apply Real.exp_le_exp.mpr
+          linarith [hb]
+    _ = Real.exp (2 * κ) * Real.exp (-κ * |x|) * Real.exp (-κ * |y|) := by
+        rw [show (2 * κ) = κ + κ by ring, Real.exp_add]
+        ring
+
+lemma sqrt_one_add_le {κ s : ℝ} (hκpos : 0 < κ) (hκle : κ ≤ 1 / 2) (hs : 0 ≤ s) :
+    Real.sqrt (1 + s) ≤ (8 / (3 * κ)) * Real.exp (3 * κ * s / 8) := by
+  have hκne : κ ≠ 0 := ne_of_gt hκpos
+  have hsqrt : Real.sqrt (1 + s) ≤ 1 + s := by
+    rw [Real.sqrt_le_left (by linarith : (0 : ℝ) ≤ 1 + s)]
+    nlinarith [hs, sq_nonneg s]
+  have hcoef : (1 : ℝ) ≤ 8 / (3 * κ) := by
+    rw [le_div_iff₀ (by positivity : (0 : ℝ) < 3 * κ)]
+    linarith
+  have hexp : 1 + 3 * κ * s / 8 ≤ Real.exp (3 * κ * s / 8) := by
+    have h := Real.add_one_le_exp (3 * κ * s / 8)
+    linarith
+  calc Real.sqrt (1 + s) ≤ 1 + s := hsqrt
+    _ ≤ (8 / (3 * κ)) * (1 + 3 * κ * s / 8) := by
+        have h : (8 / (3 * κ)) * (1 + 3 * κ * s / 8) = 8 / (3 * κ) + s := by
+          rw [mul_add, mul_one]
+          congr 1
+          field_simp
+        rw [h]
+        linarith
+    _ ≤ (8 / (3 * κ)) * Real.exp (3 * κ * s / 8) :=
+        mul_le_mul_of_nonneg_left hexp (by positivity)
+
+lemma exp_exponent_le {κ : ℝ} (hκpos : 0 < κ) (s j l : ℕ) :
+    2 * κ - κ * |(j : ℝ) - 4| - κ * |(l : ℝ) - 16| + 3 * κ * (s : ℝ) / 8
+      ≤ 20 * κ - (κ / 2) * ((l : ℝ) - s) - (κ / 2) * |(j : ℝ) - s / 4| := by
+  have hsR : (0 : ℝ) ≤ (s : ℝ) := Nat.cast_nonneg s
+  have e1 : κ * |(j : ℝ) - s / 4| ≤ κ * |(j : ℝ) - 4| + κ * ((s : ℝ) / 4 + 4) := by
+    have htri : |(j : ℝ) - s / 4| ≤ |(j : ℝ) - 4| + ((s : ℝ) / 4 + 4) := by
+      have h1 : |(j : ℝ) - s / 4| ≤ |(j : ℝ) - 4| + |(4 : ℝ) - s / 4| := by
+        have heq : (j : ℝ) - s / 4 = ((j : ℝ) - 4) + (4 - s / 4) := by ring
+        rw [heq]
+        exact abs_add_le _ _
+      have h2 : |(4 : ℝ) - s / 4| ≤ (s : ℝ) / 4 + 4 := by
+        rw [abs_le]
+        constructor <;> linarith
+      linarith
+    calc κ * |(j : ℝ) - s / 4| ≤ κ * (|(j : ℝ) - 4| + ((s : ℝ) / 4 + 4)) :=
+          mul_le_mul_of_nonneg_left htri hκpos.le
+      _ = κ * |(j : ℝ) - 4| + κ * ((s : ℝ) / 4 + 4) := by ring
+  have e2 : κ * ((l : ℝ) - 16) ≤ κ * |(l : ℝ) - 16| :=
+    mul_le_mul_of_nonneg_left (le_abs_self _) hκpos.le
+  have h3 : (0 : ℝ) ≤ κ * |(j : ℝ) - 4| := by positivity
+  have h4 : (0 : ℝ) ≤ κ * |(l : ℝ) - 16| := by positivity
+  linarith [e1, e2, h3, h4, hκpos]
+
+lemma env2_one_bound {c₀ κ : ℝ} (hc₀ : 0 < c₀) (hκpos : 0 < κ) (hκle : κ ≤ 1 / 2)
+    (hκ1 : 2 * κ ≤ c₀) (hκ2 : 2 * κ ≤ c₀ ^ 2) (s j l : ℕ) :
+    chernoffEnv2 1 (c₀ * ((j : ℝ) - 4)) (c₀ * ((l : ℝ) - 16))
+      ≤ ((8 / (3 * κ)) * Real.exp (20 * κ)) * Real.exp (-(κ / 2) * ((l : ℝ) - s))
+        / Real.sqrt (1 + s) * chernoffEnv (1 + s) ((κ / 2) * ((j : ℝ) - s / 4)) := by
+  have hsR : (0 : ℝ) ≤ (s : ℝ) := Nat.cast_nonneg s
+  have hsqrt_pos : 0 < Real.sqrt (1 + (s : ℝ)) := Real.sqrt_pos.mpr (by positivity)
+  rw [div_mul_eq_mul_div, le_div_iff₀ hsqrt_pos]
+  have hL1 := chernoffEnv2_one_le_exp hc₀ hκpos hκ1 hκ2 ((j : ℝ) - 4) ((l : ℝ) - 16)
+  have hL2 := sqrt_one_add_le hκpos hκle hsR
+  have hR1 : Real.exp (-(κ / 2) * |(j : ℝ) - s / 4|)
+      ≤ chernoffEnv (1 + (s : ℝ)) ((κ / 2) * ((j : ℝ) - s / 4)) := by
+    have h := chernoffEnv_ge_exp_neg (1 + (s : ℝ)) ((κ / 2) * ((j : ℝ) - s / 4))
+    rw [abs_mul, abs_of_pos (by linarith : (0 : ℝ) < κ / 2)] at h
+    have heq : -(κ / 2) * |(j : ℝ) - s / 4| = -((κ / 2) * |(j : ℝ) - s / 4|) := by ring
+    rw [heq]
+    exact h
+  calc chernoffEnv2 1 (c₀ * ((j : ℝ) - 4)) (c₀ * ((l : ℝ) - 16)) * Real.sqrt (1 + (s : ℝ))
+      ≤ (Real.exp (2 * κ) * Real.exp (-κ * |(j : ℝ) - 4|) * Real.exp (-κ * |(l : ℝ) - 16|))
+          * ((8 / (3 * κ)) * Real.exp (3 * κ * (s : ℝ) / 8)) :=
+        mul_le_mul hL1 hL2 (Real.sqrt_nonneg _) (by positivity)
+    _ = (8 / (3 * κ)) * Real.exp (2 * κ - κ * |(j : ℝ) - 4| - κ * |(l : ℝ) - 16|
+          + 3 * κ * (s : ℝ) / 8) := by
+        rw [show (2 * κ - κ * |(j : ℝ) - 4| - κ * |(l : ℝ) - 16| + 3 * κ * (s : ℝ) / 8)
+            = 2 * κ + (-κ * |(j : ℝ) - 4|) + (-κ * |(l : ℝ) - 16|) + 3 * κ * (s : ℝ) / 8 by ring,
+          Real.exp_add, Real.exp_add, Real.exp_add]
+        ring
+    _ ≤ (8 / (3 * κ)) * Real.exp (20 * κ - (κ / 2) * ((l : ℝ) - s)
+          - (κ / 2) * |(j : ℝ) - s / 4|) :=
+        mul_le_mul_of_nonneg_left
+          (Real.exp_le_exp.mpr (exp_exponent_le hκpos s j l)) (by positivity)
+    _ = ((8 / (3 * κ)) * Real.exp (20 * κ)) * Real.exp (-(κ / 2) * ((l : ℝ) - s))
+          * Real.exp (-(κ / 2) * |(j : ℝ) - s / 4|) := by
+        rw [show (20 * κ - (κ / 2) * ((l : ℝ) - s) - (κ / 2) * |(j : ℝ) - s / 4|)
+            = 20 * κ + (-(κ / 2) * ((l : ℝ) - s)) + (-(κ / 2) * |(j : ℝ) - s / 4|) by ring,
+          Real.exp_add, Real.exp_add]
+        ring
+    _ ≤ ((8 / (3 * κ)) * Real.exp (20 * κ)) * Real.exp (-(κ / 2) * ((l : ℝ) - s))
+          * chernoffEnv (1 + (s : ℝ)) ((κ / 2) * ((j : ℝ) - s / 4)) :=
+        mul_le_mul_of_nonneg_left hR1 (by positivity)
+
+lemma fpTerm_one_bound :
+    ∃ C c : ℝ, 0 < C ∧ 0 < c ∧ ∀ s j l : ℕ, s < l →
+      fpTerm s 1 j l ≤ C * Real.exp (-c * ((l : ℝ) - s)) / Real.sqrt (1 + s)
+        * chernoffEnv (1 + s) (c * ((j : ℝ) - s / 4)) := by
+  obtain ⟨C₀, c₀, hC₀, hc₀, hHC⟩ := holdChernoff
+  set κ : ℝ := min (c₀ ^ 2) 1 / 2 with hκdef
+  have hκpos : 0 < κ := by
+    rw [hκdef]
+    have h : 0 < min (c₀ ^ 2) 1 := lt_min (by positivity) one_pos
+    linarith
+  have h2κ : 2 * κ = min (c₀ ^ 2) 1 := by rw [hκdef]; ring
+  have hκ1 : 2 * κ ≤ c₀ := by
+    rw [h2κ]
+    rcases le_total c₀ 1 with h1 | h1
+    · refine le_trans (min_le_left _ _) ?_
+      nlinarith [hc₀, h1]
+    · exact le_trans (min_le_right _ _) h1
+  have hκ2 : 2 * κ ≤ c₀ ^ 2 := by
+    rw [h2κ]
+    exact min_le_left _ _
+  have hκle : κ ≤ 1 / 2 := by
+    have h : min (c₀ ^ 2) 1 ≤ 1 := min_le_right _ _
+    linarith [h2κ]
+  refine ⟨(C₀ / 2) * ((8 / (3 * κ)) * Real.exp (20 * κ)), κ / 2, by positivity,
+    by linarith, ?_⟩
+  intro s j l hsl
+  have hA : fpTerm s 1 j l
+      ≤ (C₀ / 2) * chernoffEnv2 1 (c₀ * ((j : ℝ) - 4)) (c₀ * ((l : ℝ) - 16)) := by
+    refine le_trans (fpTerm_le_unconstrained s 1 j l) ?_
+    have h := hHC 1 le_rfl j l
+    simp only [Nat.cast_one] at h
+    norm_num at h
+    linarith [h]
+  have hB := env2_one_bound hc₀ hκpos hκle hκ1 hκ2 s j l
+  calc fpTerm s 1 j l
+      ≤ (C₀ / 2) * chernoffEnv2 1 (c₀ * ((j : ℝ) - 4)) (c₀ * ((l : ℝ) - 16)) := hA
+    _ ≤ (C₀ / 2) * (((8 / (3 * κ)) * Real.exp (20 * κ)) * Real.exp (-(κ / 2) * ((l : ℝ) - s))
+          / Real.sqrt (1 + s) * chernoffEnv (1 + s) ((κ / 2) * ((j : ℝ) - s / 4))) :=
+        mul_le_mul_of_nonneg_left hB (by linarith)
+    _ = ((C₀ / 2) * ((8 / (3 * κ)) * Real.exp (20 * κ))) * Real.exp (-(κ / 2) * ((l : ℝ) - s))
+          / Real.sqrt (1 + s) * chernoffEnv (1 + s) ((κ / 2) * ((j : ℝ) - s / 4)) := by ring
+
+lemma env_split (k j l : ℕ) (hk : 1 ≤ k) :
+    chernoffEnv2 (k : ℝ) ((1 / (2 * 10^7) : ℝ) * ((j : ℝ) - 4 * k))
+        ((1 / (2 * 10^7) : ℝ) * ((l : ℝ) - 16 * k))
+      ≤ Real.exp (-(1/2) * min
+            (272 * (1 / (2 * 10^7) : ℝ)^2 * ((k : ℝ) - (j + 4 * l) / 68)^2 / k)
+            ((1 / (2 * 10^7) : ℝ) * Real.sqrt 272 * |(k : ℝ) - (j + 4 * l) / 68|))
+        * Real.exp (-(1/2) * min
+            ((1 / (2 * 10^7) : ℝ)^2 * ((l : ℝ) - 4 * j)^2 / (17 * k))
+            ((1 / (2 * 10^7) : ℝ) * |(l : ℝ) - 4 * j| / Real.sqrt 17)) := by
+  set c : ℝ := 1 / (2 * 10^7) with hcdef
+  have hc : 0 < c := by rw [hcdef]; positivity
+  have hkR : (0 : ℝ) < k := by
+    have h : (1 : ℝ) ≤ k := by exact_mod_cast hk
+    linarith
+  set a : ℝ := (j : ℝ) - 4 * k with hadef
+  set b : ℝ := (l : ℝ) - 16 * k with hbdef
+  set t : ℝ := (k : ℝ) - ((j : ℝ) + 4 * l) / 68 with htdef
+  set P : ℝ := 272 * t ^ 2 with hPdef
+  set Q : ℝ := ((l : ℝ) - 4 * j) ^ 2 / 17 with hQdef
+  set D2 : ℝ := a ^ 2 + b ^ 2 with hD2def
+  have hP : 0 ≤ P := by rw [hPdef]; positivity
+  have hQ : 0 ≤ Q := by rw [hQdef]; positivity
+  have hD2 : 0 ≤ D2 := by rw [hD2def]; positivity
+  have hPQ : D2 = P + Q := by
+    rw [hD2def, hPdef, hQdef, hadef, hbdef, htdef]; ring
+  have hLHS : chernoffEnv2 (k : ℝ) (c * a) (c * b)
+      = Real.exp (-min (c ^ 2 * D2 / k) (c * Real.sqrt D2)) := by
+    unfold chernoffEnv2
+    have h1 : (c * a) ^ 2 + (c * b) ^ 2 = c ^ 2 * D2 := by rw [hD2def]; ring
+    rw [h1, Real.sqrt_mul (sq_nonneg c), Real.sqrt_sq hc.le]
+  have hM1 : min (272 * c ^ 2 * t ^ 2 / k) (c * Real.sqrt 272 * |t|)
+      = min (c ^ 2 * P / k) (c * Real.sqrt P) := by
+    have e1 : 272 * c ^ 2 * t ^ 2 / (k : ℝ) = c ^ 2 * P / k := by rw [hPdef]; ring
+    have e2 : c * Real.sqrt 272 * |t| = c * Real.sqrt P := by
+      rw [hPdef, Real.sqrt_mul (by norm_num : (0 : ℝ) ≤ 272), Real.sqrt_sq_eq_abs]; ring
+    rw [e1, e2]
+  have hM2 : min (c ^ 2 * ((l : ℝ) - 4 * j) ^ 2 / (17 * k))
+        (c * |(l : ℝ) - 4 * j| / Real.sqrt 17)
+      = min (c ^ 2 * Q / k) (c * Real.sqrt Q) := by
+    have e1 : c ^ 2 * ((l : ℝ) - 4 * j) ^ 2 / (17 * (k : ℝ)) = c ^ 2 * Q / k := by
+      rw [hQdef]; ring
+    have e2 : c * |(l : ℝ) - 4 * j| / Real.sqrt 17 = c * Real.sqrt Q := by
+      rw [hQdef, Real.sqrt_div (sq_nonneg _), Real.sqrt_sq_eq_abs]; ring
+    rw [e1, e2]
+  have hsqrtPQ : Real.sqrt P + Real.sqrt Q ≤ 2 * Real.sqrt D2 := by
+    have hAMGM : Real.sqrt (P * Q) ≤ (P + Q) / 2 := by
+      rw [Real.sqrt_le_left (by linarith [hP, hQ] : (0 : ℝ) ≤ (P + Q) / 2)]
+      nlinarith [sq_nonneg (P - Q)]
+    have hsq : (Real.sqrt P + Real.sqrt Q) ^ 2 ≤ (2 * Real.sqrt D2) ^ 2 := by
+      have e : (Real.sqrt P + Real.sqrt Q) ^ 2 = P + Q + 2 * Real.sqrt (P * Q) := by
+        have hmul : Real.sqrt P * Real.sqrt Q = Real.sqrt (P * Q) :=
+          (Real.sqrt_mul hP Q).symm
+        rw [add_sq, Real.sq_sqrt hP, Real.sq_sqrt hQ]
+        linarith [hmul]
+      rw [e, hPQ]
+      have e2 : (2 * Real.sqrt (P + Q)) ^ 2 = 4 * (P + Q) := by
+        rw [mul_pow, Real.sq_sqrt (add_nonneg hP hQ)]; norm_num
+      rw [e2]; linarith [hAMGM, add_nonneg hP hQ]
+    have h := Real.sqrt_le_sqrt hsq
+    rwa [Real.sqrt_sq (by positivity : (0 : ℝ) ≤ Real.sqrt P + Real.sqrt Q),
+      Real.sqrt_sq (by positivity : (0 : ℝ) ≤ 2 * Real.sqrt D2)] at h
+  have key : (1 / 2) * (min (c ^ 2 * P / k) (c * Real.sqrt P)
+        + min (c ^ 2 * Q / k) (c * Real.sqrt Q))
+      ≤ min (c ^ 2 * D2 / k) (c * Real.sqrt D2) := by
+    apply le_min
+    · have h1 := min_le_left (c ^ 2 * P / (k : ℝ)) (c * Real.sqrt P)
+      have h2 := min_le_left (c ^ 2 * Q / (k : ℝ)) (c * Real.sqrt Q)
+      have hnn : (0 : ℝ) ≤ c ^ 2 * D2 / k :=
+        div_nonneg (mul_nonneg (sq_nonneg c) hD2) hkR.le
+      have heq : c ^ 2 * P / (k : ℝ) + c ^ 2 * Q / k = c ^ 2 * D2 / k := by
+        rw [hPQ]; ring
+      linarith
+    · have h1 := min_le_right (c ^ 2 * P / (k : ℝ)) (c * Real.sqrt P)
+      have h2 := min_le_right (c ^ 2 * Q / (k : ℝ)) (c * Real.sqrt Q)
+      have h3 : c * Real.sqrt P + c * Real.sqrt Q ≤ 2 * (c * Real.sqrt D2) := by
+        calc c * Real.sqrt P + c * Real.sqrt Q = c * (Real.sqrt P + Real.sqrt Q) := by ring
+          _ ≤ c * (2 * Real.sqrt D2) := mul_le_mul_of_nonneg_left hsqrtPQ hc.le
+          _ = 2 * (c * Real.sqrt D2) := by ring
+      linarith
+  calc chernoffEnv2 (k : ℝ) (c * a) (c * b)
+      = Real.exp (-min (c ^ 2 * D2 / k) (c * Real.sqrt D2)) := hLHS
+    _ ≤ Real.exp (-(1 / 2) * (min (c ^ 2 * P / k) (c * Real.sqrt P)
+          + min (c ^ 2 * Q / k) (c * Real.sqrt Q))) := by
+        apply Real.exp_le_exp.mpr; linarith [key]
+    _ = Real.exp (-(1 / 2) * min (272 * c ^ 2 * t ^ 2 / k) (c * Real.sqrt 272 * |t|))
+          * Real.exp (-(1 / 2) * min (c ^ 2 * ((l : ℝ) - 4 * j) ^ 2 / (17 * k))
+              (c * |(l : ℝ) - 4 * j| / Real.sqrt 17)) := by
+        rw [← hM1, ← hM2, ← Real.exp_add]; congr 1; ring
+
+set_option maxHeartbeats 400000 in
+theorem holdChernoff_explicit : ∀ k : ℕ, 1 ≤ k → ∀ j l : ℕ,
+    (∑' vs : List (ℕ × ℕ),
+      if vs.length = k ∧ vs.sum = (j, l) then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0)
+      ≤ 10^11 * chernoffEnv2 k ((1/10^7 : ℝ) * ((j : ℝ) - 4 * k)) ((1/10^7 : ℝ) * ((l : ℝ) - 16 * k))
+        / (k + 1) := by
+  intro k hk j l
+  set d1 : ℝ := (j : ℝ) - 4 * (k : ℝ) with hd1
+  set d2 : ℝ := (l : ℝ) - 16 * (k : ℝ) with hd2
+  set m : ℕ := j - k with hmdef
+  have hkR : (0:ℝ) < (k:ℝ) := by exact_mod_cast hk
+  have hEnv : chernoffEnv2 (k:ℝ) ((1/10^7 : ℝ) * d1) ((1/10^7 : ℝ) * d2)
+      = Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+          ((1/10^7) * Real.sqrt (d1^2 + d2^2))) := by
+    have h1 : ((1/10^7 : ℝ) * d1)^2 + ((1/10^7 : ℝ) * d2)^2
+        = (1/10^7)^2 * (d1^2 + d2^2) := by ring
+    have h2 : Real.sqrt (((1/10^7 : ℝ) * d1)^2 + ((1/10^7 : ℝ) * d2)^2)
+        = (1/10^7) * Real.sqrt (d1^2 + d2^2) := by
+      rw [h1, Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq (by norm_num : (0:ℝ) ≤ 1/10^7)]
+    unfold chernoffEnv2
+    rw [h1, Real.sqrt_mul (sq_nonneg (1/10^7 : ℝ)),
+      Real.sqrt_sq (by norm_num : (0:ℝ) ≤ 1/10^7)]
+  rw [hEnv]
+  rw [holdChernoff_factor]
+  by_cases hvalid : k ≤ j ∧ 3 * k ≤ l
+  · rw [if_pos hvalid, ← hmdef]
+    have hmR : (m:ℝ) = (j:ℝ) - (k:ℝ) := by rw [hmdef]; exact Nat.cast_sub hvalid.1
+    have hlR : ((l - 3*k : ℕ) : ℝ) = (l:ℝ) - 3*(k:ℝ) := by
+      exact_mod_cast Nat.cast_sub hvalid.2
+    have heq2 : (l:ℝ) - 3*(k:ℝ) - (13/3)*((j:ℝ) - (k:ℝ)) = d2 - (13/3)*d1 := by
+      rw [hd1, hd2]; ring
+    have hBgE : chernoffEnv (k:ℝ) ((1/400 : ℝ) * d1)
+        = Real.exp (-min (d1^2 / (160000 * (k:ℝ))) (|d1| / 400)) := by
+      have h1 : ((1/400 : ℝ) * d1)^2 / (k:ℝ) = d1^2 / (160000 * (k:ℝ)) := by ring
+      have h2 : |(1/400 : ℝ) * d1| = |d1| / 400 := by
+        rw [abs_mul, abs_of_pos (show (0:ℝ) < 1/400 by norm_num)]; ring
+      unfold chernoffEnv
+      rw [h1, h2]
+    have hBmE : chernoffEnv (m:ℝ) ((1/32 : ℝ) * (d2 - (13/3)*d1))
+        = Real.exp (-min ((d2 - (13/3)*d1)^2 / (1024 * (m:ℝ)))
+            (|d2 - (13/3)*d1| / 32)) := by
+      have h1 : ((1/32 : ℝ) * (d2 - (13/3)*d1))^2 / (m:ℝ)
+          = (d2 - (13/3)*d1)^2 / (1024 * (m:ℝ)) := by ring
+      have h2 : |(1/32 : ℝ) * (d2 - (13/3)*d1)| = |d2 - (13/3)*d1| / 32 := by
+        rw [abs_mul, abs_of_pos (show (0:ℝ) < 1/32 by norm_num)]; ring
+      unfold chernoffEnv
+      rw [h1, h2]
+    have hG := negBinom_local k hk j
+    rw [← hd1] at hG
+    rw [hBgE] at hG
+    by_cases hm0 : m = 0
+    · have hjk : j = k := by rw [hmdef] at hm0; omega
+      by_cases hl3 : l = 3 * k
+      · -- `m = 0`, `l = 3k`: the geomQ bound plus sqrt compensation.
+        have hjkR : (j:ℝ) = (k:ℝ) := by exact_mod_cast hjk
+        have hl3R : (l:ℝ) = 3*(k:ℝ) := by exact_mod_cast hl3
+        have hd1v : d1 = -3*(k:ℝ) := by rw [hd1, hjkR]; ring
+        have hd2v : d2 = -13*(k:ℝ) := by rw [hd2, hl3R]; ring
+        have hMle : fiberT muB m (l - 3*k) ≤ 1 := by
+          rw [hm0]
+          exact fiberT_le_one muB muB_nonneg summable_muB tsum_muB 0 (l - 3*k)
+        have hBg0 : (9:ℝ)*(k:ℝ)/160000
+            ≤ min (d1^2/(160000*(k:ℝ))) (|d1|/400) := by
+          apply le_min
+          · rw [hd1v, div_le_div_iff₀ (by norm_num : (0:ℝ) < 160000)
+              (by positivity : (0:ℝ) < 160000 * (k:ℝ))]
+            have h1 : ((-3:ℝ)*(k:ℝ))^2 = 9*(k:ℝ)^2 := by ring
+            rw [h1]
+            nlinarith [sq_nonneg (k:ℝ)]
+          · rw [hd1v]
+            have habs : |(-3:ℝ)*(k:ℝ)| = 3*(k:ℝ) := by
+              rw [abs_mul, show |(-3:ℝ)| = 3 by norm_num, abs_of_nonneg hkR.le]
+            rw [habs, div_le_div_iff₀ (by norm_num : (0:ℝ) < 160000) (by norm_num : (0:ℝ) < 400)]
+            nlinarith [hkR.le]
+        have hS0 : fiberT geomQ k j * fiberT muB m (l - 3*k)
+            ≤ 2500 * Real.exp (-(9 * (k:ℝ) / 160000)) / Real.sqrt ((k:ℝ)+1) := by
+          have hexp : Real.exp (-min (d1^2/(160000*(k:ℝ))) (|d1|/400))
+              ≤ Real.exp (-(9 * (k:ℝ) / 160000)) :=
+            Real.exp_le_exp.mpr (neg_le_neg hBg0)
+          calc fiberT geomQ k j * fiberT muB m (l - 3*k)
+              ≤ (2500 * Real.exp (-min (d1^2/(160000*(k:ℝ))) (|d1|/400))
+                  / Real.sqrt ((k:ℝ)+1)) * 1 :=
+                mul_le_mul hG hMle (fiberT_nonneg muB muB_nonneg m (l - 3*k)) (by positivity)
+            _ = 2500 * Real.exp (-min (d1^2/(160000*(k:ℝ))) (|d1|/400))
+                / Real.sqrt ((k:ℝ)+1) := mul_one _
+            _ ≤ 2500 * Real.exp (-(9 * (k:ℝ) / 160000)) / Real.sqrt ((k:ℝ)+1) := by
+                have hsp : (0:ℝ) < Real.sqrt ((k:ℝ)+1) :=
+                  Real.sqrt_pos.mpr (by linarith [hkR])
+                rw [div_le_div_iff₀ hsp hsp]
+                nlinarith [mul_nonneg
+                  (sub_nonneg.mpr
+                    (mul_le_mul_of_nonneg_left hexp (by norm_num : (0:ℝ) ≤ 2500)))
+                  (Real.sqrt_nonneg ((k:ℝ)+1))]
+        have hmin0 : min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+            ((1/10^7) * Real.sqrt (d1^2 + d2^2)) ≤ (178/10^14)*(k:ℝ) := by
+          apply le_trans (min_le_left _ _)
+          have hR2 : d1^2 + d2^2 = 178*(k:ℝ)^2 := by rw [hd1v, hd2v]; ring
+          rw [hR2, div_le_iff₀ hkR]
+          exact le_of_eq (by ring)
+        have hAB0 : (2500 * Real.exp (-(9 * (k:ℝ) / 160000)))
+            * (1000 * Real.exp ((k:ℝ)/2000000))
+            ≤ 10^11 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                ((1/10^7) * Real.sqrt (d1^2 + d2^2))) := by
+          have hexp3 : Real.exp (-(9 * (k:ℝ) / 160000) + (k:ℝ)/2000000)
+              ≤ Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                  ((1/10^7) * Real.sqrt (d1^2 + d2^2))) :=
+            Real.exp_le_exp.mpr (by linarith [hmin0, hkR])
+          have heq : (2500 * Real.exp (-(9 * (k:ℝ) / 160000)))
+              * (1000 * Real.exp ((k:ℝ)/2000000))
+              = 2500 * 1000 * Real.exp (-(9 * (k:ℝ) / 160000) + (k:ℝ)/2000000) := by
+            have h1 : (2500 * Real.exp (-(9 * (k:ℝ) / 160000)))
+                * (1000 * Real.exp ((k:ℝ)/2000000))
+                = (2500*1000) * (Real.exp (-(9 * (k:ℝ) / 160000))
+                    * Real.exp ((k:ℝ)/2000000)) := by ring
+            rw [h1, ← Real.exp_add]
+          rw [heq]
+          calc 2500 * 1000 * Real.exp (-(9 * (k:ℝ) / 160000) + (k:ℝ)/2000000)
+              ≤ 2500 * 1000 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                  ((1/10^7) * Real.sqrt (d1^2 + d2^2))) :=
+                mul_le_mul_of_nonneg_left hexp3 (by norm_num)
+            _ ≤ 10^11 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                  ((1/10^7) * Real.sqrt (d1^2 + d2^2))) :=
+                mul_le_mul_of_nonneg_right (by norm_num) (Real.exp_nonneg _)
+        have hfin := div_sqrt_comp k m hk (2500 * Real.exp (-(9 * (k:ℝ) / 160000)))
+          (10^11 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+            ((1/10^7) * Real.sqrt (d1^2 + d2^2)))) (by positivity) hAB0
+        rw [hm0] at hfin
+        simp only [Nat.cast_zero, zero_add, Real.sqrt_one, mul_one] at hfin
+        exact le_trans hS0 hfin
+      · -- `m = 0`, `l ≠ 3k`: the μB fiber vanishes.
+        have hM0 : fiberT muB m (l - 3*k) = 0 := by
+          rw [hm0, fiberT_zero]
+          simp [show l - 3*k ≠ 0 by omega]
+        rw [hM0, mul_zero]
+        positivity
+    · have hm1 : 1 ≤ m := Nat.one_le_iff_ne_zero.mpr hm0
+      have hM := muB_local m hm1 (l - 3*k)
+      have harg : (1/32 : ℝ) * (↑(l - 3*k) - (13/3) * (m:ℝ))
+          = (1/32) * (d2 - (13/3)*d1) := by
+        rw [hlR, hmR, heq2]
+      rw [harg, hBmE] at hM
+      have hprod : fiberT geomQ k j * fiberT muB m (l - 3*k)
+          ≤ (2500 * Real.exp (-min (d1^2/(160000*(k:ℝ))) (|d1|/400))
+              / Real.sqrt ((k:ℝ)+1))
+            * (15000 * Real.exp (-min ((d2-(13/3)*d1)^2/(1024*(m:ℝ)))
+                (|d2-(13/3)*d1|/32)) / Real.sqrt ((m:ℝ)+1)) :=
+        mul_le_mul hG hM (fiberT_nonneg muB muB_nonneg m (l - 3*k)) (by positivity)
+      have hcomb2 : (2500 * Real.exp (-min (d1^2/(160000*(k:ℝ))) (|d1|/400))
+            / Real.sqrt ((k:ℝ)+1))
+          * (15000 * Real.exp (-min ((d2-(13/3)*d1)^2/(1024*(m:ℝ)))
+              (|d2-(13/3)*d1|/32)) / Real.sqrt ((m:ℝ)+1))
+          = 37500000 * Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+              + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32)))
+            / (Real.sqrt ((k:ℝ)+1) * Real.sqrt ((m:ℝ)+1)) := by
+        have hexp : Real.exp (-min (d1^2/(160000*(k:ℝ))) (|d1|/400))
+            * Real.exp (-min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32))
+            = Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+                + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32))) := by
+          rw [← Real.exp_add]; congr 1; ring
+        have h1 : (2500 * Real.exp (-min (d1^2/(160000*(k:ℝ))) (|d1|/400)))
+            * (15000 * Real.exp (-min ((d2-(13/3)*d1)^2/(1024*(m:ℝ)))
+                (|d2-(13/3)*d1|/32)))
+            = 37500000 * Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+                + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32))) := by
+          rw [show (2500 * Real.exp (-min (d1^2/(160000*(k:ℝ))) (|d1|/400)))
+              * (15000 * Real.exp (-min ((d2-(13/3)*d1)^2/(1024*(m:ℝ)))
+                  (|d2-(13/3)*d1|/32)))
+              = (2500*15000) * (Real.exp (-min (d1^2/(160000*(k:ℝ))) (|d1|/400))
+                  * Real.exp (-min ((d2-(13/3)*d1)^2/(1024*(m:ℝ)))
+                      (|d2-(13/3)*d1|/32))) by ring, hexp]
+          norm_num
+        rw [div_mul_div_comm, h1]
+      rw [hcomb2] at hprod
+      have hmR' : (m:ℝ) ≤ Real.sqrt (d1^2 + d2^2) + 3*(k:ℝ) := by
+        rw [hmR]
+        have h1 : (j:ℝ) - (k:ℝ) ≤ |d1| + 3*(k:ℝ) := by
+          have hd : (j:ℝ) - (k:ℝ) = d1 + 3*(k:ℝ) := by rw [hd1]; ring
+          rw [hd]; linarith [le_abs_self d1]
+        have h2 : |d1| ≤ Real.sqrt (d1^2 + d2^2) := by
+          have h : d1^2 ≤ d1^2 + d2^2 := by nlinarith [sq_nonneg d2]
+          calc |d1| = Real.sqrt (d1^2) := (Real.sqrt_sq_eq_abs d1).symm
+            _ ≤ Real.sqrt (d1^2 + d2^2) := Real.sqrt_le_sqrt h
+        linarith [h1, h2]
+      by_cases hmk : k ≤ m
+      · -- `m ≥ k`: prefactor `≤ 1/(k+1)` directly, `exp_bound` for the exponent.
+        have hexp := exp_bound k hk m hm1 hmk d1 d2 hmR'
+        have hexp2 : Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+            + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32)))
+            ≤ Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                ((1/10^7) * Real.sqrt (d1^2 + d2^2))) :=
+          Real.exp_le_exp.mpr (neg_le_neg hexp)
+        have hsqrt : (k:ℝ) + 1 ≤ Real.sqrt ((k:ℝ)+1) * Real.sqrt ((m:ℝ)+1) := by
+          have h1 : Real.sqrt ((k:ℝ)+1) ≤ Real.sqrt ((m:ℝ)+1) := by
+            apply Real.sqrt_le_sqrt
+            have hkm : (k:ℝ) ≤ (m:ℝ) := by exact_mod_cast hmk
+            linarith
+          calc (k:ℝ) + 1 = Real.sqrt ((k:ℝ)+1) * Real.sqrt ((k:ℝ)+1) :=
+                (Real.mul_self_sqrt (by positivity : (0:ℝ) ≤ (k:ℝ)+1)).symm
+            _ ≤ Real.sqrt ((k:ℝ)+1) * Real.sqrt ((m:ℝ)+1) :=
+                mul_le_mul_of_nonneg_left h1 (Real.sqrt_nonneg _)
+        have hab : 37500000 * Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+            + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32)))
+            ≤ 10^11 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                ((1/10^7) * Real.sqrt (d1^2 + d2^2))) := by
+          calc 37500000 * Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+              + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32)))
+              ≤ 37500000 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                  ((1/10^7) * Real.sqrt (d1^2 + d2^2))) :=
+                mul_le_mul_of_nonneg_left hexp2 (by norm_num)
+            _ ≤ 10^11 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                  ((1/10^7) * Real.sqrt (d1^2 + d2^2))) :=
+                mul_le_mul_of_nonneg_right (by norm_num) (Real.exp_nonneg _)
+        exact le_trans hprod (by gcongr)
+      · -- `m < k`: `exp_bound_small_m` plus sqrt compensation.
+        have hmk' : m < k := Nat.lt_of_not_ge hmk
+        have hj2 : (j:ℝ) < 2*(k:ℝ) := by
+          have hj2n : j < 2*k := by rw [hmdef] at hmk'; omega
+          exact_mod_cast hj2n
+        have hd1neg : d1 < 0 := by
+          rw [hd1]
+          have hk0 : (0:ℝ) ≤ (k:ℝ) := Nat.cast_nonneg k
+          linarith [hj2, hk0]
+        have hd1le : |d1| ≤ 3*(k:ℝ) := by
+          rw [abs_of_neg hd1neg]
+          have hjkR : (k:ℝ) ≤ (j:ℝ) := by exact_mod_cast hvalid.1
+          rw [hd1]; linarith [hjkR]
+        have hd1gt : (2:ℝ)*(k:ℝ) < |d1| := by
+          rw [abs_of_neg hd1neg, hd1]
+          linarith [hj2]
+        have hBg' : (k:ℝ)/40000
+            ≤ min (d1^2/(160000*(k:ℝ))) (|d1|/400) := by
+          apply le_min
+          · rw [div_le_div_iff₀ (by norm_num : (0:ℝ) < 40000)
+              (by positivity : (0:ℝ) < 160000 * (k:ℝ))]
+            have h1 : (4:ℝ)*(k:ℝ)^2 ≤ d1^2 := by
+              have h2 : (2*(k:ℝ))^2 ≤ |d1|^2 :=
+                pow_le_pow_left₀ (by linarith [hkR]) hd1gt.le 2
+              rw [sq_abs] at h2
+              have h3 : (2*(k:ℝ))^2 = 4*(k:ℝ)^2 := by ring
+              rw [h3] at h2
+              exact h2
+            have h4 : (k:ℝ)*(160000*(k:ℝ)) = ((4:ℝ)*(k:ℝ)^2)*40000 := by ring
+            rw [h4]
+            exact mul_le_mul_of_nonneg_right h1 (by norm_num : (0:ℝ) ≤ 40000)
+          · rw [div_le_div_iff₀ (by norm_num : (0:ℝ) < 40000)
+              (by norm_num : (0:ℝ) < 400)]
+            have h6 : (k:ℝ)/100 ≤ |d1| := by linarith [hd1gt, hkR.le]
+            have h7 : (k:ℝ)*400 = ((k:ℝ)/100)*40000 := by ring
+            rw [h7]
+            exact mul_le_mul_of_nonneg_right h6 (by norm_num : (0:ℝ) ≤ 40000)
+        have hexp := exp_bound_small_m k hk m hm1 hmk' d1 d2 hmR' hd1le hBg'
+        have hAB : (37500000 * Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+            + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32))))
+            * (1000 * Real.exp ((k:ℝ)/2000000))
+            ≤ 10^11 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                ((1/10^7) * Real.sqrt (d1^2 + d2^2))) := by
+          have hexp3 : Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+              + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32))
+              + (k:ℝ)/2000000)
+              ≤ Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                  ((1/10^7) * Real.sqrt (d1^2 + d2^2))) :=
+            Real.exp_le_exp.mpr (by linarith [hexp])
+          have heq : (37500000 * Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+              + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32))))
+              * (1000 * Real.exp ((k:ℝ)/2000000))
+              = 37500000 * 1000 * Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+                  + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32))
+                  + (k:ℝ)/2000000) := by
+            have h1 : (37500000 * Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+                + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32))))
+                * (1000 * Real.exp ((k:ℝ)/2000000))
+                = (37500000*1000) * (Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+                    + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32)))
+                    * Real.exp ((k:ℝ)/2000000)) := by ring
+            rw [h1, ← Real.exp_add]
+          rw [heq]
+          calc 37500000 * 1000 * Real.exp (-(min (d1^2/(160000*(k:ℝ))) (|d1|/400)
+              + min ((d2-(13/3)*d1)^2/(1024*(m:ℝ))) (|d2-(13/3)*d1|/32))
+              + (k:ℝ)/2000000)
+              ≤ 37500000 * 1000 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                  ((1/10^7) * Real.sqrt (d1^2 + d2^2))) :=
+                mul_le_mul_of_nonneg_left hexp3 (by norm_num)
+            _ ≤ 10^11 * Real.exp (-min (((1/10^7)^2 * (d1^2 + d2^2)) / (k:ℝ))
+                  ((1/10^7) * Real.sqrt (d1^2 + d2^2))) :=
+                mul_le_mul_of_nonneg_right (by norm_num) (Real.exp_nonneg _)
+        exact le_trans hprod (div_sqrt_comp k m hk _ _ (by positivity) hAB)
+  · rw [if_neg hvalid]
+    positivity
+
+lemma fpTerm_bound_explicit : ∀ s m j l : ℕ, 1 ≤ m → s < l →
+    fpTerm s (m + 1) j l ≤
+      (3 * 10^5 * 10^11) * chernoffEnv2 ((m:ℝ) + 1) (((1/10^7 : ℝ)/2) * ((j:ℝ) - 4*((m:ℝ)+1))) (((1/10^7 : ℝ)/2) * ((l:ℝ) - 16*((m:ℝ)+1)))
+        * Real.exp (-(((l:ℝ) - s))/2000) / ((m:ℝ) + 1) := by
+  have hC₀ : (0:ℝ) < 10^11 := by norm_num
+  have hc₀ : (0:ℝ) < 1/10^7 := by positivity
+  have hb := holdChernoff_explicit
+  intro s m j l hm hsl
+  have hA : fpTerm s (m + 1) j l
+      ≤ 10^11 * chernoffEnv2 ((m:ℝ) + 1) ((1/10^7) * ((j:ℝ) - 4*((m:ℝ)+1))) ((1/10^7) * ((l:ℝ) - 16*((m:ℝ)+1))) / ((m:ℝ) + 1) := by
+    have h := hb (m + 1) (by omega : 1 ≤ m + 1) j l
+    push_cast at h
+    calc fpTerm s (m + 1) j l
+        ≤ ∑' vs : List (ℕ × ℕ), if vs.length = m + 1 ∧ vs.sum = (j, l) then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0 :=
+          fpTerm_le_unconstrained s (m + 1) j l
+      _ ≤ 10^11 * chernoffEnv2 ((m:ℝ) + 1) ((1/10^7) * ((j:ℝ) - 4*((m:ℝ)+1))) ((1/10^7) * ((l:ℝ) - 16*((m:ℝ)+1))) / (((m:ℝ) + 1) + 1) := h
+      _ ≤ 10^11 * chernoffEnv2 ((m:ℝ) + 1) ((1/10^7) * ((j:ℝ) - 4*((m:ℝ)+1))) ((1/10^7) * ((l:ℝ) - 16*((m:ℝ)+1))) / ((m:ℝ) + 1) := by
+          apply div_le_div_of_nonneg_left (mul_nonneg hC₀.le (Real.exp_nonneg _)) (by positivity) (by linarith)
+  have hB : fpTerm s (m + 1) j l
+      ≤ (10^11 / ((m:ℝ) + 1)) * (10^9 * Real.exp (-(((l:ℝ) - s) - 3)/1000)) :=
+    fpTerm_tail_bound hC₀ hc₀ hb s m j l hm hsl
+  set E : ℝ := chernoffEnv2 ((m:ℝ) + 1) ((1/10^7) * ((j:ℝ) - 4*((m:ℝ)+1))) ((1/10^7) * ((l:ℝ) - 16*((m:ℝ)+1))) with hEdef
+  set T : ℝ := 10^9 * Real.exp (-(((l:ℝ) - s) - 3)/1000) with hTdef
+  set E' : ℝ := chernoffEnv2 ((m:ℝ) + 1) (((1/10^7)/2) * ((j:ℝ) - 4*((m:ℝ)+1))) (((1/10^7)/2) * ((l:ℝ) - 16*((m:ℝ)+1))) with hE'def
+  have hE0 : 0 ≤ E := Real.exp_nonneg _
+  have hE'0 : 0 ≤ E' := Real.exp_nonneg _
+  have hT0 : 0 ≤ T := by rw [hTdef]; positivity
+  have hA' : fpTerm s (m + 1) j l ≤ 10^11 * E / ((m:ℝ) + 1) := hA
+  have hB' : fpTerm s (m + 1) j l ≤ (10^11 / ((m:ℝ) + 1)) * T := hB
+  have hA'0 : 0 ≤ 10^11 * E / ((m:ℝ) + 1) :=
+    div_nonneg (mul_nonneg hC₀.le hE0) (by positivity)
+  have hB'0 : 0 ≤ (10^11 / ((m:ℝ) + 1)) * T :=
+    mul_nonneg (div_nonneg hC₀.le (by positivity)) hT0
+  have hmin : fpTerm s (m + 1) j l ≤ Real.sqrt ((10^11 * E / ((m:ℝ) + 1)) * ((10^11 / ((m:ℝ) + 1)) * T)) := by
+    have h1 : fpTerm s (m + 1) j l ≤ min (10^11 * E / ((m:ℝ) + 1)) ((10^11 / ((m:ℝ) + 1)) * T) :=
+      le_min hA' hB'
+    have h2 : min (10^11 * E / ((m:ℝ) + 1)) ((10^11 / ((m:ℝ) + 1)) * T)
+        ≤ Real.sqrt ((10^11 * E / ((m:ℝ) + 1)) * ((10^11 / ((m:ℝ) + 1)) * T)) := by
+      rw [Real.le_sqrt (le_min hA'0 hB'0) (mul_nonneg hA'0 hB'0), pow_two]
+      exact mul_le_mul (min_le_left _ _) (min_le_right _ _) (le_min hA'0 hB'0) hA'0
+    exact h1.trans h2
+  have hAB : (10^11 * E / ((m:ℝ) + 1)) * ((10^11 / ((m:ℝ) + 1)) * T)
+      = (10^11 * Real.sqrt E * Real.sqrt T / ((m:ℝ) + 1))^2 := by
+    have hm1 : ((m:ℝ) + 1) ≠ 0 := by positivity
+    have h1 : (10^11 * Real.sqrt E * Real.sqrt T / ((m:ℝ) + 1))^2
+        = (10^11)^2 * E * T / ((m:ℝ) + 1)^2 := by
+      rw [div_pow, mul_pow, mul_pow, Real.sq_sqrt hE0, Real.sq_sqrt hT0]
+    have h2 : (10^11 * E / ((m:ℝ) + 1)) * ((10^11 / ((m:ℝ) + 1)) * T)
+        = (10^11)^2 * E * T / ((m:ℝ) + 1)^2 := by
+      field_simp
+    rw [h1, h2]
+  have hsqrt : Real.sqrt ((10^11 * E / ((m:ℝ) + 1)) * ((10^11 / ((m:ℝ) + 1)) * T))
+      = 10^11 * Real.sqrt E * Real.sqrt T / ((m:ℝ) + 1) := by
+    rw [hAB, Real.sqrt_sq (by positivity)]
+  have hE'le : Real.sqrt E ≤ E' := sqrt_chernoffEnv2_le (by positivity) hc₀.le
+  have hTle : Real.sqrt T ≤ 10^5 * 3 * Real.exp (-(((l:ℝ) - s))/2000) := by
+    have hT1 : Real.sqrt T = Real.sqrt (10^9 : ℝ) * Real.exp (-(((l:ℝ) - s) - 3)/2000) := by
+      rw [hTdef, Real.sqrt_mul (by norm_num : (0:ℝ) ≤ 10^9), sqrt_exp_aux]
+      congr 1
+      ring
+    have h10 : Real.sqrt (10^9 : ℝ) ≤ 10^5 := by
+      have h := Real.sqrt_le_sqrt (show (10^9 : ℝ) ≤ (10^5)^2 by norm_num)
+      rwa [Real.sqrt_sq (by norm_num : (0:ℝ) ≤ 10^5)] at h
+    have hexp3 : Real.exp (3/2000 : ℝ) ≤ 3 := by
+      have h1 : Real.exp (3/2000 : ℝ) ≤ Real.exp 1 := Real.exp_le_exp.mpr (by norm_num)
+      have h2 := Real.exp_one_lt_d9
+      linarith
+    have hexp : Real.exp (-(((l:ℝ) - s) - 3)/2000) = Real.exp (-(((l:ℝ) - s))/2000) * Real.exp (3/2000 : ℝ) := by
+      rw [← Real.exp_add]
+      congr 1
+      ring
+    rw [hT1, hexp]
+    calc Real.sqrt (10^9 : ℝ) * (Real.exp (-(((l:ℝ) - s))/2000) * Real.exp (3/2000 : ℝ))
+        ≤ 10^5 * (Real.exp (-(((l:ℝ) - s))/2000) * 3) := by
+          apply mul_le_mul h10 _ (by positivity) (by norm_num)
+          exact mul_le_mul_of_nonneg_left hexp3 (Real.exp_nonneg _)
+      _ = 10^5 * 3 * Real.exp (-(((l:ℝ) - s))/2000) := by ring
+  calc fpTerm s (m + 1) j l
+      ≤ Real.sqrt ((10^11 * E / ((m:ℝ) + 1)) * ((10^11 / ((m:ℝ) + 1)) * T)) := hmin
+    _ = 10^11 * Real.sqrt E * Real.sqrt T / ((m:ℝ) + 1) := hsqrt
+    _ ≤ (3 * 10^5 * 10^11) * E' * Real.exp (-(((l:ℝ) - s))/2000) / ((m:ℝ) + 1) := by
+        have hprod : 10^11 * Real.sqrt E * Real.sqrt T
+            ≤ (3 * 10^5 * 10^11) * E' * Real.exp (-(((l:ℝ) - s))/2000) := by
+          calc 10^11 * Real.sqrt E * Real.sqrt T
+              ≤ 10^11 * E' * (10^5 * 3 * Real.exp (-(((l:ℝ) - s))/2000)) := by
+                apply mul_le_mul _ hTle (by positivity) (by positivity)
+                exact mul_le_mul_of_nonneg_left hE'le hC₀.le
+            _ = (3 * 10^5 * 10^11) * E' * Real.exp (-(((l:ℝ) - s))/2000) := by ring
+        gcongr
+
+set_option maxHeartbeats 800000 in
+lemma gauss_sum_bound_uniform (c : ℝ) (hc : 0 < c) :
+    ∃ C : ℝ, 0 < C ∧ ∀ n : ℕ, ∀ a : ℝ, 1 ≤ n → (n : ℝ) / 8 ≤ a → a ≤ (n : ℝ) / 2 →
+      ∑' m : ℕ, gaussTerm n a c m ≤ C / Real.sqrt n := by
+  refine ⟨(262144 / c ^ 2 + 16 * (1 + 1 / c) + 48 + 8 * (1 + 1 / c)) +
+    16 * (262144 / c ^ 2 + 146 + 8 * (1 + 1 / c)), by positivity, ?_⟩
+  intro n a hn ha1 ha2
+  set T : ℝ := Real.sqrt n with hTdef
+  set d : ℝ := c / T with hddef
+  have hnR : (1 : ℝ) ≤ n := by exact_mod_cast hn
+  have hn0 : (0 : ℝ) < n := by linarith
+  have hn0' : (n : ℝ) ≠ 0 := ne_of_gt hn0
+  have hc0 : c ≠ 0 := ne_of_gt hc
+  have hT : (1 : ℝ) ≤ T := by
+    rw [hTdef, ← Real.sqrt_one]
+    exact Real.sqrt_le_sqrt hnR
+  have hT0 : (0 : ℝ) < T := lt_of_lt_of_le one_pos hT
+  have hT0' : T ≠ 0 := ne_of_gt hT0
+  have hT2 : T ^ 2 = n := Real.sq_sqrt (by linarith)
+  have hTT : T * T = n := by rw [← pow_two]; exact hT2
+  have hd : (0 : ℝ) < d := div_pos hc hT0
+  have hdT : d * T = c := by
+    rw [hddef]
+    exact div_mul_cancel₀ _ hT0'
+  have hTn : T / n = 1 / T := by
+    rw [← hT2, pow_two, div_eq_mul_inv, mul_inv, ← mul_assoc,
+      mul_inv_cancel₀ hT0', one_mul, one_div]
+  have hdT' : c * T / n = d := by
+    rw [hddef, mul_div_assoc, hTn, mul_one_div]
+  have hdle : d ≤ c := by
+    rw [hddef]
+    exact div_le_self hc.le hT
+  have hTnle : T ≤ n := by
+    have h := mul_nonneg hT0.le (show (0 : ℝ) ≤ T - 1 by linarith)
+    nlinarith [h, hT2]
+  have h1n : (1 : ℝ) / n ≤ 1 / T := one_div_le_one_div_of_le hT0 hTnle
+  have hf_nonneg : ∀ m, 0 ≤ gaussTerm n a c m := by
+    intro m
+    exact div_nonneg (Real.exp_pos _).le (by positivity)
+  have hf_summable : Summable (gaussTerm n a c) := by
+    set K : ℕ := ⌈a⌉₊ + 1 with hKdef
+    have hK1 : a ≤ (K : ℝ) := by
+      have h := Nat.le_ceil a
+      rw [hKdef]
+      push_cast
+      linarith
+    have hK2 : a + 1 ≤ (K : ℝ) := by
+      have h := Nat.le_ceil a
+      rw [hKdef]
+      push_cast
+      linarith
+    have hgeo : Summable (fun m : ℕ => Real.exp (-c / n) ^ m) := by
+      apply summable_geometric_of_lt_one
+      · exact (Real.exp_pos _).le
+      · have h := Real.exp_strictMono (show (-c / n) < (0 : ℝ) by
+          rw [div_neg_iff]
+          right
+          exact ⟨by linarith, hn0⟩)
+        simpa using h
+    have htail : Summable (fun m => gaussTerm n a c (m + K)) := by
+      refine Summable.of_nonneg_of_le (fun m => hf_nonneg _) (fun m => ?_) hgeo
+      have hcast : ((m + K : ℕ) : ℝ) = (m : ℝ) + (K : ℝ) := by push_cast; ring
+      have hx1 : (1 : ℝ) ≤ ((m + K : ℕ) : ℝ) - a := by rw [hcast]; linarith [hK2]
+      have hxm : (m : ℝ) ≤ ((m + K : ℕ) : ℝ) - a := by rw [hcast]; linarith [hK1]
+      have hx2 : (m : ℝ) ≤ (((m + K : ℕ) : ℝ) - a) ^ 2 := by
+        have h1 : ((m + K : ℕ) : ℝ) - a ≤ (((m + K : ℕ) : ℝ) - a) ^ 2 := by
+          have hnn2 : (0 : ℝ) ≤ (((m + K : ℕ) : ℝ) - a) * ((((m + K : ℕ) : ℝ) - a) - 1) :=
+            mul_nonneg (by linarith) (by linarith)
+          nlinarith [hnn2]
+        linarith [h1, hxm]
+      have hexp : Real.exp (-c * ((((m + K : ℕ) : ℝ) - a) ^ 2 / n)) ≤
+          Real.exp (-c * (m : ℝ) / n) := by
+        apply Real.exp_le_exp.mpr
+        rw [mul_div_assoc]
+        exact mul_le_mul_of_nonpos_left (div_le_div_of_le hn0 hx2) (by linarith : (-c : ℝ) ≤ 0)
+      have hexp2 : Real.exp (-c * (m : ℝ) / n) = Real.exp (-c / n) ^ m := by
+        have heq : -c * (m : ℝ) / n = (m : ℝ) * (-c / n) := by field_simp
+        rw [heq, Real.exp_nat_mul]
+      calc gaussTerm n a c (m + K)
+          = Real.exp (-c * ((((m + K : ℕ) : ℝ) - a) ^ 2 / n)) / (((m + K : ℕ) : ℝ) + 1) := rfl
+        _ ≤ Real.exp (-c * ((((m + K : ℕ) : ℝ) - a) ^ 2 / n)) := by
+            apply div_le_self (Real.exp_pos _).le
+            have hpos : (0 : ℝ) ≤ ((m + K : ℕ) : ℝ) := by positivity
+            linarith
+        _ ≤ Real.exp (-c / n) ^ m := by rw [← hexp2]; exact hexp
+    exact (summable_nat_add_iff K).mp htail
+  set k0 : ℕ := ⌈a / 2⌉₊ with hk0def
+  set k1 : ℕ := ⌈a - T⌉₊ with hk1def
+  set k2 : ℕ := ⌈a + T⌉₊ + 1 with hk2def
+  have hk0n : k0 ≤ n := by
+    rw [hk0def]
+    apply le_trans (Nat.ceil_le_ceil (show a / 2 ≤ (n : ℝ) / 2 by linarith [ha2]))
+    apply le_trans (Nat.ceil_le_ceil (show (n : ℝ) / 2 ≤ (n : ℝ) by linarith [hn0]))
+    exact Nat.ceil_le.mpr le_rfl
+  have hk1n : k1 ≤ n := by
+    rw [hk1def]
+    apply le_trans (Nat.ceil_le_ceil (show a - T ≤ (n : ℝ) / 2 by linarith [ha2, hT0.le]))
+    apply le_trans (Nat.ceil_le_ceil (show (n : ℝ) / 2 ≤ (n : ℝ) by linarith [hn0]))
+    exact Nat.ceil_le.mpr le_rfl
+  have hk12 : k1 ≤ k2 := by
+    rw [hk1def, hk2def]
+    have h1 : ⌈a - T⌉₊ ≤ ⌈a + T⌉₊ := Nat.ceil_le_ceil (by linarith [hT0.le])
+    exact le_trans h1 (Nat.le_succ _)
+  have hk02 : k0 ≤ k2 := by
+    rw [hk0def, hk2def]
+    exact le_trans (Nat.ceil_le_ceil (show a / 2 ≤ a + T by linarith [hT0.le])) (Nat.le_succ _)
+  have hA : ∑ m ∈ Finset.range k0, gaussTerm n a c m ≤ 262144 / c ^ 2 / T := by
+    have hterm : ∀ m ∈ Finset.range k0,
+        gaussTerm n a c m ≤ 262144 / (c ^ 2 * n ^ 2) := by
+      intro m hm
+      have hm' : m < ⌈a / 2⌉₊ := Finset.mem_range.mp hm
+      have hmlt : (m : ℝ) < a / 2 := (Nat.lt_ceil).mp hm'
+      have h1 : (n : ℝ) / 256 < (((m : ℝ) - a) ^ 2) / n := by
+        have h3 : (n : ℝ) / 16 < a - (m : ℝ) := by linarith [ha1, hmlt]
+        have h2 : ((n : ℝ) / 16) ^ 2 < (((m : ℝ) - a) ^ 2) := by
+          have h5 : (((m : ℝ) - a)) ^ 2 = (a - (m : ℝ)) ^ 2 := by ring
+          rw [h5]
+          nlinarith [mul_pos (show (0 : ℝ) < a - (m : ℝ) - (n : ℝ) / 16 by linarith)
+            (show (0 : ℝ) < a - (m : ℝ) + (n : ℝ) / 16 by linarith)]
+        have h6 : ((n : ℝ) / 16) ^ 2 / n = (n : ℝ) / 256 := by field_simp; ring
+        rw [← h6]
+        exact div_lt_div_of_lt hn0 h2
+      have hexp : Real.exp (-c * ((((m : ℝ) - a) ^ 2 / n))) ≤ 262144 / (c ^ 2 * n ^ 2) := by
+        have hle : Real.exp (-c * ((((m : ℝ) - a) ^ 2 / n))) ≤
+            Real.exp (-c * ((n : ℝ) / 256)) := by
+          apply Real.exp_le_exp.mpr
+          exact mul_le_mul_of_nonpos_left h1.le (by linarith : (-c : ℝ) ≤ 0)
+        have h2 := exp_neg_le_four_div_sq
+          (show (0 : ℝ) < c * ((n : ℝ) / 256) by positivity)
+        have h3 : -c * ((n : ℝ) / 256) = -(c * ((n : ℝ) / 256)) := by ring
+        rw [h3] at hle
+        have h4 : (4 : ℝ) / (c * ((n : ℝ) / 256)) ^ 2 = 262144 / (c ^ 2 * n ^ 2) := by
+          field_simp
+          ring
+        exact hle.trans (h2.trans_eq h4)
+      calc gaussTerm n a c m
+          = Real.exp (-c * ((((m : ℝ) - a) ^ 2 / n))) / (((m : ℝ) + 1)) := rfl
+        _ ≤ Real.exp (-c * ((((m : ℝ) - a) ^ 2 / n))) := by
+            apply div_le_self (Real.exp_pos _).le
+            have hpos : (0 : ℝ) ≤ (m : ℝ) := by positivity
+            linarith
+        _ ≤ 262144 / (c ^ 2 * n ^ 2) := hexp
+    calc ∑ m ∈ Finset.range k0, gaussTerm n a c m
+        ≤ (Finset.range k0).card • (262144 / (c ^ 2 * n ^ 2)) :=
+          Finset.sum_le_card_nsmul _ _ _ hterm
+      _ = (k0 : ℝ) * (262144 / (c ^ 2 * n ^ 2)) := by
+          rw [Finset.card_range, nsmul_eq_mul]
+      _ ≤ (n : ℝ) * (262144 / (c ^ 2 * n ^ 2)) := by
+          apply mul_le_mul_of_nonneg_right _ (by positivity)
+          exact_mod_cast hk0n
+      _ = 262144 / c ^ 2 / n := by field_simp
+      _ ≤ 262144 / c ^ 2 / T :=
+          div_le_div_of_nonneg_left (by positivity) hT0 hTnle
+  have hD : ∑' i, gaussTerm n a c (i + k2) ≤ 8 * (1 + 1 / c) / T := by
+    have hterm : ∀ i : ℕ,
+        gaussTerm n a c (i + k2) ≤ (8 / n) * Real.exp (-d * i) := by
+      intro i
+      set j : ℕ := i + k2 with hjdef
+      have hcast : (j : ℝ) = (i : ℝ) + (k2 : ℝ) := by rw [hjdef]; push_cast; ring
+      have hjge : a + T < (j : ℝ) := by
+        have h2 : a + T ≤ (⌈a + T⌉₊ : ℝ) := Nat.le_ceil _
+        have h3 : ((⌈a + T⌉₊ : ℕ) : ℝ) + 1 ≤ (j : ℝ) := by
+          rw [hjdef, hk2def]
+          push_cast
+          have hpos : (0 : ℝ) ≤ (i : ℝ) := by positivity
+          linarith
+        linarith [h2, h3]
+      have hexp : Real.exp (-c * ((((j : ℝ) - a) ^ 2 / n))) ≤ Real.exp (-d * (i : ℝ)) := by
+        have h1 : Real.exp (-c * ((((j : ℝ) - a) ^ 2 / n))) ≤
+            Real.exp (-d * ((j : ℝ) - a)) := by
+          have h3 := exp_neg_sq_le_exp_neg_mul hc hn0 hT0.le
+            (show T ≤ (j : ℝ) - a by linarith [hjge])
+          have heq : -c * T * ((j : ℝ) - a) / n = -d * ((j : ℝ) - a) := by
+            rw [← hdT']
+            field_simp
+          have hpar : -c * (((j : ℝ) - a) ^ 2) / n = -c * ((((j : ℝ) - a) ^ 2 / n)) := by ring
+          rw [heq] at h3
+          rwa [hpar] at h3
+        have h2 : Real.exp (-d * ((j : ℝ) - a)) ≤ Real.exp (-d * (i : ℝ)) := by
+          apply Real.exp_le_exp.mpr
+          have hij : (i : ℝ) ≤ (j : ℝ) - a := by
+            have h1 : (a : ℝ) ≤ (⌈a⌉₊ : ℝ) := Nat.le_ceil a
+            have h2 : (⌈a⌉₊ : ℝ) ≤ (k2 : ℝ) := by
+              have h3 : ⌈a⌉₊ ≤ ⌈a + T⌉₊ := Nat.ceil_le_ceil (by linarith [hT0.le])
+              have h4 : ⌈a + T⌉₊ ≤ k2 := by rw [hk2def]; exact Nat.le_succ _
+              exact_mod_cast le_trans h3 h4
+            linarith [h1, h2, hcast]
+          nlinarith [hij, hd]
+        exact h1.trans h2
+      have hden : (1 : ℝ) / ((j : ℝ) + 1) ≤ 8 / n := by
+        have h1 : (1 : ℝ) / ((j : ℝ) + 1) ≤ 1 / a := by
+          apply one_div_le_one_div_of_le (by linarith [ha1, hn0] : (0 : ℝ) < a)
+          linarith [hjge, hT0]
+        have h2 : (1 : ℝ) / a ≤ 8 / n := by
+          have h3 : (1 : ℝ) / a ≤ 1 / ((n : ℝ) / 8) := by
+            apply one_div_le_one_div_of_le (by linarith [ha1, hn0] : (0 : ℝ) < (n : ℝ) / 8) ha1
+          have h4 : (1 : ℝ) / ((n : ℝ) / 8) = 8 / n := by field_simp
+          rwa [h4] at h3
+        exact h1.trans h2
+      calc gaussTerm n a c (i + k2)
+          = Real.exp (-c * ((((j : ℝ) - a) ^ 2 / n))) / (((j : ℝ) + 1)) := rfl
+        _ = Real.exp (-c * ((((j : ℝ) - a) ^ 2 / n))) * (1 / ((j : ℝ) + 1)) := by
+            rw [div_eq_mul_one_div]
+        _ ≤ Real.exp (-d * (i : ℝ)) * (8 / n) := by
+            apply mul_le_mul hexp hden (by positivity) (by positivity)
+        _ = (8 / n) * Real.exp (-d * (i : ℝ)) := by ring
+    have hsumm1 : Summable (fun i => gaussTerm n a c (i + k2)) :=
+      (summable_nat_add_iff k2).mpr hf_summable
+    have hsumm2 : Summable (fun (i : ℕ) => (8 / n) * Real.exp (-d * i)) := by
+      have hs : Summable (fun (i : ℕ) => Real.exp (-d * i)) := by
+        have hterm2 : ∀ i : ℕ, Real.exp (-d * i) = Real.exp (-d) ^ i := by
+          intro i
+          rw [← Real.exp_nat_mul]
+          congr 1
+          push_cast
+          ring
+        simp only [hterm2]
+        exact summable_geometric_of_lt_one (Real.exp_pos _).le
+          (by have h := Real.exp_strictMono (show (-d) < (0 : ℝ) by linarith [hd])
+              simpa using h)
+      exact hs.mul_left _
+    have hDle : ∑' i, gaussTerm n a c (i + k2) ≤ (8 / n) * (1 + 1 / d) := by
+      calc ∑' i, gaussTerm n a c (i + k2)
+          ≤ ∑' (i : ℕ), (8 / n) * Real.exp (-d * (i : ℝ)) :=
+            hsumm1.tsum_le_tsum (fun i => hterm i) hsumm2
+        _ = (8 / n) * ∑' (i : ℕ), Real.exp (-d * (i : ℝ)) := tsum_mul_left
+        _ ≤ (8 / n) * (1 + 1 / d) := by
+            apply mul_le_mul_of_nonneg_left (geom_exp_tsum_le hd) (by positivity)
+    have hdinv : (1 : ℝ) / d = T / c := by
+      rw [hddef]
+      field_simp
+    have hTn8 : (8 : ℝ) / n * (T / c) = 8 / (c * T) := by
+      rw [div_mul_div_comm, div_eq_div_iff (mul_ne_zero hn0' hc0) (mul_ne_zero hc0 hT0')]
+      linear_combination 8 * c * hTT
+    exact hDle.trans (by
+      calc (8 / n) * (1 + 1 / d) = 8 / n + (8 / n) * (1 / d) := by ring
+        _ = 8 / n + 8 / (c * T) := by rw [hdinv, hTn8]
+        _ ≤ 8 / T + 8 / (c * T) := by
+            have h8n : (8 : ℝ) / n ≤ 8 / T :=
+              div_le_div_of_nonneg_left (by norm_num) hT0 hTnle
+            linarith [h8n]
+        _ = 8 * (1 + 1 / c) / T := by field_simp)
+  have hle1 : ∀ m, gaussTerm n a c m ≤ 1 := by
+    intro m
+    have hexp : Real.exp (-c * ((((m : ℝ) - a) ^ 2 / n))) ≤ 1 := by
+      have hle : -c * ((((m : ℝ) - a) ^ 2 / n)) ≤ 0 := by
+        apply mul_nonpos_of_nonpos_of_nonneg (by linarith : (-c : ℝ) ≤ 0)
+        positivity
+      have h := Real.exp_le_exp.mpr hle
+      simpa using h
+    calc gaussTerm n a c m
+        = Real.exp (-c * ((((m : ℝ) - a) ^ 2 / n))) / (((m : ℝ) + 1)) := rfl
+      _ ≤ 1 := by
+          rw [div_le_one (by positivity : (0 : ℝ) < (m : ℝ) + 1)]
+          have hpos : (0 : ℝ) ≤ (m : ℝ) := by positivity
+          linarith [hexp, hpos]
+  by_cases hn256 : 256 ≤ n
+  · have hn256' : (256 : ℝ) ≤ n := by exact_mod_cast hn256
+    have hT16 : (16 : ℝ) ≤ T := by
+      rw [hTdef, ← Real.sqrt_sq (show (0 : ℝ) ≤ 16 by norm_num)]
+      exact Real.sqrt_le_sqrt (by
+        norm_num
+        exact_mod_cast hn256)
+    have hTa2 : T ≤ a / 2 := by
+      have h1 : T ≤ (n : ℝ) / 16 := by
+        have h2 : (n : ℝ) / 16 = Real.sqrt (((n : ℝ) / 16) ^ 2) :=
+          (Real.sqrt_sq (by linarith [hn0])).symm
+        rw [hTdef, h2]
+        apply Real.sqrt_le_sqrt
+        nlinarith [hn256', hn0, mul_nonneg hn0.le (show (0 : ℝ) ≤ (n : ℝ) - 256 by linarith [hn256'])]
+      linarith [ha1, h1]
+    have hk01 : k0 ≤ k1 := by
+      rw [hk0def, hk1def]
+      exact Nat.ceil_le_ceil (by linarith [hTa2])
+    have hk1le : (k1 : ℝ) ≤ a - T + 1 := by
+      have h2 := Nat.ceil_le_floor_add_one (a - T)
+      have h3 : (⌊a - T⌋₊ : ℝ) ≤ a - T := Nat.floor_le (by linarith [ha1, hn0, hTa2])
+      have h2' : (⌈a - T⌉₊ : ℝ) ≤ (⌊a - T⌋₊ : ℝ) + 1 := by exact_mod_cast h2
+      rw [hk1def]
+      linarith [h2', h3]
+    have hBsum : ∑ m ∈ Finset.range (k1 - k0), Real.exp (-d) ^ (k1 - 1 - (m + k0)) ≤
+        1 + 1 / d := by
+      have h1 : ∑ m ∈ Finset.range (k1 - k0), Real.exp (-d) ^ (k1 - 1 - (m + k0))
+          = ∑ m ∈ Finset.range (k1 - k0), Real.exp (-d) ^ m := by
+        have hc : ∀ m ∈ Finset.range (k1 - k0),
+            Real.exp (-d) ^ (k1 - 1 - (m + k0)) = Real.exp (-d) ^ ((k1 - k0) - 1 - m) := by
+          intro m hm
+          have hm' : m < k1 - k0 := Finset.mem_range.mp hm
+          congr 1
+          omega
+        rw [Finset.sum_congr rfl hc]
+        exact Finset.sum_range_reflect _ _
+      rw [h1]
+      have h2 : ∀ m : ℕ, Real.exp (-d) ^ m = Real.exp (-d * m) := by
+        intro m
+        rw [← Real.exp_nat_mul]
+        congr 1
+        ring
+      have hsumm : Summable (fun m : ℕ => Real.exp (-d * m)) := by
+        have hterm2 : ∀ m : ℕ, Real.exp (-d * m) = Real.exp (-d) ^ m := by
+          intro m
+          exact (h2 m).symm
+        simp only [hterm2]
+        exact summable_geometric_of_lt_one (Real.exp_pos _).le
+          (by have h := Real.exp_strictMono (show (-d) < (0 : ℝ) by linarith [hd])
+              simpa using h)
+      calc ∑ m ∈ Finset.range (k1 - k0), Real.exp (-d) ^ m
+          = ∑ m ∈ Finset.range (k1 - k0), Real.exp (-d * m) := by
+            apply Finset.sum_congr rfl
+            intro m _
+            exact h2 m
+        _ ≤ ∑' (m : ℕ), Real.exp (-d * (m : ℝ)) := hsumm.sum_le_tsum _ (fun m _ => (Real.exp_pos _).le)
+        _ ≤ 1 + 1 / d := geom_exp_tsum_le hd
+    have hB : ∑ m ∈ Finset.range (k1 - k0), gaussTerm n a c (m + k0) ≤
+        16 * (1 + 1 / c) / T := by
+      have hterm : ∀ m ∈ Finset.range (k1 - k0),
+          gaussTerm n a c (m + k0) ≤ (16 / n) * Real.exp (-d) ^ (k1 - 1 - (m + k0)) := by
+        intro m hm
+        have hm' : m < k1 - k0 := Finset.mem_range.mp hm
+        set j : ℕ := m + k0 with hjdef
+        have hj1 : k0 ≤ j := by rw [hjdef]; exact Nat.le_add_left _ _
+        have hj2 : j < k1 := by
+          rw [hjdef]
+          have hlt : m + k0 < (k1 - k0) + k0 := Nat.add_lt_add_right hm' k0
+          rwa [Nat.sub_add_cancel hk01] at hlt
+        have hjge : a / 2 ≤ (j : ℝ) := by
+          have hle : ⌈a / 2⌉₊ ≤ j := by rwa [← hk0def]
+          exact (Nat.ceil_le).mp hle
+        have hjlt : (j : ℝ) < a - T := by
+          have hlt : j < ⌈a - T⌉₊ := by rwa [← hk1def]
+          exact (Nat.lt_ceil).mp hlt
+        have hden : (1 : ℝ) / ((j : ℝ) + 1) ≤ 16 / n := by
+          have h1 : (1 : ℝ) / ((j : ℝ) + 1) ≤ 1 / (a / 2) := by
+            apply one_div_le_one_div_of_le (by linarith [ha1, hn0] : (0 : ℝ) < a / 2)
+            linarith [hjge]
+          have h2 : (1 : ℝ) / (a / 2) = 2 / a := by rw [one_div_div]
+          have h3 : (2 : ℝ) / a ≤ 16 / n := by
+            have ha0 : (0 : ℝ) < a := by linarith [ha1, hn0]
+            calc (2 : ℝ) / a = 2 * (1 / a) := (mul_one_div 2 a).symm
+              _ ≤ 2 * (8 / n) := by
+                  apply mul_le_mul_of_nonneg_left _ (by norm_num)
+                  have h1 : (1 : ℝ) / a ≤ 8 / n := by
+                    have h2 : (1 : ℝ) / a ≤ 1 / ((n : ℝ) / 8) := by
+                      apply one_div_le_one_div_of_le
+                        (by linarith [ha1, hn0] : (0 : ℝ) < (n : ℝ) / 8) ha1
+                    have h4 : (1 : ℝ) / ((n : ℝ) / 8) = 8 / n := by field_simp
+                    rwa [h4] at h2
+                  exact h1
+              _ = 16 / n := by rw [← mul_div_assoc]; norm_num
+          linarith [h1, h2, h3]
+        have hexp : Real.exp (-c * ((((j : ℝ) - a) ^ 2 / n))) ≤
+            Real.exp (-d) ^ (k1 - 1 - j) := by
+          have h1 : Real.exp (-c * ((((j : ℝ) - a) ^ 2 / n))) ≤
+              Real.exp (-d * (a - (j : ℝ))) := by
+            have hsq : (((j : ℝ) - a)) ^ 2 = (a - (j : ℝ)) ^ 2 := by ring
+            rw [hsq]
+            have h3 := exp_neg_sq_le_exp_neg_mul hc hn0 hT0.le
+              (show T ≤ a - (j : ℝ) by linarith [hjlt])
+            have heq : -c * T * (a - (j : ℝ)) / n = -d * (a - (j : ℝ)) := by
+              rw [← hdT']
+              field_simp
+            have hpar : -c * (((a : ℝ) - (j : ℝ)) ^ 2) / n = -c * ((((a : ℝ) - (j : ℝ)) ^ 2 / n)) := by ring
+            rw [heq] at h3
+            rwa [hpar] at h3
+          have h2 : Real.exp (-d * (a - (j : ℝ))) ≤ Real.exp (-d) ^ (k1 - 1 - j) := by
+            have hge : T + ((k1 - 1 - j : ℕ) : ℝ) ≤ a - (j : ℝ) := by
+              have hcast : ((k1 - 1 - j : ℕ) : ℝ) = (k1 : ℝ) - 1 - (j : ℝ) := by
+                have h1 : k1 - 1 - j + (j + 1) = k1 := by omega
+                have h2 : ((k1 - 1 - j : ℕ) : ℝ) + ((j + 1 : ℕ) : ℝ) = (k1 : ℝ) := by
+                  rw [← Nat.cast_add, h1]
+                push_cast at h2
+                linarith [h2]
+              rw [hcast]
+              linarith [hk1le]
+            have hle : Real.exp (-d * (a - (j : ℝ))) ≤
+                Real.exp (-d * (T + ((k1 - 1 - j : ℕ) : ℝ))) := by
+              apply Real.exp_le_exp.mpr
+              nlinarith [hge, hd, mul_nonneg hd.le
+                (show (0 : ℝ) ≤ a - (j : ℝ) - (T + ((k1 - 1 - j : ℕ) : ℝ)) by linarith [hge])]
+            have hsplit : -d * (T + ((k1 - 1 - j : ℕ) : ℝ)) =
+                -c + ((k1 - 1 - j : ℕ) : ℝ) * (-d) := by
+              have h1 : -d * (T + ((k1 - 1 - j : ℕ) : ℝ)) =
+                  -(d * T) + ((k1 - 1 - j : ℕ) : ℝ) * (-d) := by ring
+              rw [h1, hdT]
+            rw [hsplit, Real.exp_add, Real.exp_nat_mul] at hle
+            have h3 : Real.exp (-c) ≤ 1 := by
+              have h := Real.exp_le_exp.mpr (show (-c : ℝ) ≤ 0 by linarith [hc])
+              simpa using h
+            have h4 : (0 : ℝ) ≤ Real.exp (-d) ^ (k1 - 1 - j) := by positivity
+            calc Real.exp (-d * (a - (j : ℝ)))
+                ≤ Real.exp (-c) * Real.exp (-d) ^ (k1 - 1 - j) := hle
+              _ ≤ 1 * Real.exp (-d) ^ (k1 - 1 - j) :=
+                  mul_le_mul_of_nonneg_right h3 h4
+              _ = Real.exp (-d) ^ (k1 - 1 - j) := one_mul _
+          exact h1.trans h2
+        calc gaussTerm n a c (m + k0)
+            = Real.exp (-c * ((((j : ℝ) - a) ^ 2 / n))) / (((j : ℝ) + 1)) := rfl
+          _ = Real.exp (-c * ((((j : ℝ) - a) ^ 2 / n))) * (1 / ((j : ℝ) + 1)) := by
+              rw [div_eq_mul_one_div]
+          _ ≤ Real.exp (-d) ^ (k1 - 1 - j) * (16 / n) := by
+              apply mul_le_mul hexp hden (by positivity) (by positivity)
+          _ = (16 / n) * Real.exp (-d) ^ (k1 - 1 - j) := by ring
+          _ = (16 / n) * Real.exp (-d) ^ (k1 - 1 - (m + k0)) := by rw [hjdef]
+      calc ∑ m ∈ Finset.range (k1 - k0), gaussTerm n a c (m + k0)
+          ≤ ∑ m ∈ Finset.range (k1 - k0), (16 / n) * Real.exp (-d) ^ (k1 - 1 - (m + k0)) :=
+            Finset.sum_le_sum hterm
+        _ = (16 / n) * ∑ m ∈ Finset.range (k1 - k0), Real.exp (-d) ^ (k1 - 1 - (m + k0)) := by
+            rw [Finset.mul_sum]
+        _ ≤ (16 / n) * (1 + 1 / d) := by
+            apply mul_le_mul_of_nonneg_left hBsum (by positivity)
+        _ ≤ 16 * (1 + 1 / c) / T := by
+            have hdinv : (1 : ℝ) / d = T / c := by
+              rw [hddef]
+              field_simp
+            rw [hdinv]
+            have h1 : (16 : ℝ) / n * (1 + T / c) = 16 / n + 16 / (c * T) := by
+              have h2 : (16 : ℝ) / n * (T / c) = 16 / (c * T) := by
+                have hcT0 : c * T ≠ 0 := mul_ne_zero hc0 hT0'
+                field_simp
+                linear_combination hTT
+              rw [mul_add, mul_one, h2]
+            rw [h1]
+            have h2 : (16 : ℝ) / n ≤ 16 / T :=
+              div_le_div_of_nonneg_left (by norm_num) hT0 hTnle
+            have h3 : (16 : ℝ) / T + 16 / (c * T) = 16 * (1 + 1 / c) / T := by
+              field_simp
+            linarith [h2, h3]
+    have hC : ∑ m ∈ Finset.range (k2 - k1), gaussTerm n a c (m + k1) ≤ 48 / T := by
+      have hTle : T ≤ (n : ℝ) / 16 := by
+        have h2 : (n : ℝ) / 16 = Real.sqrt (((n : ℝ) / 16) ^ 2) :=
+          (Real.sqrt_sq (by linarith [hn0])).symm
+        rw [hTdef, h2]
+        apply Real.sqrt_le_sqrt
+        nlinarith [hn256', hn0, mul_nonneg hn0.le (show (0 : ℝ) ≤ (n : ℝ) - 256 by linarith [hn256'])]
+      have hCden : ∀ j : ℕ, k1 ≤ j → (1 : ℝ) / ((j : ℝ) + 1) ≤ 16 / n := by
+        intro j hj
+        have hjge : a - T ≤ (j : ℝ) := by
+          have hle : ⌈a - T⌉₊ ≤ j := by rwa [← hk1def]
+          exact (Nat.ceil_le).mp hle
+        have h1 : (n : ℝ) / 16 ≤ (j : ℝ) + 1 := by linarith [ha1, hjge, hTle]
+        have h2 : (1 : ℝ) / ((j : ℝ) + 1) ≤ 1 / ((n : ℝ) / 16) :=
+          one_div_le_one_div_of_le (by linarith [hn0]) h1
+        have h3 : (1 : ℝ) / ((n : ℝ) / 16) = 16 / n := by field_simp
+        rwa [h3] at h2
+      have hcard : ((k2 - k1 : ℕ) : ℝ) ≤ 2 * T + 2 := by
+        have hk2 : (k2 : ℝ) ≤ a + T + 2 := by
+          have h1 : (⌈a + T⌉₊ : ℝ) ≤ a + T + 1 := by
+            have h2 := Nat.ceil_le_floor_add_one (a + T)
+            have h3 : (⌊a + T⌋₊ : ℝ) ≤ a + T :=
+              Nat.floor_le (by linarith [ha1, hn0, hT0.le])
+            have h2' : (⌈a + T⌉₊ : ℝ) ≤ (⌊a + T⌋₊ : ℝ) + 1 := by exact_mod_cast h2
+            linarith [h2', h3]
+          rw [hk2def]
+          push_cast
+          linarith [h1]
+        have hk1 : a - T ≤ (k1 : ℝ) := Nat.le_ceil _
+        have hcast : ((k2 - k1 : ℕ) : ℝ) = (k2 : ℝ) - (k1 : ℝ) := Nat.cast_sub hk12
+        rw [hcast]
+        linarith [hk2, hk1]
+      calc ∑ m ∈ Finset.range (k2 - k1), gaussTerm n a c (m + k1)
+          ≤ ∑ m ∈ Finset.range (k2 - k1), (16 / (n : ℝ)) := by
+            apply Finset.sum_le_sum
+            intro m hm
+            have hm' : m < k2 - k1 := Finset.mem_range.mp hm
+            have hj : k1 ≤ m + k1 := Nat.le_add_left _ _
+            calc gaussTerm n a c (m + k1)
+                = Real.exp (-c * ((((m + k1 : ℕ) : ℝ) - a) ^ 2 / n)) / (((m + k1 : ℕ) : ℝ) + 1) := rfl
+              _ ≤ 1 / (((m + k1 : ℕ) : ℝ) + 1) := by
+                  have h2 : Real.exp (-c * ((((m + k1 : ℕ) : ℝ) - a) ^ 2 / n)) ≤ 1 := by
+                    have hle : -c * ((((m + k1 : ℕ) : ℝ) - a) ^ 2 / n) ≤ 0 := by
+                      apply mul_nonpos_of_nonpos_of_nonneg (by linarith : (-c : ℝ) ≤ 0)
+                      positivity
+                    have hh := Real.exp_le_exp.mpr hle
+                    simpa using hh
+                  exact div_le_div_of_le (by positivity) h2
+              _ ≤ 16 / (n : ℝ) := hCden (m + k1) hj
+        _ = ((k2 - k1 : ℕ) : ℝ) * (16 / (n : ℝ)) := by
+            rw [Finset.sum_const, Finset.card_range, nsmul_eq_mul]
+        _ ≤ (3 * T) * (16 / (n : ℝ)) := by
+            apply mul_le_mul_of_nonneg_right _ (by positivity)
+            linarith [hcard, hT16]
+        _ = 48 / T := by
+            have h1 : (3 * T) * (16 / n) = 48 * (T / n) := by field_simp; ring
+            rw [h1, hTn, mul_one_div]
+    have hsplit1 : (∑ i ∈ Finset.range k0, gaussTerm n a c i) + ∑' i, gaussTerm n a c (i + k0)
+        = ∑' i, gaussTerm n a c i := hf_summable.sum_add_tsum_nat_add k0
+    have hsumm1 : Summable (fun m => gaussTerm n a c (m + k0)) :=
+      (summable_nat_add_iff k0).mpr hf_summable
+    have hsplit2 : (∑ i ∈ Finset.range (k1 - k0), gaussTerm n a c (i + k0)) +
+        ∑' i, gaussTerm n a c (i + k1) = ∑' i, gaussTerm n a c (i + k0) := by
+      have h := hsumm1.sum_add_tsum_nat_add (k1 - k0)
+      have hcong : ∀ i : ℕ, gaussTerm n a c ((i + (k1 - k0)) + k0) = gaussTerm n a c (i + k1) := by
+        intro i
+        congr 1
+        omega
+      rw [tsum_congr hcong] at h
+      exact h
+    have hsumm2 : Summable (fun m => gaussTerm n a c (m + k1)) :=
+      (summable_nat_add_iff k1).mpr hf_summable
+    have hsplit3 : (∑ i ∈ Finset.range (k2 - k1), gaussTerm n a c (i + k1)) +
+        ∑' i, gaussTerm n a c (i + k2) = ∑' i, gaussTerm n a c (i + k1) := by
+      have h := hsumm2.sum_add_tsum_nat_add (k2 - k1)
+      have hcong : ∀ i : ℕ, gaussTerm n a c ((i + (k2 - k1)) + k1) = gaussTerm n a c (i + k2) := by
+        intro i
+        congr 1
+        omega
+      rw [tsum_congr hcong] at h
+      exact h
+    rw [← hsplit1, ← hsplit2, ← hsplit3]
+    rw [add_div, add_div, add_div, add_div]
+    have ht5 : (0 : ℝ) ≤ 16 * (262144 / c ^ 2 + 146 + 8 * (1 + 1 / c)) / T := by positivity
+    have hCle : 262144 / c ^ 2 + 16 * (1 + 1 / c) + 48 + 8 * (1 + 1 / c) ≤
+        (262144 / c ^ 2 + 16 * (1 + 1 / c) + 48 + 8 * (1 + 1 / c)) +
+          16 * (262144 / c ^ 2 + 146 + 8 * (1 + 1 / c)) := by
+      have hpos : (0 : ℝ) ≤ 16 * (262144 / c ^ 2 + 146 + 8 * (1 + 1 / c)) := by positivity
+      linarith [hpos]
+    have hCdiv : (262144 / c ^ 2 + 16 * (1 + 1 / c) + 48 + 8 * (1 + 1 / c)) / T ≤
+        ((262144 / c ^ 2 + 16 * (1 + 1 / c) + 48 + 8 * (1 + 1 / c)) +
+          16 * (262144 / c ^ 2 + 146 + 8 * (1 + 1 / c))) / T :=
+      div_le_div_of_le hT0 hCle
+    linarith [hA, hB, hC, hD, ht5, hCdiv]
+  · push_neg at hn256
+    have hn256' : (n : ℝ) ≤ 256 := by exact_mod_cast (le_of_lt hn256)
+    have hT16 : T ≤ 16 := by
+      rw [hTdef, ← Real.sqrt_sq (show (0 : ℝ) ≤ 16 by norm_num)]
+      exact Real.sqrt_le_sqrt (by
+        norm_num
+        exact_mod_cast le_of_lt hn256)
+    have hC' : ∑ m ∈ Finset.range (k2 - k0), gaussTerm n a c (m + k0) ≤ 146 := by
+      calc ∑ m ∈ Finset.range (k2 - k0), gaussTerm n a c (m + k0)
+          ≤ ∑ m ∈ Finset.range (k2 - k0), (1 : ℝ) :=
+            Finset.sum_le_sum (fun m _ => hle1 _)
+        _ = ((k2 - k0 : ℕ) : ℝ) := by
+            rw [Finset.sum_const, Finset.card_range, nsmul_eq_mul, mul_one]
+        _ ≤ 146 := by
+            have h1 : k2 - k0 ≤ k2 := Nat.sub_le _ _
+            have h2 : k2 ≤ 146 := by
+              have hk2 : (k2 : ℝ) ≤ 146 := by
+                have h1 : (⌈a + T⌉₊ : ℝ) ≤ a + T + 1 := by
+                  have h2 := Nat.ceil_le_floor_add_one (a + T)
+                  have h3 : (⌊a + T⌋₊ : ℝ) ≤ a + T :=
+                    Nat.floor_le (by linarith [ha1, hn0, hT0.le])
+                  have h2' : (⌈a + T⌉₊ : ℝ) ≤ (⌊a + T⌋₊ : ℝ) + 1 := by exact_mod_cast h2
+                  linarith [h2', h3]
+                rw [hk2def]
+                push_cast
+                have haT : a + T ≤ 144 := by
+                  have h1 : a ≤ 128 := by linarith [ha2, hn256']
+                  linarith [h1, hT16]
+                linarith [h1, haT]
+              exact_mod_cast hk2
+            exact_mod_cast le_trans h1 h2
+    have hsplit1 : (∑ i ∈ Finset.range k0, gaussTerm n a c i) + ∑' i, gaussTerm n a c (i + k0)
+        = ∑' i, gaussTerm n a c i := hf_summable.sum_add_tsum_nat_add k0
+    have hsumm1 : Summable (fun m => gaussTerm n a c (m + k0)) :=
+      (summable_nat_add_iff k0).mpr hf_summable
+    have hsplit2 : (∑ i ∈ Finset.range (k2 - k0), gaussTerm n a c (i + k0)) +
+        ∑' i, gaussTerm n a c (i + k2) = ∑' i, gaussTerm n a c (i + k0) := by
+      have h := hsumm1.sum_add_tsum_nat_add (k2 - k0)
+      have hcong : ∀ i : ℕ, gaussTerm n a c ((i + (k2 - k0)) + k0) = gaussTerm n a c (i + k2) := by
+        intro i
+        congr 1
+        omega
+      rw [tsum_congr hcong] at h
+      exact h
+    rw [← hsplit1, ← hsplit2]
+    have hDle : ∑' i, gaussTerm n a c (i + k2) ≤ 8 * (1 + 1 / c) := by
+      have h2 : 8 * (1 + 1 / c) / T ≤ 8 * (1 + 1 / c) := by
+        rw [div_le_iff₀ hT0]
+        have hpos : (0 : ℝ) ≤ 8 * (1 + 1 / c) := by positivity
+        nlinarith [hpos, hT, mul_nonneg hpos (show (0 : ℝ) ≤ T - 1 by linarith [hT])]
+      exact hD.trans h2
+    have hAle : (∑ m ∈ Finset.range k0, gaussTerm n a c m) ≤ 262144 / c ^ 2 := by
+      have h2 : 262144 / c ^ 2 / T ≤ 262144 / c ^ 2 := by
+        rw [div_le_iff₀ hT0]
+        have hpos : (0 : ℝ) ≤ 262144 / c ^ 2 := by positivity
+        nlinarith [hpos, hT, mul_nonneg hpos (show (0 : ℝ) ≤ T - 1 by linarith [hT])]
+      exact hA.trans h2
+    have htot : (∑ m ∈ Finset.range k0, gaussTerm n a c m) +
+        ((∑ m ∈ Finset.range (k2 - k0), gaussTerm n a c (m + k0)) +
+          ∑' i, gaussTerm n a c (i + k2)) ≤ 262144 / c ^ 2 + 146 + 8 * (1 + 1 / c) := by
+      linarith [hAle, hC', hDle]
+    have hle : 262144 / c ^ 2 + 146 + 8 * (1 + 1 / c) ≤
+        ((262144 / c ^ 2 + 16 * (1 + 1 / c) + 48 + 8 * (1 + 1 / c)) +
+          16 * (262144 / c ^ 2 + 146 + 8 * (1 + 1 / c))) / T := by
+      have hK0 : (0 : ℝ) ≤ 262144 / c ^ 2 + 146 + 8 * (1 + 1 / c) := by positivity
+      have h1 : 262144 / c ^ 2 + 146 + 8 * (1 + 1 / c) ≤
+          16 * (262144 / c ^ 2 + 146 + 8 * (1 + 1 / c)) / T := by
+        have h2 : (1 : ℝ) / 16 ≤ 1 / T := one_div_le_one_div_of_le hT0 hT16
+        have h3 : 262144 / c ^ 2 + 146 + 8 * (1 + 1 / c) ≤
+            16 * (262144 / c ^ 2 + 146 + 8 * (1 + 1 / c)) * (1 / T) := by
+          have h4 : (262144 / c ^ 2 + 146 + 8 * (1 + 1 / c)) * (1 / 16) ≤
+              (262144 / c ^ 2 + 146 + 8 * (1 + 1 / c)) * (1 / T) :=
+            mul_le_mul_of_nonneg_left h2 hK0
+          calc 262144 / c ^ 2 + 146 + 8 * (1 + 1 / c)
+              = 16 * ((262144 / c ^ 2 + 146 + 8 * (1 + 1 / c)) * (1 / 16)) := by
+                field_simp
+            _ ≤ 16 * ((262144 / c ^ 2 + 146 + 8 * (1 + 1 / c)) * (1 / T)) := by
+                apply mul_le_mul_of_nonneg_left h4 (by norm_num)
+            _ = 16 * (262144 / c ^ 2 + 146 + 8 * (1 + 1 / c)) * (1 / T) := by ring
+        rwa [mul_one_div] at h3
+      have h2 : 16 * (262144 / c ^ 2 + 146 + 8 * (1 + 1 / c)) / T ≤
+          ((262144 / c ^ 2 + 16 * (1 + 1 / c) + 48 + 8 * (1 + 1 / c)) +
+            16 * (262144 / c ^ 2 + 146 + 8 * (1 + 1 / c))) / T := by
+        apply div_le_div_of_le hT0
+        have hY : (0 : ℝ) ≤ 262144 / c ^ 2 + 16 * (1 + 1 / c) + 48 + 8 * (1 + 1 / c) := by
+          positivity
+        linarith [hY]
+      exact h1.trans h2
+    exact htot.trans hle
+
+lemma env_pointwise_explicit : ∀ s j l k : ℕ, s < l → 1 ≤ k →
+    chernoffEnv2 (k : ℝ) ((1 / (2 * 10^7) : ℝ) * ((j : ℝ) - 4 * k))
+        ((1 / (2 * 10^7) : ℝ) * ((l : ℝ) - 16 * k))
+      ≤ Real.exp 10 * Real.exp ((1/10^15) * ((l : ℝ) - s)) * chernoffEnv (1 + s) ((1/10^15) * ((j : ℝ) - s / 4))
+        * Real.exp (-(1/10^15) * min (((k : ℝ) - (j + 4 * l) / 68)^2 / (1 + s))
+            |(k : ℝ) - (j + 4 * l) / 68|) := by
+  intro s j l k hsl hk
+  set c₁ : ℝ := 1 / (2 * 10^7) with hc₁def
+  set c : ℝ := 1 / 10^15 with hcdef
+  set δ : ℝ := (j : ℝ) - s / 4 with hδdef
+  set t : ℝ := (l : ℝ) - s with htdef
+  set u : ℝ := (k : ℝ) - ((j : ℝ) + 4 * l) / 68 with hudef
+  set w : ℝ := (l : ℝ) - 4 * j with hwdef
+  set D2 : ℝ := ((j : ℝ) - 4 * k)^2 + ((l : ℝ) - 16 * k)^2 with hD2def
+  set Mδ : ℝ := min (c^2 * δ^2 / (1 + s)) (c * |δ|) with hMδdef
+  set Mu : ℝ := c * min (u^2 / (1 + s)) |u| with hMudef
+  clear_value c₁ c δ t u w D2 Mδ Mu
+  have hs0 : (0 : ℝ) ≤ s := by positivity
+  have hj0 : (0 : ℝ) ≤ j := by positivity
+  have hl0 : (0 : ℝ) ≤ l := by positivity
+  have hk1 : (1 : ℝ) ≤ k := by exact_mod_cast hk
+  have hkpos : (0 : ℝ) < k := by linarith only [hk1]
+  have ht : 0 < t := by
+    rw [htdef]
+    have h : (s : ℝ) < l := by exact_mod_cast hsl
+    linarith only [h]
+  have hc : 0 < c := by rw [hcdef]; positivity
+  have hc₁ : 0 < c₁ := by rw [hc₁def]; positivity
+  have hcc₁ : 272 * c₁^2 = 680 * c := by rw [hc₁def, hcdef]; norm_num
+  have h136 : 136 * c₁^2 = 340 * c := by rw [hc₁def, hcdef]; norm_num
+  have hc₁sq : c₁^2 = 5 * c / 2 := by rw [hc₁def, hcdef]; norm_num
+  have h8c₁ : c ≤ 8 * c₁ := by rw [hc₁def, hcdef]; norm_num
+  have h3c₁ : c ≤ 3 * c₁ / 10 := by rw [hc₁def, hcdef]; norm_num
+  have h9c₁ : 11560 * c^2 ≤ 9 * c₁^2 := by rw [hc₁def, hcdef]; norm_num
+  have hD2 : D2 = 272 * u^2 + w^2 / 17 := by rw [hD2def, hudef, hwdef]; ring
+  have hju : (j : ℝ) + 4 * l = 68 * k - 68 * u := by rw [hudef]; ring
+  have hδt' : δ + 4 * t = 68 * k - 68 * u - 17 * s / 4 := by
+    rw [hδdef, htdef, hudef]; ring
+  have hwt : w = t - 4 * δ := by rw [hwdef, htdef, hδdef]; ring
+  have hδlow : -s / 4 ≤ δ := by rw [hδdef]; linarith only [hj0]
+  have hδj : δ ≤ j := by rw [hδdef]; linarith only [hs0]
+  have hwabs : 4 * |δ| - t ≤ |w| := by
+    have h := abs_sub_abs_le_abs_sub (4 * δ) t
+    rw [abs_mul, show |(4 : ℝ)| = 4 by norm_num, abs_of_nonneg ht.le] at h
+    have h2 : |4 * δ - t| = |w| := by rw [hwt, abs_sub_comm]
+    rw [h2] at h
+    exact h
+  have hMδ1 : Mδ ≤ c^2 * δ^2 / (1 + s) := by rw [hMδdef]; exact min_le_left _ _
+  have hMδ2 : Mδ ≤ c * |δ| := by rw [hMδdef]; exact min_le_right _ _
+  have hMu1 : Mu ≤ c * (u^2 / (1 + s)) := by
+    rw [hMudef]; exact mul_le_mul_of_nonneg_left (min_le_left _ _) hc.le
+  have hMu2 : Mu ≤ c * |u| := by
+    rw [hMudef]; exact mul_le_mul_of_nonneg_left (min_le_right _ _) hc.le
+  have hLHS : chernoffEnv2 (k : ℝ) (c₁ * ((j : ℝ) - 4 * k))
+        (c₁ * ((l : ℝ) - 16 * k))
+      = Real.exp (-min (c₁^2 * D2 / k) (c₁ * Real.sqrt D2)) := by
+    unfold chernoffEnv2
+    have h1 : (c₁ * ((j : ℝ) - 4 * k))^2 + (c₁ * ((l : ℝ) - 16 * k))^2
+        = c₁^2 * D2 := by rw [hD2def]; ring
+    rw [h1, Real.sqrt_mul (sq_nonneg c₁), Real.sqrt_sq hc₁.le]
+  have hRHS : Real.exp 10 * Real.exp (c * t) * chernoffEnv (1 + s) (c * δ)
+        * Real.exp (-c * min (u^2 / (1 + s)) |u|)
+      = Real.exp (10 + c * t - Mδ - Mu) := by
+    unfold chernoffEnv
+    rw [hMδdef, hMudef, show (c * δ)^2 = c^2 * δ^2 by ring, abs_mul,
+      abs_of_pos hc, ← Real.exp_add, ← Real.exp_add, ← Real.exp_add]
+    congr 1
+    ring
+  have hD2nn : 0 ≤ D2 := by rw [hD2]; positivity
+  have hsqrt : 8 * |u| + |w| / 10 ≤ Real.sqrt D2 := by
+    have h1 : 16 * |u| ≤ Real.sqrt D2 := by
+      rw [Real.le_sqrt (show (0 : ℝ) ≤ 16 * |u| by positivity) hD2nn, hD2]
+      nlinarith only [sq_nonneg w, sq_nonneg u, sq_abs u]
+    have h2 : |w| / 5 ≤ Real.sqrt D2 := by
+      rw [Real.le_sqrt (show (0 : ℝ) ≤ |w| / 5 by positivity) hD2nn, hD2]
+      nlinarith only [sq_nonneg w, sq_nonneg u, sq_abs w]
+    linarith only [h1, h2]
+  have hI : Mδ + Mu ≤ 10 + c * t + c₁ * Real.sqrt D2 := by
+    have hsqrt' : 8 * c₁ * |u| + c₁ * |w| / 10 ≤ c₁ * Real.sqrt D2 := by
+      have h := mul_le_mul_of_nonneg_left hsqrt hc₁.le
+      have heq : c₁ * (8 * |u| + |w| / 10) = 8 * c₁ * |u| + c₁ * |w| / 10 := by ring
+      rw [heq] at h
+      exact h
+    have hu' : c * |u| ≤ 8 * c₁ * |u| :=
+      mul_le_mul_of_nonneg_right h8c₁ (abs_nonneg u)
+    have hδ' : c * |δ| ≤ c * t + c₁ * |w| / 10 := by
+      rcases le_total |δ| t with hcase | hcase
+      · have h1 : c * |δ| ≤ c * t := mul_le_mul_of_nonneg_left hcase hc.le
+        have h2 : (0 : ℝ) ≤ c₁ * |w| / 10 :=
+          div_nonneg (mul_nonneg hc₁.le (abs_nonneg w)) (by norm_num)
+        linarith only [h1, h2]
+      · have hw3 : 3 * |δ| ≤ |w| := by linarith only [hwabs, hcase]
+        have h1 : c * |δ| ≤ 3 * c₁ / 10 * |δ| :=
+          mul_le_mul_of_nonneg_right h3c₁ (abs_nonneg δ)
+        have h2 : 3 * c₁ / 10 * |δ| ≤ c₁ * |w| / 10 := by
+          have h4 : c₁ * (3 * |δ|) ≤ c₁ * |w| :=
+            mul_le_mul_of_nonneg_left hw3 hc₁.le
+          linarith only [h4]
+        have hct : (0 : ℝ) ≤ c * t := mul_nonneg hc.le ht.le
+        linarith only [h1, h2, hct]
+    linarith only [hMδ2, hMu2, hsqrt', hu', hδ']
+  have hRsplit : c₁^2 * D2 / k = 272 * c₁^2 * u^2 / k + c₁^2 * w^2 / (17 * k) := by
+    rw [hD2]
+    field_simp
+  have hR1nn : (0 : ℝ) ≤ 272 * c₁^2 * u^2 / k := by positivity
+  have hR2nn : (0 : ℝ) ≤ c₁^2 * w^2 / (17 * k) := by positivity
+  have hII : Mδ + Mu ≤ 10 + c * t + c₁^2 * D2 / k := by
+    rw [hRsplit]
+    rcases le_total (k : ℝ) (680 * (1 + s)) with hcaseA | hcaseB
+    · have hR1 : Mu ≤ 272 * c₁^2 * u^2 / k := by
+        have h1 : c * k ≤ 272 * c₁^2 * (1 + s) := by
+          rw [hcc₁]
+          have h2 := mul_le_mul_of_nonneg_left hcaseA hc.le
+          linarith only [h2]
+        have h3 : c * (u^2 / (1 + s)) ≤ 272 * c₁^2 * u^2 / k := by
+          rw [← mul_div_assoc, div_le_div_iff₀ (by positivity : (0 : ℝ) < 1 + s) hkpos]
+          nlinarith only [mul_le_mul_of_nonneg_right h1 (sq_nonneg u)]
+        linarith only [hMu1, h3]
+      have hR2 : Mδ ≤ c * t + c₁^2 * w^2 / (17 * k) := by
+        rcases le_total |δ| t with hcase | hcase
+        · have h1 : c * |δ| ≤ c * t := mul_le_mul_of_nonneg_left hcase hc.le
+          linarith only [hMδ2, h1, hR2nn]
+        · have hw3 : 3 * |δ| ≤ |w| := by linarith only [hwabs, hcase]
+          have hw2 : 9 * δ^2 ≤ w^2 := by
+            have h1 : (3 * |δ|)^2 ≤ |w|^2 :=
+              pow_le_pow_left₀ (by positivity) hw3 2
+            rw [sq_abs] at h1
+            nlinarith only [h1, sq_abs δ]
+          have hR2' : c^2 * δ^2 / (1 + s) ≤ c₁^2 * w^2 / (17 * k) := by
+            have hden : 17 * (k : ℝ) ≤ 11560 * (1 + s) := by linarith only [hcaseA]
+            have hstep1 : c₁^2 * w^2 / (11560 * (1 + s)) ≤ c₁^2 * w^2 / (17 * k) := by
+              rw [div_le_div_iff₀ (by positivity : (0 : ℝ) < 11560 * (1 + s))
+                (by linarith only [hkpos] : (0 : ℝ) < 17 * k)]
+              nlinarith only [mul_le_mul_of_nonneg_left hden
+                (show (0 : ℝ) ≤ c₁^2 * w^2 by positivity)]
+            have hstep2 : c^2 * δ^2 / (1 + s) ≤ c₁^2 * w^2 / (11560 * (1 + s)) := by
+              rw [div_le_div_iff₀ (by positivity : (0 : ℝ) < 1 + s)
+                (by positivity : (0 : ℝ) < 11560 * (1 + s))]
+              have hcore : 11560 * c^2 * δ^2 ≤ c₁^2 * w^2 := by
+                nlinarith only [mul_le_mul_of_nonneg_right h9c₁ (sq_nonneg δ),
+                  mul_le_mul_of_nonneg_left hw2 (sq_nonneg c₁)]
+              nlinarith only [mul_le_mul_of_nonneg_right hcore
+                (show (0 : ℝ) ≤ 1 + s by positivity)]
+            linarith only [hstep1, hstep2]
+          have hct : (0 : ℝ) ≤ c * t := mul_nonneg hc.le ht.le
+          linarith only [hMδ1, hR2', hct]
+      linarith only [hR1, hR2]
+    · have hsB : (s : ℝ) < k / 680 := by linarith only [hcaseB, hkpos]
+      rcases le_total ((k : ℝ) / 2) |u| with hB1 | hB2
+      · have hR1 : 136 * c₁^2 * |u| ≤ 272 * c₁^2 * u^2 / k := by
+          rw [le_div_iff₀ hkpos]
+          have h2 : k * |u| ≤ 2 * u^2 := by
+            rw [← sq_abs u]
+            nlinarith only [mul_nonneg (abs_nonneg u)
+              (show (0 : ℝ) ≤ 2 * |u| - k by linarith only [hB1])]
+          nlinarith only [mul_le_mul_of_nonneg_left h2
+            (show (0 : ℝ) ≤ 136 * c₁^2 by positivity)]
+        have hδu : c * |δ| ≤ 339 * c * |u| := by
+          have hδle : |δ| ≤ 204 * |u| := by
+            rw [abs_le]
+            constructor
+            · have h2 : (s : ℝ) / 4 < k / 2720 := by linarith only [hsB]
+              have h3 : k ≤ 2 * |u| := by linarith only [hB1]
+              have h4 : (0 : ℝ) ≤ |u| := abs_nonneg u
+              linarith only [hδlow, h2, h3, h4]
+            · have h2 : (j : ℝ) ≤ 68 * (k + |u|) := by
+                have h3 : -u ≤ |u| := neg_le_abs u
+                linarith only [hju, hl0, h3]
+              have h3 : k ≤ 2 * |u| := by linarith only [hB1]
+              linarith only [hδj, h2, h3]
+          have h := mul_le_mul_of_nonneg_left hδle hc.le
+          nlinarith only [h, mul_nonneg hc.le (abs_nonneg u)]
+        have h136' : 136 * c₁^2 * |u| = 340 * c * |u| := by
+          rw [← h136]
+        linarith only [hR1, h136', hδu, hMδ2, hMu2, hR2nn,
+          mul_nonneg hc.le ht.le]
+      · have hMu' : Mu ≤ c * k / 2 := by
+          have h1 : c * |u| ≤ c * (k / 2) :=
+            mul_le_mul_of_nonneg_left hB2 hc.le
+          linarith only [hMu2, h1]
+        have hδt : 33 * k < δ + 4 * t := by
+          have h1 : u ≤ k / 2 := le_trans (le_abs_self u) hB2
+          linarith only [hδt', h1, hsB]
+        have hkey : c * |δ| + c * k / 2 ≤ c * t + c₁^2 * w^2 / (17 * k) + 10 := by
+          rcases le_total (|δ| + k / 2) t with hα | hβ
+          · have h1 : c * (|δ| + k / 2) ≤ c * t :=
+              mul_le_mul_of_nonneg_left hα hc.le
+            linarith only [h1, hR2nn]
+          · have hδnn : 0 ≤ δ := by
+              by_contra hneg
+              rw [not_le] at hneg
+              have h1 : |δ| = -δ := abs_of_neg hneg
+              have h2 : -δ ≤ s / 4 := by linarith only [hδlow]
+              linarith only [hβ, hδt, hsB, hkpos, h1, h2]
+            have hδpos : (0 : ℝ) < δ := by
+              have h1 : |δ| = δ := abs_of_nonneg hδnn
+              linarith only [hβ, hδt, h1, hkpos]
+            have h5δ : 31 * k < 5 * δ := by
+              have h1 : |δ| = δ := abs_of_nonneg hδnn
+              linarith only [hβ, hδt, h1]
+            have hw2 : 4 * δ^2 < w^2 := by
+              have h1 : 2 * δ < |w| := by
+                have h2 : |δ| = δ := abs_of_nonneg hδnn
+                linarith only [hwabs, hβ, h2, h5δ, hkpos]
+              nlinarith only [sq_abs w, mul_pos (sub_pos.mpr h1)
+                (show (0 : ℝ) < |w| + 2 * δ by
+                  linarith only [abs_nonneg w, hδnn, h1])]
+            have hR2 : c * δ + c * k / 2 ≤ c₁^2 * w^2 / (17 * k) := by
+              rw [le_div_iff₀ (by linarith only [hkpos] : (0 : ℝ) < 17 * k)]
+              have hcore0 : 17 * k * δ + 17 * k^2 / 2 ≤ 10 * δ^2 := by
+                nlinarith only [mul_pos (sub_pos.mpr h5δ) hδpos,
+                  mul_nonneg hkpos.le (sub_nonneg.mpr h5δ.le),
+                  sq_nonneg k, sq_nonneg δ]
+              have hcore : 17 * c * k * δ + 17 * c * k^2 / 2
+                  ≤ 4 * c₁^2 * δ^2 := by
+                rw [hc₁sq]
+                have h := mul_le_mul_of_nonneg_left hcore0 hc.le
+                nlinarith only [h]
+              have h2 : c₁^2 * (4 * δ^2) < c₁^2 * w^2 :=
+                mul_lt_mul_of_pos_left hw2 (by positivity : (0 : ℝ) < c₁^2)
+              nlinarith only [hcore, h2]
+            have h1 : c * |δ| = c * δ := by rw [abs_of_nonneg hδnn]
+            have hct : (0 : ℝ) ≤ c * t := mul_nonneg hc.le ht.le
+            linarith only [hR2, h1, hct]
+        linarith only [hMu', hkey, hMδ2, hR1nn]
+  have hexp : -min (c₁^2 * D2 / k) (c₁ * Real.sqrt D2)
+      ≤ 10 + c * t - Mδ - Mu := by
+    rw [← max_neg_neg]
+    apply max_le_iff.mpr
+    constructor <;> linarith only [hI, hII]
+  calc chernoffEnv2 (k : ℝ) (c₁ * ((j : ℝ) - 4 * k)) (c₁ * ((l : ℝ) - 16 * k))
+      = Real.exp (-min (c₁^2 * D2 / k) (c₁ * Real.sqrt D2)) := hLHS
+    _ ≤ Real.exp (10 + c * t - Mδ - Mu) := Real.exp_le_exp.mpr hexp
+    _ = Real.exp 10 * Real.exp (c * t) * chernoffEnv (1 + s) (c * δ)
+          * Real.exp (-c * min (u^2 / (1 + s)) |u|) := hRHS.symm
+
+lemma fpTerm_nonneg (s k j l : ℕ) : 0 ≤ fpTerm s k j l := by
+  unfold fpTerm
+  apply tsum_nonneg
+  intro vs
+  split_ifs with h
+  · exact List.prod_nonneg (fun x hx => by
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+      exact holdProb_nonneg y.1 y.2)
+  · exact le_refl 0
+
+lemma summable_gaussTerm {n : ℕ} (hn : 1 ≤ n) (a c : ℝ) (hc : 0 < c) :
+    Summable (gaussTerm n a c) := by
+  have hnR : (0:ℝ) < n := by
+    have h : (1:ℝ) ≤ n := by exact_mod_cast hn
+    linarith
+  have hr : Real.exp (-(c / (2 * n))) < 1 := by
+    apply Real.exp_lt_one_iff.mpr
+    have hpos : (0:ℝ) < c / (2 * n) := by positivity
+    linarith
+  apply Summable.of_nonneg_of_le _ _
+    ((summable_geometric_of_lt_one (Real.exp_nonneg _) hr).mul_left
+      (Real.exp (c * a^2 / n)))
+  · intro m
+    unfold gaussTerm
+    exact div_nonneg (Real.exp_nonneg _) (by positivity)
+  · intro m
+    have hm2 : (m:ℝ) ≤ (m:ℝ)^2 := by
+      rcases Nat.eq_zero_or_pos m with h | h
+      · simp [h]
+      · have h1 : (1:ℝ) ≤ m := by exact_mod_cast h
+        nlinarith
+    have hexp : Real.exp (-c * (((m:ℝ) - a)^2 / n))
+        ≤ Real.exp (c * a^2 / n) * (Real.exp (-(c / (2 * n))))^m := by
+      rw [← Real.exp_nat_mul, ← Real.exp_add]
+      apply Real.exp_le_exp.mpr
+      have hkey : (m:ℝ) / 2 ≤ ((m:ℝ) - a)^2 + a^2 := by
+        nlinarith [sq_nonneg ((m:ℝ) - 2*a), hm2]
+      have hcn : (0:ℝ) < c / n := by positivity
+      have hmul := mul_le_mul_of_nonneg_left hkey hcn.le
+      have e0 : -c * (((m:ℝ) - a)^2 / n) = -(c/n) * ((m:ℝ) - a)^2 := by ring
+      have e1 : c * a^2 / n = (c/n) * a^2 := by ring
+      have e2 : (m:ℝ) * -(c / (2 * n)) = -(c/n) * ((m:ℝ)/2) := by ring
+      rw [e0, e1, e2]
+      linarith [hmul]
+    unfold gaussTerm
+    calc Real.exp (-c * (((m:ℝ) - a)^2 / n)) / ((m:ℝ) + 1)
+        ≤ Real.exp (-c * (((m:ℝ) - a)^2 / n)) / 1 :=
+          div_le_div_of_nonneg_left (Real.exp_nonneg _) one_pos (by
+            have : (0:ℝ) ≤ m := by positivity
+            linarith)
+      _ = Real.exp (-c * (((m:ℝ) - a)^2 / n)) := div_one _
+      _ ≤ Real.exp (c * a^2 / n) * (Real.exp (-(c / (2 * n))))^m := hexp
+
+lemma sqrt_mul_exp_neg_le {β : ℝ} (hβ : 0 < β) :
+    ∃ K : ℝ, 0 < K ∧ ∀ y : ℝ, 0 ≤ y → Real.sqrt y * Real.exp (-β * y) ≤ K := by
+  refine ⟨max 1 (4 / β^2), lt_of_lt_of_le one_pos (le_max_left _ _), ?_⟩
+  intro y hy
+  by_cases hy1 : y ≤ 1
+  · calc Real.sqrt y * Real.exp (-β * y) ≤ 1 * 1 := by
+          apply mul_le_mul _ _ (Real.exp_nonneg _) zero_le_one
+          · rw [← Real.sqrt_one]
+            exact Real.sqrt_le_sqrt hy1
+          · rw [Real.exp_le_one_iff]
+            have hnn := mul_nonneg hβ.le hy
+            linarith [hnn]
+      _ ≤ max 1 (4 / β^2) := by
+          simpa using le_max_left (1:ℝ) (4 / β^2)
+  · push_neg at hy1
+    have hexp : (β * y)^2 / 4 ≤ Real.exp (β * y) := by
+      have h1 : β * y / 2 + 1 ≤ Real.exp (β * y / 2) := Real.add_one_le_exp _
+      have h2 : Real.exp (β * y)
+          = Real.exp (β * y / 2) * Real.exp (β * y / 2) := by
+        rw [← Real.exp_add]
+        congr 1
+        ring
+      have h3 : (0:ℝ) ≤ β * y / 2 := by positivity
+      nlinarith [Real.exp_pos (β * y / 2)]
+    have hsqrt : Real.sqrt y ≤ y := by
+      calc Real.sqrt y ≤ Real.sqrt (y * y) :=
+            Real.sqrt_le_sqrt (by nlinarith)
+        _ = y := Real.sqrt_mul_self hy
+    have hkey : Real.sqrt y * β^2 ≤ 4 * Real.exp (β * y) := by
+      have h1 : Real.sqrt y * β^2 ≤ y * β^2 :=
+        mul_le_mul_of_nonneg_right hsqrt (sq_nonneg β)
+      have h2 : y * β^2 ≤ (β * y)^2 := by nlinarith [sq_nonneg β, hy1]
+      linarith [hexp]
+    calc Real.sqrt y * Real.exp (-β * y)
+        ≤ 4 / β^2 := by
+          rw [show (-β * y) = -(β * y) by ring, Real.exp_neg,
+            ← div_eq_mul_inv, div_le_iff₀ (Real.exp_pos _),
+            div_mul_eq_mul_div, le_div_iff₀ (by positivity : (0:ℝ) < β^2)]
+          exact hkey
+      _ ≤ max 1 (4 / β^2) := le_max_right _ _
+
+lemma sqrt_exp' (x : ℝ) : Real.sqrt (Real.exp x) = Real.exp (x / 2) := by
+  rw [show Real.exp x = (Real.exp (x / 2))^2 by
+    rw [← Real.exp_nat_mul]
+    congr 1
+    push_cast
+    ring, Real.sqrt_sq (Real.exp_nonneg _)]
+
+lemma fpTerm_term_bound {s j l : ℕ} (hsl : s < l) {m : ℕ} (hm : 1 ≤ m) :
+    fpTerm s (m + 1) j l ≤
+      (3 * 10^5 * 10^11) * Real.exp 5 * Real.exp (-(1/(2*10^15)) * ((l:ℝ) - s))
+        * chernoffEnv (1 + s) ((1/(2*10^15)) * ((j:ℝ) - s / 4))
+        * (Real.exp (-(68 * (1/(2*10^7 : ℝ))^2) * (((m:ℝ) + 1) - ((j:ℝ) + 4*(l:ℝ))/68)^2
+            / (((m:ℝ) + 1) + ((j:ℝ) + 4*(l:ℝ))/68)) / ((m:ℝ) + 1)) := by
+  have hk : 1 ≤ m + 1 := by omega
+  have ht : (0:ℝ) < (l:ℝ) - s := by
+    have h : (s:ℝ) < l := by exact_mod_cast hsl
+    linarith
+  have hkpos : (0:ℝ) < (m:ℝ) + 1 := by positivity
+  set kstar : ℝ := ((j:ℝ) + 4*(l:ℝ))/68 with hkstardef
+  have hkstar : 0 ≤ kstar := by rw [hkstardef]; positivity
+  set E : ℝ := chernoffEnv2 ((m:ℝ)+1) ((1/(2*10^7 : ℝ)) * ((j:ℝ) - 4*((m:ℝ)+1)))
+      ((1/(2*10^7 : ℝ)) * ((l:ℝ) - 16*((m:ℝ)+1))) with hEdef
+  have hE0 : 0 ≤ E := Real.exp_nonneg _
+  have h1 := env_pointwise_explicit s j l (m+1) hsl hk
+  have h2 := env_split (m+1) j l hk
+  push_cast at h1 h2
+  rw [← hkstardef] at h1 h2
+  rw [← hEdef] at h1 h2
+  have hch : 0 ≤ chernoffEnv (1 + s) ((1/10^15) * ((j:ℝ) - s/4)) :=
+    Real.exp_nonneg _
+  have hdrop1 : Real.exp (-(1/10^15)
+      * min ((((m:ℝ)+1) - kstar)^2 / (1 + s)) |((m:ℝ)+1) - kstar|) ≤ 1 := by
+    rw [Real.exp_le_one_iff]
+    have hmin : (0:ℝ) ≤ min ((((m:ℝ)+1) - kstar)^2 / (1 + s))
+        |((m:ℝ)+1) - kstar| :=
+      le_min (by positivity) (abs_nonneg _)
+    have hnn : (0:ℝ) ≤ (1/10^15)
+        * min ((((m:ℝ)+1) - kstar)^2 / (1 + s)) |((m:ℝ)+1) - kstar| :=
+      mul_nonneg (by positivity) hmin
+    linarith [hnn]
+  have h1' : E ≤ Real.exp 10 * Real.exp ((1/10^15) * ((l:ℝ) - s))
+      * chernoffEnv (1 + s) ((1/10^15) * ((j:ℝ) - s/4)) := by
+    refine le_trans h1 ?_
+    calc Real.exp 10 * Real.exp ((1/10^15) * ((l:ℝ) - s))
+          * chernoffEnv (1 + s) ((1/10^15) * ((j:ℝ) - s/4))
+          * Real.exp (-(1/10^15)
+            * min ((((m:ℝ)+1) - kstar)^2 / (1 + s)) |((m:ℝ)+1) - kstar|)
+        ≤ Real.exp 10 * Real.exp ((1/10^15) * ((l:ℝ) - s))
+          * chernoffEnv (1 + s) ((1/10^15) * ((j:ℝ) - s/4)) * 1 :=
+          mul_le_mul_of_nonneg_left hdrop1
+            (mul_nonneg (mul_nonneg (Real.exp_nonneg _) (Real.exp_nonneg _)) hch)
+      _ = Real.exp 10 * Real.exp ((1/10^15) * ((l:ℝ) - s))
+          * chernoffEnv (1 + s) ((1/10^15) * ((j:ℝ) - s/4)) := mul_one _
+  have hdrop2 : Real.exp (-(1/2)
+      * min ((1/(2*10^7 : ℝ))^2 * ((l:ℝ) - 4*(j:ℝ))^2 / (17 * ((m:ℝ)+1)))
+        ((1/(2*10^7 : ℝ)) * |(l:ℝ) - 4*(j:ℝ)| / Real.sqrt 17)) ≤ 1 := by
+    rw [Real.exp_le_one_iff]
+    have hmin : (0:ℝ) ≤ min ((1/(2*10^7 : ℝ))^2 * ((l:ℝ) - 4*(j:ℝ))^2
+        / (17 * ((m:ℝ)+1)))
+        ((1/(2*10^7 : ℝ)) * |(l:ℝ) - 4*(j:ℝ)| / Real.sqrt 17) :=
+      le_min (by positivity) (by positivity)
+    have hnn : (0:ℝ) ≤ (1/2)
+        * min ((1/(2*10^7 : ℝ))^2 * ((l:ℝ) - 4*(j:ℝ))^2 / (17 * ((m:ℝ)+1)))
+          ((1/(2*10^7 : ℝ)) * |(l:ℝ) - 4*(j:ℝ)| / Real.sqrt 17) :=
+      mul_nonneg (by norm_num) hmin
+    linarith [hnn]
+  have h2' : E ≤ Real.exp (-(1/2) * min
+      (272 * (1/(2*10^7 : ℝ))^2 * (((m:ℝ)+1) - kstar)^2 / ((m:ℝ)+1))
+      ((1/(2*10^7 : ℝ)) * Real.sqrt 272 * |((m:ℝ)+1) - kstar|)) := by
+    refine le_trans h2 ?_
+    calc Real.exp (-(1/2) * min
+          (272 * (1/(2*10^7 : ℝ))^2 * (((m:ℝ)+1) - kstar)^2 / ((m:ℝ)+1))
+          ((1/(2*10^7 : ℝ)) * Real.sqrt 272 * |((m:ℝ)+1) - kstar|))
+        * Real.exp (-(1/2)
+          * min ((1/(2*10^7 : ℝ))^2 * ((l:ℝ) - 4*(j:ℝ))^2 / (17 * ((m:ℝ)+1)))
+            ((1/(2*10^7 : ℝ)) * |(l:ℝ) - 4*(j:ℝ)| / Real.sqrt 17))
+      ≤ Real.exp (-(1/2) * min
+          (272 * (1/(2*10^7 : ℝ))^2 * (((m:ℝ)+1) - kstar)^2 / ((m:ℝ)+1))
+          ((1/(2*10^7 : ℝ)) * Real.sqrt 272 * |((m:ℝ)+1) - kstar|)) * 1 :=
+        mul_le_mul_of_nonneg_left hdrop2 (Real.exp_nonneg _)
+    _ = Real.exp (-(1/2) * min
+          (272 * (1/(2*10^7 : ℝ))^2 * (((m:ℝ)+1) - kstar)^2 / ((m:ℝ)+1))
+          ((1/(2*10^7 : ℝ)) * Real.sqrt 272 * |((m:ℝ)+1) - kstar|)) := mul_one _
+  set B1 : ℝ := Real.exp 10 * Real.exp ((1/10^15) * ((l:ℝ) - s))
+    * chernoffEnv (1 + s) ((1/10^15) * ((j:ℝ) - s/4)) with hB1def
+  set B2 : ℝ := Real.exp (-(1/2) * min
+    (272 * (1/(2*10^7 : ℝ))^2 * (((m:ℝ)+1) - kstar)^2 / ((m:ℝ)+1))
+    ((1/(2*10^7 : ℝ)) * Real.sqrt 272 * |((m:ℝ)+1) - kstar|)) with hB2def
+  have hB1 : 0 ≤ B1 :=
+    mul_nonneg (mul_nonneg (Real.exp_nonneg _) (Real.exp_nonneg _)) hch
+  have hB2 : 0 ≤ B2 := Real.exp_nonneg _
+  have hsqrtE : E ≤ Real.sqrt (B1 * B2) := by
+    rw [← Real.sqrt_sq hE0]
+    apply Real.sqrt_le_sqrt
+    calc E^2 = E * E := by ring
+      _ ≤ B1 * B2 := mul_le_mul h1' h2' hE0 hB1
+  have hsqrtB1 : Real.sqrt B1 ≤ Real.exp 5
+      * Real.exp ((1/(2*10^15)) * ((l:ℝ) - s))
+      * chernoffEnv (1 + s) ((1/(2*10^15)) * ((j:ℝ) - s/4)) := by
+    rw [hB1def, Real.sqrt_mul (mul_nonneg (Real.exp_nonneg _) (Real.exp_nonneg _)),
+      Real.sqrt_mul (Real.exp_nonneg _), sqrt_exp', sqrt_exp']
+    have hch2 : Real.sqrt (chernoffEnv (1 + s) ((1/10^15) * ((j:ℝ) - s/4)))
+        ≤ chernoffEnv (1 + s) ((1/(2*10^15)) * ((j:ℝ) - s/4)) := by
+      unfold chernoffEnv
+      rw [sqrt_exp']
+      apply Real.exp_le_exp.mpr
+      have hA : (0:ℝ) ≤ ((1/10^15) * ((j:ℝ) - s/4))^2 / (1 + s) := by positivity
+      have hB : (0:ℝ) ≤ |(1/10^15) * ((j:ℝ) - s/4)| := abs_nonneg _
+      have hmin : min (((1/(2*10^15)) * ((j:ℝ) - s/4))^2 / (1 + s))
+            |(1/(2*10^15)) * ((j:ℝ) - s/4)|
+          ≤ min (((1/10^15) * ((j:ℝ) - s/4))^2 / (1 + s))
+            |(1/10^15) * ((j:ℝ) - s/4)| / 2 := by
+        have eA : ((1/(2*10^15)) * ((j:ℝ) - s/4))^2 / (1 + s)
+            = (((1/10^15) * ((j:ℝ) - s/4))^2 / (1 + s)) / 4 := by ring
+        have hnum : (1/(2*10^15) : ℝ) = (1/10^15)/2 := by norm_num
+        have eB : |(1/(2*10^15)) * ((j:ℝ) - s/4)|
+            = |(1/10^15) * ((j:ℝ) - s/4)| / 2 := by
+          rw [hnum, div_mul_eq_mul_div, abs_div,
+            abs_of_pos (by norm_num : (0:ℝ) < 2)]
+        rw [eA, eB]
+        rcases le_total (((1/10^15) * ((j:ℝ) - s/4))^2 / (1 + s))
+            |(1/10^15) * ((j:ℝ) - s/4)| with h | h
+        · rw [min_eq_left h]
+          calc min ((((1/10^15) * ((j:ℝ) - s/4))^2 / (1 + s)) / 4)
+                (|(1/10^15) * ((j:ℝ) - s/4)| / 2)
+              ≤ (((1/10^15) * ((j:ℝ) - s/4))^2 / (1 + s)) / 4 :=
+                min_le_left _ _
+            _ ≤ (((1/10^15) * ((j:ℝ) - s/4))^2 / (1 + s)) / 2 := by
+                linarith [hA]
+        · rw [min_eq_right h]
+          exact min_le_right _ _
+      linarith [hmin]
+    have e1 : Real.exp (10/2 : ℝ) = Real.exp 5 := by norm_num
+    have e2 : Real.exp ((1/10^15) * ((l:ℝ) - s) / 2)
+        = Real.exp ((1/(2*10^15)) * ((l:ℝ) - s)) := by
+      congr 1
+      ring
+    rw [e1, e2]
+    exact mul_le_mul_of_nonneg_left hch2
+      (mul_nonneg (Real.exp_nonneg _) (Real.exp_nonneg _))
+  have hsqrtB2 : Real.sqrt B2 ≤ Real.exp (-(68 * (1/(2*10^7 : ℝ))^2)
+      * (((m:ℝ)+1) - kstar)^2 / (((m:ℝ)+1) + kstar)) := by
+    rw [hB2def, sqrt_exp']
+    apply Real.exp_le_exp.mpr
+    have hkstar' : (0:ℝ) < ((m:ℝ)+1) + kstar := by linarith [hkpos, hkstar]
+    have hmin : 272 * (1/(2*10^7 : ℝ))^2 * (((m:ℝ)+1) - kstar)^2
+          / (((m:ℝ)+1) + kstar)
+        ≤ min (272 * (1/(2*10^7 : ℝ))^2 * (((m:ℝ)+1) - kstar)^2 / ((m:ℝ)+1))
+          ((1/(2*10^7 : ℝ)) * Real.sqrt 272 * |((m:ℝ)+1) - kstar|) := by
+      apply le_min
+      · exact div_le_div_of_nonneg_left (by positivity) hkpos (by linarith [hkstar])
+      · by_cases hu : ((m:ℝ)+1) - kstar = 0
+        · rw [hu]
+          simp
+        · rw [div_le_iff₀ hkstar']
+          have habs : |((m:ℝ)+1) - kstar| ≤ ((m:ℝ)+1) + kstar := by
+            rw [abs_le]
+            constructor <;> linarith [hkpos, hkstar]
+          have hsqrt272 : (16:ℝ) ≤ Real.sqrt 272 := by
+            have h : Real.sqrt (256:ℝ) ≤ Real.sqrt 272 :=
+              Real.sqrt_le_sqrt (by norm_num)
+            rwa [show Real.sqrt (256:ℝ) = 16 by
+              rw [show (256:ℝ) = 16^2 by norm_num, Real.sqrt_sq (by norm_num)]] at h
+          have hc1le : 272 * (1/(2*10^7 : ℝ)) ≤ Real.sqrt 272 := by
+            have hnum : 272 * (1/(2*10^7 : ℝ)) ≤ 16 := by norm_num
+            linarith [hsqrt272]
+          calc 272 * (1/(2*10^7 : ℝ))^2 * (((m:ℝ)+1) - kstar)^2
+              = (272 * (1/(2*10^7 : ℝ))) * (1/(2*10^7 : ℝ))
+                * |((m:ℝ)+1) - kstar| * |((m:ℝ)+1) - kstar| := by
+                have hsq : (((m:ℝ)+1) - kstar)^2
+                    = |((m:ℝ)+1) - kstar| * |((m:ℝ)+1) - kstar| := by
+                  rw [← sq_abs]
+                  ring
+                rw [hsq]
+                ring
+            _ ≤ Real.sqrt 272 * (1/(2*10^7 : ℝ)) * |((m:ℝ)+1) - kstar|
+                * (((m:ℝ)+1) + kstar) := by
+                apply mul_le_mul _ habs (abs_nonneg _) (by positivity)
+                apply mul_le_mul_of_nonneg_right _ (abs_nonneg _)
+                exact mul_le_mul_of_nonneg_right hc1le (by positivity)
+            _ = (1/(2*10^7 : ℝ)) * Real.sqrt 272 * |((m:ℝ)+1) - kstar|
+                * (((m:ℝ)+1) + kstar) := by ring
+    have hgoal : -(68 * (1/(2*10^7 : ℝ))^2) * (((m:ℝ)+1) - kstar)^2
+          / (((m:ℝ)+1) + kstar)
+        = -(272 * (1/(2*10^7 : ℝ))^2 * (((m:ℝ)+1) - kstar)^2
+          / (((m:ℝ)+1) + kstar)) / 4 := by ring
+    rw [hgoal]
+    linarith [hmin]
+  have henv : E ≤ Real.exp 5 * Real.exp ((1/(2*10^15)) * ((l:ℝ) - s))
+      * chernoffEnv (1 + s) ((1/(2*10^15)) * ((j:ℝ) - s/4))
+      * Real.exp (-(68 * (1/(2*10^7 : ℝ))^2) * (((m:ℝ)+1) - kstar)^2
+        / (((m:ℝ)+1) + kstar)) := by
+    calc E ≤ Real.sqrt (B1 * B2) := hsqrtE
+      _ = Real.sqrt B1 * Real.sqrt B2 := Real.sqrt_mul hB1 B2
+      _ ≤ (Real.exp 5 * Real.exp ((1/(2*10^15)) * ((l:ℝ) - s))
+            * chernoffEnv (1 + s) ((1/(2*10^15)) * ((j:ℝ) - s/4)))
+          * Real.exp (-(68 * (1/(2*10^7 : ℝ))^2) * (((m:ℝ)+1) - kstar)^2
+            / (((m:ℝ)+1) + kstar)) :=
+          mul_le_mul hsqrtB1 hsqrtB2 (Real.sqrt_nonneg _)
+            (le_trans (Real.sqrt_nonneg _) hsqrtB1)
+      _ = Real.exp 5 * Real.exp ((1/(2*10^15)) * ((l:ℝ) - s))
+            * chernoffEnv (1 + s) ((1/(2*10^15)) * ((j:ℝ) - s/4))
+            * Real.exp (-(68 * (1/(2*10^7 : ℝ))^2) * (((m:ℝ)+1) - kstar)^2
+              / (((m:ℝ)+1) + kstar)) := by ring
+  have hfp := fpTerm_bound_explicit s m j l hm hsl
+  have hc1eq : ((1/10^7 : ℝ)/2) = 1/(2*10^7) := by norm_num
+  rw [hc1eq, ← hEdef] at hfp
+  have hexp2 : Real.exp ((1/(2*10^15)) * ((l:ℝ) - s))
+        * Real.exp (-(((l:ℝ) - s))/2000)
+      ≤ Real.exp (-(1/(2*10^15)) * ((l:ℝ) - s)) := by
+    rw [← Real.exp_add]
+    apply Real.exp_le_exp.mpr
+    have heq : (1/(2*10^15) : ℝ) * ((l:ℝ) - s) + -(((l:ℝ) - s))/2000
+        = -(1/(2*10^15)) * ((l:ℝ) - s) - (1/2000 - 1/10^15) * ((l:ℝ) - s) := by
+      ring
+    rw [heq]
+    have hpos : (0:ℝ) ≤ (1/2000 - 1/10^15) * ((l:ℝ) - s) :=
+      mul_nonneg (by norm_num) ht.le
+    linarith
+  have hm1 : ((m:ℝ) + 1) ≠ 0 := ne_of_gt hkpos
+  calc fpTerm s (m + 1) j l
+      ≤ (3 * 10^5 * 10^11) * E * Real.exp (-(((l:ℝ) - s))/2000)
+        / ((m:ℝ) + 1) := hfp
+    _ ≤ (3 * 10^5 * 10^11) * (Real.exp 5
+          * Real.exp ((1/(2*10^15)) * ((l:ℝ) - s))
+          * chernoffEnv (1 + s) ((1/(2*10^15)) * ((j:ℝ) - s/4))
+          * Real.exp (-(68 * (1/(2*10^7 : ℝ))^2) * (((m:ℝ)+1) - kstar)^2
+            / (((m:ℝ)+1) + kstar)))
+        * Real.exp (-(((l:ℝ) - s))/2000) / ((m:ℝ) + 1) := by
+        apply div_le_div_of_le hkpos
+        apply mul_le_mul_of_nonneg_right _ (Real.exp_nonneg _)
+        exact mul_le_mul_of_nonneg_left henv (by norm_num)
+    _ ≤ (3 * 10^5 * 10^11) * Real.exp 5
+          * Real.exp (-(1/(2*10^15)) * ((l:ℝ) - s))
+          * chernoffEnv (1 + s) ((1/(2*10^15)) * ((j:ℝ) - s/4))
+          * (Real.exp (-(68 * (1/(2*10^7 : ℝ))^2) * (((m:ℝ)+1) - kstar)^2
+              / (((m:ℝ)+1) + kstar)) / ((m:ℝ) + 1)) := by
+        rw [div_le_iff₀ hkpos]
+        have hch3 : 0 ≤ chernoffEnv (1 + s) ((1/(2*10^15)) * ((j:ℝ) - s/4)) :=
+          Real.exp_nonneg _
+        have hfactor : (0:ℝ) ≤ (3 * 10^5 * 10^11) * Real.exp 5
+            * chernoffEnv (1 + s) ((1/(2*10^15)) * ((j:ℝ) - s/4))
+            * Real.exp (-(68 * (1/(2*10^7 : ℝ))^2) * (((m:ℝ)+1) - kstar)^2
+              / (((m:ℝ)+1) + kstar)) :=
+          mul_nonneg (mul_nonneg (mul_nonneg (by norm_num) (Real.exp_nonneg _))
+            hch3) (Real.exp_nonneg _)
+        calc (3 * 10^5 * 10^11) * (Real.exp 5
+              * Real.exp ((1/(2*10^15)) * ((l:ℝ) - s))
+              * chernoffEnv (1 + s) ((1/(2*10^15)) * ((j:ℝ) - s/4))
+              * Real.exp (-(68 * (1/(2*10^7 : ℝ))^2) * (((m:ℝ)+1) - kstar)^2
+                / (((m:ℝ)+1) + kstar)))
+            * Real.exp (-(((l:ℝ) - s))/2000)
+          = ((3 * 10^5 * 10^11) * Real.exp 5
+              * chernoffEnv (1 + s) ((1/(2*10^15)) * ((j:ℝ) - s/4))
+              * Real.exp (-(68 * (1/(2*10^7 : ℝ))^2) * (((m:ℝ)+1) - kstar)^2
+                / (((m:ℝ)+1) + kstar)))
+            * (Real.exp ((1/(2*10^15)) * ((l:ℝ) - s))
+              * Real.exp (-(((l:ℝ) - s))/2000)) := by ring
+          _ ≤ ((3 * 10^5 * 10^11) * Real.exp 5
+              * chernoffEnv (1 + s) ((1/(2*10^15)) * ((j:ℝ) - s/4))
+              * Real.exp (-(68 * (1/(2*10^7 : ℝ))^2) * (((m:ℝ)+1) - kstar)^2
+                / (((m:ℝ)+1) + kstar)))
+            * Real.exp (-(1/(2*10^15)) * ((l:ℝ) - s)) :=
+            mul_le_mul_of_nonneg_left hexp2 hfactor
+          _ = ((3 * 10^5 * 10^11) * Real.exp 5
+              * Real.exp (-(1/(2*10^15)) * ((l:ℝ) - s))
+              * chernoffEnv (1 + s) ((1/(2*10^15)) * ((j:ℝ) - s/4))
+              * (Real.exp (-(68 * (1/(2*10^7 : ℝ))^2) * (((m:ℝ)+1) - kstar)^2
+                  / (((m:ℝ)+1) + kstar)) / ((m:ℝ) + 1)))
+            * ((m:ℝ) + 1) := by
+              field_simp
+
+set_option maxHeartbeats 800000 in
+lemma fpTerm_sum_bound :
+    ∃ C c : ℝ, 0 < C ∧ 0 < c ∧ ∀ s j l : ℕ, s < l →
+      (∑' m : ℕ, if 1 ≤ m then fpTerm s (m + 1) j l else 0)
+        ≤ C * Real.exp (-c * ((l : ℝ) - s)) / Real.sqrt (1 + s)
+          * chernoffEnv (1 + s) (c * ((j : ℝ) - s / 4)) := by
+  set c₁ : ℝ := 1/(2*10^7) with hc₁def
+  have hc₁ : 0 < c₁ := by rw [hc₁def]; positivity
+  set α : ℝ := 34 * c₁^2 / 3 with hαdef
+  have hα : 0 < α := by rw [hαdef]; positivity
+  obtain ⟨Cg, hCg, hgauss⟩ := gauss_sum_bound_uniform (20 * c₁^2) (by positivity)
+  obtain ⟨K2, hK2, hK2le⟩ := sqrt_mul_exp_neg_le (β := α/34) (by positivity)
+  set Kt : ℝ := Real.exp (-α/2) / (1 - Real.exp (-α/2)) with hKtdef
+  have hexpα : Real.exp (-α/2) < 1 :=
+    Real.exp_lt_one_iff.mpr (by linarith [hα])
+  have hKt : 0 < Kt := by
+    rw [hKtdef]
+    exact div_pos (Real.exp_pos _) (by linarith [hexpα])
+  have htail_cong : ∀ m : ℕ, Real.exp (-α * ((m:ℝ)+1) / 2)
+      = Real.exp (-α/2) * (Real.exp (-α/2))^m := by
+    intro m
+    rw [← Real.exp_nat_mul, ← Real.exp_add]
+    congr 1
+    push_cast
+    ring
+  have htail_sum : ∑' m : ℕ, Real.exp (-α * ((m:ℝ)+1) / 2) = Kt := by
+    rw [tsum_congr htail_cong, tsum_mul_left,
+      tsum_geometric_of_lt_one (Real.exp_nonneg _) hexpα, hKtdef,
+      div_eq_mul_inv, div_eq_mul_inv]
+  have htail_summable : Summable (fun m : ℕ => Real.exp (-α * ((m:ℝ)+1) / 2)) := by
+    simp_rw [htail_cong]
+    exact (summable_geometric_of_lt_one (Real.exp_nonneg _) hexpα).mul_left _
+  have hCpos : 0 < (3 * 10^5 * 10^11) * Real.exp 5
+      * (Cg * Real.sqrt 17 + (1/2) * K2 * Kt
+        + Real.exp (2*α) * Kt * Real.sqrt 34) := by
+    apply mul_pos (mul_pos (by norm_num) (Real.exp_pos _))
+    apply add_pos (add_pos _ _) _
+    · exact mul_pos hCg (Real.sqrt_pos.mpr (by norm_num))
+    · exact mul_pos (mul_pos (by norm_num) hK2) hKt
+    · exact mul_pos (mul_pos (Real.exp_pos _) hKt)
+        (Real.sqrt_pos.mpr (by norm_num))
+  refine ⟨(3 * 10^5 * 10^11) * Real.exp 5
+      * (Cg * Real.sqrt 17 + (1/2) * K2 * Kt
+        + Real.exp (2*α) * Kt * Real.sqrt 34),
+    1/(2*10^15), hCpos, by positivity, ?_⟩
+  intro s j l hsl
+  set kstar : ℝ := ((j:ℝ) + 4*(l:ℝ))/68 with hkstardef
+  have hkstar0 : 0 ≤ kstar := by rw [hkstardef]; positivity
+  have hkstar_ge : (1 + (s:ℝ))/34 ≤ kstar := by
+    rw [hkstardef]
+    have h1 : (s:ℝ) + 1 ≤ l := by
+      have h : s + 1 ≤ l := hsl
+      exact_mod_cast h
+    have hj : (0:ℝ) ≤ j := by positivity
+    linarith
+  set g : ℕ → ℝ := fun m => Real.exp (-(68 * c₁^2) * (((m:ℝ)+1) - kstar)^2
+      / (((m:ℝ)+1) + kstar)) / ((m:ℝ)+1) with hgdef
+  have hg_nonneg : ∀ m, 0 ≤ g m := fun m =>
+    div_nonneg (Real.exp_nonneg _) (by positivity)
+  have hE_tail : ∀ m : ℕ, 2 * kstar < (m:ℝ)+1 →
+      α * ((m:ℝ)+1)
+        ≤ 68 * c₁^2 * (((m:ℝ)+1) - kstar)^2 / (((m:ℝ)+1) + kstar) := by
+    intro m hm
+    have hkpos : (0:ℝ) < (m:ℝ)+1 := by positivity
+    have hden : (0:ℝ) < ((m:ℝ)+1) + kstar := by linarith [hkpos, hkstar0]
+    rw [le_div_iff₀ hden]
+    have hu : ((m:ℝ)+1)/2 < ((m:ℝ)+1) - kstar := by linarith
+    have h1 : α * ((m:ℝ)+1) * (((m:ℝ)+1) + kstar)
+        ≤ 17 * c₁^2 * ((m:ℝ)+1)^2 := by
+      rw [hαdef]
+      have hle : ((m:ℝ)+1) + kstar ≤ 3 * ((m:ℝ)+1) / 2 := by linarith
+      have hcoef : (0:ℝ) ≤ 34 * c₁^2 / 3 * ((m:ℝ)+1) := by positivity
+      calc 34 * c₁^2 / 3 * ((m:ℝ)+1) * (((m:ℝ)+1) + kstar)
+          ≤ 34 * c₁^2 / 3 * ((m:ℝ)+1) * (3 * ((m:ℝ)+1) / 2) :=
+            mul_le_mul_of_nonneg_left hle hcoef
+        _ = 17 * c₁^2 * ((m:ℝ)+1)^2 := by ring
+    have h2 : 17 * c₁^2 * ((m:ℝ)+1)^2
+        ≤ 68 * c₁^2 * (((m:ℝ)+1) - kstar)^2 := by
+      have hprod : (0:ℝ) < (2 * (((m:ℝ)+1) - kstar) - ((m:ℝ)+1))
+          * (2 * (((m:ℝ)+1) - kstar) + ((m:ℝ)+1)) :=
+        mul_pos (by linarith) (by linarith [hkpos, hkstar0])
+      nlinarith [mul_nonneg (show (0:ℝ) ≤ 17 * c₁^2 by positivity) hprod.le]
+    exact le_trans h1 h2
+  have hg_le_majorant : ∀ m : ℕ, g m
+      ≤ Real.exp (α * kstar) * Real.exp (-α * ((m:ℝ)+1) / 2) := by
+    intro m
+    have hkpos : (0:ℝ) < (m:ℝ)+1 := by positivity
+    have hE : α * ((m:ℝ)+1) / 2 - α * kstar
+        ≤ 68 * c₁^2 * (((m:ℝ)+1) - kstar)^2 / (((m:ℝ)+1) + kstar) := by
+      by_cases hm : 2 * kstar < (m:ℝ)+1
+      · have h := hE_tail m hm
+        nlinarith [h, mul_nonneg hα.le hkstar0, mul_pos hα hkpos]
+      · push_neg at hm
+        have hnn : (0:ℝ) ≤ 68 * c₁^2 * (((m:ℝ)+1) - kstar)^2
+            / (((m:ℝ)+1) + kstar) := by positivity
+        have hle : α * ((m:ℝ)+1) ≤ α * (2 * kstar) :=
+          mul_le_mul_of_nonneg_left hm hα.le
+        linarith [hnn, hle]
+    show Real.exp (-(68 * c₁^2) * (((m:ℝ)+1) - kstar)^2
+          / (((m:ℝ)+1) + kstar)) / ((m:ℝ)+1)
+        ≤ Real.exp (α * kstar) * Real.exp (-α * ((m:ℝ)+1) / 2)
+    calc Real.exp (-(68 * c₁^2) * (((m:ℝ)+1) - kstar)^2
+            / (((m:ℝ)+1) + kstar)) / ((m:ℝ)+1)
+        ≤ Real.exp (-(68 * c₁^2) * (((m:ℝ)+1) - kstar)^2
+            / (((m:ℝ)+1) + kstar)) / 1 :=
+          div_le_div_of_nonneg_left (Real.exp_nonneg _) one_pos (by
+            have h0 : (0:ℝ) ≤ m := by positivity
+            linarith)
+      _ = Real.exp (-(68 * c₁^2) * (((m:ℝ)+1) - kstar)^2
+            / (((m:ℝ)+1) + kstar)) := div_one _
+      _ ≤ Real.exp (α * kstar) * Real.exp (-α * ((m:ℝ)+1) / 2) := by
+          rw [← Real.exp_add]
+          apply Real.exp_le_exp.mpr
+          have heq : -(68 * c₁^2) * (((m:ℝ)+1) - kstar)^2
+                / (((m:ℝ)+1) + kstar)
+              = -(68 * c₁^2 * (((m:ℝ)+1) - kstar)^2
+                / (((m:ℝ)+1) + kstar)) := by ring
+          rw [heq]
+          linarith [hE]
+  have hg_summable : Summable (fun m : ℕ => if 1 ≤ m then g m else 0) := by
+    apply Summable.of_nonneg_of_le _ _
+      (htail_summable.mul_left (Real.exp (α * kstar)))
+    · intro m
+      split_ifs
+      · exact hg_nonneg m
+      · exact le_refl 0
+    · intro m
+      split_ifs with hm
+      · exact hg_le_majorant m
+      · exact mul_nonneg (Real.exp_nonneg _) (Real.exp_nonneg _)
+  have hexp_kstar : Real.exp (-α * kstar)
+      ≤ K2 / Real.sqrt (1 + (s:ℝ)) := by
+    have h1 : Real.exp (-α * kstar)
+        ≤ Real.exp (-(α/34) * (1 + (s:ℝ))) := by
+      apply Real.exp_le_exp.mpr
+      have hle := mul_le_mul_of_nonneg_left hkstar_ge hα.le
+      linarith [hle]
+    refine le_trans h1 ?_
+    rw [le_div_iff₀ (Real.sqrt_pos.mpr (by positivity : (0:ℝ) < 1 + (s:ℝ)))]
+    have h2 := hK2le (1 + (s:ℝ)) (by positivity)
+    calc Real.exp (-(α/34) * (1 + (s:ℝ))) * Real.sqrt (1 + (s:ℝ))
+        = Real.sqrt (1 + (s:ℝ)) * Real.exp (-(α/34) * (1 + (s:ℝ))) := by ring
+      _ ≤ K2 := h2
+  have hsum_g : (∑' m : ℕ, if 1 ≤ m then g m else 0)
+      ≤ (Cg * Real.sqrt 17 + (1/2) * K2 * Kt
+          + Real.exp (2*α) * Kt * Real.sqrt 34)
+        / Real.sqrt (1 + (s:ℝ)) := by
+    by_cases hk2 : 2 ≤ kstar
+    · set n : ℕ := ⌈2 * kstar⌉₊ with hndef
+      have hn_ge : 2 * kstar ≤ (n:ℝ) := Nat.le_ceil _
+      have hn_lt : (n:ℝ) < 2 * kstar + 1 :=
+        Nat.ceil_lt_add_one (by linarith [hkstar0])
+      have hn1 : 1 ≤ n := by
+        have h : (4:ℝ) ≤ n := by linarith [hn_ge, hk2]
+        have h4 : 4 ≤ n := by exact_mod_cast h
+        omega
+      have hnR : (0:ℝ) < n := by
+        have h : (1:ℝ) ≤ n := by exact_mod_cast hn1
+        linarith
+      have ha1 : (n:ℝ)/8 ≤ kstar - 1 := by linarith [hn_lt, hk2]
+      have ha2 : kstar - 1 ≤ (n:ℝ)/2 := by linarith [hn_ge]
+      have hgauss_nn : ∀ m : ℕ, 0 ≤ gaussTerm n (kstar - 1) (20 * c₁^2) m := by
+        intro m
+        unfold gaussTerm
+        exact div_nonneg (Real.exp_nonneg _) (by positivity)
+      have hpoint : ∀ m : ℕ, (if 1 ≤ m then g m else 0)
+          ≤ gaussTerm n (kstar - 1) (20 * c₁^2) m
+            + (1/2) * Real.exp (-α * kstar)
+              * Real.exp (-α * ((m:ℝ)+1) / 2) := by
+        intro m
+        by_cases hm : 1 ≤ m
+        · rw [if_pos hm]
+          by_cases hcent : (m:ℝ)+1 ≤ 2 * kstar
+          · have hgauss_term : g m ≤ gaussTerm n (kstar - 1) (20 * c₁^2) m := by
+              unfold gaussTerm
+              show Real.exp (-(68 * c₁^2) * (((m:ℝ)+1) - kstar)^2
+                    / (((m:ℝ)+1) + kstar)) / ((m:ℝ)+1)
+                  ≤ Real.exp (-(20 * c₁^2)
+                    * (((m:ℝ) - (kstar - 1))^2 / (n:ℝ))) / ((m:ℝ)+1)
+              apply div_le_div_of_le (by positivity)
+              have hfrac : (20 * c₁^2) / (n:ℝ)
+                  ≤ (68 * c₁^2) / (((m:ℝ)+1) + kstar) := by
+                rw [div_le_div_iff₀ hnR (by
+                  have hkpos : (0:ℝ) < (m:ℝ)+1 := by positivity
+                  linarith [hkstar0])]
+                have hle : 20 * (((m:ℝ)+1) + kstar) ≤ 68 * (n:ℝ) := by
+                  linarith [hcent, hn_ge, hkstar0]
+                nlinarith [mul_le_mul_of_nonneg_left hle (sq_nonneg c₁)]
+              have heq1 : -(68 * c₁^2) * (((m:ℝ)+1) - kstar)^2
+                    / (((m:ℝ)+1) + kstar)
+                  = -((68 * c₁^2) / (((m:ℝ)+1) + kstar))
+                    * (((m:ℝ)+1) - kstar)^2 := by ring
+              have heq2 : -(20 * c₁^2) * (((m:ℝ) - (kstar - 1))^2 / (n:ℝ))
+                  = -((20 * c₁^2) / (n:ℝ)) * (((m:ℝ)+1) - kstar)^2 := by ring
+              rw [heq1, heq2]
+              apply Real.exp_le_exp.mpr
+              have hmul := mul_le_mul_of_nonneg_right hfrac
+                (sq_nonneg (((m:ℝ)+1) - kstar))
+              linarith [hmul]
+            calc g m ≤ gaussTerm n (kstar - 1) (20 * c₁^2) m := hgauss_term
+              _ ≤ gaussTerm n (kstar - 1) (20 * c₁^2) m
+                  + (1/2) * Real.exp (-α * kstar)
+                    * Real.exp (-α * ((m:ℝ)+1) / 2) :=
+                  le_add_of_nonneg_right (by positivity)
+          · push_neg at hcent
+            have htail_term : g m ≤ (1/2) * Real.exp (-α * kstar)
+                * Real.exp (-α * ((m:ℝ)+1) / 2) := by
+              have hE := hE_tail m hcent
+              have hk2m : (2:ℝ) ≤ (m:ℝ)+1 := by
+                have h : (1:ℝ) ≤ m := by exact_mod_cast hm
+                linarith
+              show Real.exp (-(68 * c₁^2) * (((m:ℝ)+1) - kstar)^2
+                    / (((m:ℝ)+1) + kstar)) / ((m:ℝ)+1)
+                  ≤ (1/2) * Real.exp (-α * kstar)
+                    * Real.exp (-α * ((m:ℝ)+1) / 2)
+              calc Real.exp (-(68 * c₁^2) * (((m:ℝ)+1) - kstar)^2
+                      / (((m:ℝ)+1) + kstar)) / ((m:ℝ)+1)
+                  ≤ Real.exp (-α * kstar - α * ((m:ℝ)+1) / 2) / 2 := by
+                    refine le_trans (b := Real.exp (-α * kstar
+                        - α * ((m:ℝ)+1) / 2) / ((m:ℝ)+1)) ?_ ?_
+                    · apply div_le_div_of_le (by positivity)
+                      apply Real.exp_le_exp.mpr
+                      have heq : -(68 * c₁^2) * (((m:ℝ)+1) - kstar)^2
+                            / (((m:ℝ)+1) + kstar)
+                          = -(68 * c₁^2 * (((m:ℝ)+1) - kstar)^2
+                            / (((m:ℝ)+1) + kstar)) := by ring
+                      rw [heq]
+                      have hkpos : (0:ℝ) < (m:ℝ)+1 := by positivity
+                      nlinarith [hE, mul_nonneg hα.le hkstar0,
+                        mul_pos hα hkpos]
+                    · exact div_le_div_of_nonneg_left (Real.exp_nonneg _)
+                        (by norm_num) hk2m
+                _ = (1/2) * Real.exp (-α * kstar)
+                    * Real.exp (-α * ((m:ℝ)+1) / 2) := by
+                    have hsplit : (-α * kstar - α * ((m:ℝ)+1) / 2)
+                        = (-α * kstar) + (-α * ((m:ℝ)+1) / 2) := by ring
+                    rw [hsplit, Real.exp_add]
+                    ring
+            calc g m ≤ (1/2) * Real.exp (-α * kstar)
+                  * Real.exp (-α * ((m:ℝ)+1) / 2) := htail_term
+              _ ≤ gaussTerm n (kstar - 1) (20 * c₁^2) m
+                  + (1/2) * Real.exp (-α * kstar)
+                    * Real.exp (-α * ((m:ℝ)+1) / 2) :=
+                  le_add_of_nonneg_left (hgauss_nn m)
+        · rw [if_neg hm]
+          exact add_nonneg (hgauss_nn m) (by positivity)
+      have hsum_le : (∑' m : ℕ, if 1 ≤ m then g m else 0)
+          ≤ Cg / Real.sqrt (n:ℝ) + (1/2) * Real.exp (-α * kstar) * Kt := by
+        calc (∑' m : ℕ, if 1 ≤ m then g m else 0)
+            ≤ ∑' m : ℕ, (gaussTerm n (kstar - 1) (20 * c₁^2) m
+                + (1/2) * Real.exp (-α * kstar)
+                  * Real.exp (-α * ((m:ℝ)+1) / 2)) :=
+              Summable.tsum_le_tsum hpoint hg_summable
+                ((summable_gaussTerm hn1 _ _ (by positivity)).add
+                  (htail_summable.mul_left _))
+          _ = (∑' m : ℕ, gaussTerm n (kstar - 1) (20 * c₁^2) m)
+              + (1/2) * Real.exp (-α * kstar) * Kt := by
+              rw [Summable.tsum_add (summable_gaussTerm hn1 _ _ (by positivity))
+                (htail_summable.mul_left _), tsum_mul_left, htail_sum]
+          _ ≤ Cg / Real.sqrt (n:ℝ)
+              + (1/2) * Real.exp (-α * kstar) * Kt := by
+              have h := hgauss n (kstar - 1) hn1 ha1 ha2
+              linarith [h]
+      have hCg_bound : Cg / Real.sqrt (n:ℝ)
+          ≤ Cg * Real.sqrt 17 / Real.sqrt (1 + (s:ℝ)) := by
+        have hn_ge2 : (1 + (s:ℝ))/17 ≤ (n:ℝ) := by
+          linarith [hn_ge, hkstar_ge]
+        have hsqrt_le : Real.sqrt (1 + (s:ℝ)) / Real.sqrt 17
+            ≤ Real.sqrt (n:ℝ) := by
+          rw [← Real.sqrt_div (by positivity : (0:ℝ) ≤ 1 + (s:ℝ))]
+          exact Real.sqrt_le_sqrt hn_ge2
+        calc Cg / Real.sqrt (n:ℝ)
+            ≤ Cg / (Real.sqrt (1 + (s:ℝ)) / Real.sqrt 17) :=
+              div_le_div_of_nonneg_left hCg.le
+                (by positivity : (0:ℝ)
+                  < Real.sqrt (1 + (s:ℝ)) / Real.sqrt 17) hsqrt_le
+          _ = Cg * Real.sqrt 17 / Real.sqrt (1 + (s:ℝ)) := by
+              rw [div_div_eq_mul_div]
+      have htail_bound : (1/2) * Real.exp (-α * kstar) * Kt
+          ≤ (1/2) * K2 * Kt / Real.sqrt (1 + (s:ℝ)) := by
+        rw [le_div_iff₀ (Real.sqrt_pos.mpr
+          (by positivity : (0:ℝ) < 1 + (s:ℝ)))]
+        calc (1/2) * Real.exp (-α * kstar) * Kt * Real.sqrt (1 + (s:ℝ))
+            = ((1/2) * Kt)
+              * (Real.exp (-α * kstar) * Real.sqrt (1 + (s:ℝ))) := by ring
+          _ ≤ ((1/2) * Kt) * K2 := by
+              apply mul_le_mul_of_nonneg_left _ (by positivity)
+              rw [← le_div_iff₀ (Real.sqrt_pos.mpr
+                (by positivity : (0:ℝ) < 1 + (s:ℝ)))]
+              exact hexp_kstar
+          _ = (1/2) * K2 * Kt := by ring
+      calc (∑' m : ℕ, if 1 ≤ m then g m else 0)
+          ≤ Cg / Real.sqrt (n:ℝ) + (1/2) * Real.exp (-α * kstar) * Kt :=
+            hsum_le
+        _ ≤ Cg * Real.sqrt 17 / Real.sqrt (1 + (s:ℝ))
+            + (1/2) * K2 * Kt / Real.sqrt (1 + (s:ℝ)) :=
+            add_le_add hCg_bound htail_bound
+        _ ≤ (Cg * Real.sqrt 17 + (1/2) * K2 * Kt
+            + Real.exp (2*α) * Kt * Real.sqrt 34)
+            / Real.sqrt (1 + (s:ℝ)) := by
+            rw [add_div, add_div]
+            have hnn : (0:ℝ) ≤ Real.exp (2*α) * Kt * Real.sqrt 34
+                / Real.sqrt (1 + (s:ℝ)) := by positivity
+            linarith [hnn]
+    · push_neg at hk2
+      have hs34 : (1:ℝ) + s ≤ 34 := by
+        have h1 : (j:ℝ) + 4*(l:ℝ) < 136 := by
+          have h := hk2
+          rw [hkstardef] at h
+          linarith [h]
+        have hj : (0:ℝ) ≤ j := by positivity
+        have h2 : (s:ℝ) + 1 ≤ l := by
+          have h : s + 1 ≤ l := hsl
+          exact_mod_cast h
+        linarith
+      have hsum_le : (∑' m : ℕ, if 1 ≤ m then g m else 0)
+          ≤ Real.exp (2*α) * Kt := by
+        calc (∑' m : ℕ, if 1 ≤ m then g m else 0)
+            ≤ ∑' m : ℕ, Real.exp (2*α) * Real.exp (-α * ((m:ℝ)+1) / 2) := by
+              apply Summable.tsum_le_tsum _ hg_summable
+                (htail_summable.mul_left _)
+              intro m
+              split_ifs with hm
+              · refine le_trans (hg_le_majorant m) ?_
+                apply mul_le_mul_of_nonneg_right _ (Real.exp_nonneg _)
+                apply Real.exp_le_exp.mpr
+                have hle := mul_le_mul_of_nonneg_left hk2.le hα.le
+                linarith [hle]
+              · exact mul_nonneg (Real.exp_nonneg _) (Real.exp_nonneg _)
+          _ = Real.exp (2*α) * Kt := by
+              rw [tsum_mul_left, htail_sum]
+      calc (∑' m : ℕ, if 1 ≤ m then g m else 0)
+          ≤ Real.exp (2*α) * Kt := hsum_le
+        _ ≤ Real.exp (2*α) * Kt * Real.sqrt 34
+            / Real.sqrt (1 + (s:ℝ)) := by
+            rw [le_div_iff₀ (Real.sqrt_pos.mpr
+              (by positivity : (0:ℝ) < 1 + (s:ℝ)))]
+            exact mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt hs34)
+              (mul_nonneg (Real.exp_nonneg _) hKt.le)
+        _ ≤ (Cg * Real.sqrt 17 + (1/2) * K2 * Kt
+            + Real.exp (2*α) * Kt * Real.sqrt 34)
+            / Real.sqrt (1 + (s:ℝ)) := by
+            rw [add_div, add_div]
+            have hnn1 : (0:ℝ) ≤ Cg * Real.sqrt 17
+                / Real.sqrt (1 + (s:ℝ)) := by positivity
+            have hnn2 : (0:ℝ) ≤ (1/2) * K2 * Kt
+                / Real.sqrt (1 + (s:ℝ)) := by positivity
+            linarith [hnn1, hnn2]
+  set P : ℝ := (3 * 10^5 * 10^11) * Real.exp 5
+    * Real.exp (-(1/(2*10^15)) * ((l:ℝ) - s))
+    * chernoffEnv (1 + s) ((1/(2*10^15)) * ((j:ℝ) - s/4)) with hPdef
+  have hP : 0 ≤ P := by
+    rw [hPdef]
+    exact mul_nonneg (mul_nonneg (mul_nonneg (by norm_num) (Real.exp_nonneg _))
+      (Real.exp_nonneg _)) (Real.exp_nonneg _)
+  have hpoint2 : ∀ m : ℕ, (if 1 ≤ m then fpTerm s (m + 1) j l else 0)
+      ≤ P * (if 1 ≤ m then g m else 0) := by
+    intro m
+    by_cases hm : 1 ≤ m
+    · rw [if_pos hm, if_pos hm]
+      have h := fpTerm_term_bound (j := j) hsl hm
+      rw [← hc₁def, ← hkstardef] at h
+      refine le_trans h (le_of_eq ?_)
+      rw [hPdef]
+    · rw [if_neg hm, if_neg hm, mul_zero]
+  have hf_summable : Summable
+      (fun m : ℕ => if 1 ≤ m then fpTerm s (m + 1) j l else 0) := by
+    apply Summable.of_nonneg_of_le _ _ (hg_summable.mul_left P)
+    · intro m
+      split_ifs
+      · exact fpTerm_nonneg s (m+1) j l
+      · exact le_refl 0
+    · intro m
+      exact hpoint2 m
+  calc (∑' m : ℕ, if 1 ≤ m then fpTerm s (m + 1) j l else 0)
+      ≤ ∑' m : ℕ, P * (if 1 ≤ m then g m else 0) :=
+        Summable.tsum_le_tsum hpoint2 hf_summable (hg_summable.mul_left P)
+    _ = P * (∑' m : ℕ, if 1 ≤ m then g m else 0) := tsum_mul_left
+    _ ≤ P * ((Cg * Real.sqrt 17 + (1/2) * K2 * Kt
+          + Real.exp (2*α) * Kt * Real.sqrt 34)
+          / Real.sqrt (1 + (s:ℝ))) :=
+        mul_le_mul_of_nonneg_left hsum_g hP
+    _ = ((3 * 10^5 * 10^11) * Real.exp 5
+          * (Cg * Real.sqrt 17 + (1/2) * K2 * Kt
+            + Real.exp (2*α) * Kt * Real.sqrt 34))
+        * Real.exp (-(1/(2*10^15)) * ((l:ℝ) - s))
+        / Real.sqrt (1 + (s:ℝ))
+        * chernoffEnv (1 + s) ((1/(2*10^15)) * ((j:ℝ) - s/4)) := by
+        rw [hPdef]
+        have hsqrt_ne : Real.sqrt (1 + (s:ℝ)) ≠ 0 :=
+          Real.sqrt_ne_zero'.mpr (by positivity)
+        field_simp
+
+lemma fpTerm_eq_zero_of_lt (s k j l : ℕ) (hjk : j < k) : fpTerm s k j l = 0 := by
+  unfold fpTerm
+  have h0 : ∀ vs : List (ℕ × ℕ),
+      (if vs.length = k ∧ (∀ i, i < k → (vs.take i).sum.2 ≤ s) ∧ s < l ∧ vs.sum = (j, l)
+        then ((vs.map (fun v => holdProb v.1 v.2)).prod) else 0) = 0 := by
+    intro vs
+    by_cases hc : vs.length = k ∧ (∀ i, i < k → (vs.take i).sum.2 ≤ s) ∧ s < l
+        ∧ vs.sum = (j, l)
+    · rw [if_pos hc]
+      have hex : ∃ v ∈ vs, v.1 = 0 := by
+        by_contra hcon
+        push_neg at hcon
+        have hge : ∀ v ∈ vs, 1 ≤ v.1 := fun v hv => Nat.pos_of_ne_zero (hcon v hv)
+        have hle := length_le_sum_fst hge
+        rw [hc.1, hc.2.2.2] at hle
+        change k ≤ j at hle
+        omega
+      obtain ⟨v, hv, hv1⟩ := hex
+      apply List.prod_eq_zero
+      rw [List.mem_map]
+      exact ⟨v, hv, by rw [hv1]; exact holdProb_zero_left v.2⟩
+    · rw [if_neg hc]
+  rw [tsum_congr h0]
+  exact tsum_zero
+
+lemma summable_fpTerm_k (s j l : ℕ) : Summable (fun k => fpTerm s k j l) := by
+  apply summable_of_ne_finset_zero (s := Finset.range (j + 1))
+  intro k hk
+  simp only [Finset.mem_range, not_lt] at hk
+  exact fpTerm_eq_zero_of_lt s k j l (by omega)
+
+lemma fpTerm_tsum_split (s j l : ℕ) :
+    (∑' k, fpTerm s k j l) = fpTerm s 0 j l + fpTerm s 1 j l
+      + (∑' m : ℕ, if 1 ≤ m then fpTerm s (m + 1) j l else 0) := by
+  have hsumm := summable_fpTerm_k s j l
+  have hg : Summable (fun m : ℕ => if 1 ≤ m then fpTerm s (m + 1) j l else 0) := by
+    apply summable_of_ne_finset_zero (s := Finset.range (j + 1))
+    intro m hm
+    simp only [Finset.mem_range, not_lt] at hm
+    by_cases h1 : 1 ≤ m
+    · rw [if_pos h1]
+      exact fpTerm_eq_zero_of_lt s (m + 1) j l (by omega)
+    · rw [if_neg h1]
+  have hsplit : (∑' k, fpTerm s k j l)
+      = (∑ i ∈ Finset.range 2, fpTerm s i j l) + ∑' i, fpTerm s (i + 2) j l :=
+    (hsumm.sum_add_tsum_nat_add 2).symm
+  have hgsplit : (∑' m : ℕ, if 1 ≤ m then fpTerm s (m + 1) j l else 0)
+      = (∑ i ∈ Finset.range 1, if 1 ≤ i then fpTerm s (i + 1) j l else 0)
+        + ∑' i, (if 1 ≤ i + 1 then fpTerm s (i + 1 + 1) j l else 0) :=
+    (hg.sum_add_tsum_nat_add 1).symm
+  rw [hsplit, hgsplit]
+  simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add]
+  rw [if_neg (by omega : ¬ (1 : ℕ) ≤ 0), zero_add]
+  congr 1
+
+lemma chernoffEnv_mono_rate {n c c' δ : ℝ} (hn : 0 < n) (hc : 0 ≤ c) (hcc : c ≤ c') :
+    chernoffEnv n (c' * δ) ≤ chernoffEnv n (c * δ) := by
+  have hc' : 0 ≤ c' := le_trans hc hcc
+  unfold chernoffEnv
+  apply Real.exp_le_exp.mpr
+  apply neg_le_neg
+  apply min_le_min
+  · have hsq : (c * δ) ^ 2 ≤ (c' * δ) ^ 2 := by
+      rw [mul_pow, mul_pow]
+      exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hc hcc 2) (sq_nonneg δ)
+    have hninv : (0 : ℝ) ≤ n⁻¹ := inv_nonneg.mpr hn.le
+    calc (c * δ) ^ 2 / n = (c * δ) ^ 2 * n⁻¹ := by rw [div_eq_mul_inv]
+      _ ≤ (c' * δ) ^ 2 * n⁻¹ := mul_le_mul_of_nonneg_right hsq hninv
+      _ = (c' * δ) ^ 2 / n := by rw [div_eq_mul_inv]
+  · rw [abs_mul, abs_mul, abs_of_nonneg hc, abs_of_nonneg hc']
+    exact mul_le_mul_of_nonneg_right hcc (abs_nonneg δ)
+
+lemma bound_mono_rate {C c c' t δ : ℝ} {s : ℕ} (hC : 0 ≤ C) (hc : 0 ≤ c) (hcc : c ≤ c')
+    (ht : 0 ≤ t) :
+    C * Real.exp (-c' * t) / Real.sqrt (1 + (s : ℝ)) * chernoffEnv (1 + (s : ℝ)) (c' * δ)
+      ≤ C * Real.exp (-c * t) / Real.sqrt (1 + (s : ℝ))
+        * chernoffEnv (1 + (s : ℝ)) (c * δ) := by
+  have henv : chernoffEnv (1 + (s : ℝ)) (c' * δ) ≤ chernoffEnv (1 + (s : ℝ)) (c * δ) :=
+    chernoffEnv_mono_rate (by positivity) hc hcc
+  have hexp : Real.exp (-c' * t) ≤ Real.exp (-c * t) := by
+    apply Real.exp_le_exp.mpr
+    have h : c * t ≤ c' * t := mul_le_mul_of_nonneg_right hcc ht
+    linarith
+  have henvnn' : 0 ≤ chernoffEnv (1 + (s : ℝ)) (c' * δ) := by
+    unfold chernoffEnv; positivity
+  have hfrac : C * Real.exp (-c' * t) / Real.sqrt (1 + (s : ℝ))
+      ≤ C * Real.exp (-c * t) / Real.sqrt (1 + (s : ℝ)) := by
+    have hsqrtinv : (0 : ℝ) ≤ (Real.sqrt (1 + (s : ℝ)))⁻¹ := by positivity
+    rw [div_eq_mul_inv, div_eq_mul_inv]
+    exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hexp hC) hsqrtinv
+  calc C * Real.exp (-c' * t) / Real.sqrt (1 + (s : ℝ)) * chernoffEnv (1 + (s : ℝ)) (c' * δ)
+      ≤ C * Real.exp (-c * t) / Real.sqrt (1 + (s : ℝ))
+          * chernoffEnv (1 + (s : ℝ)) (c' * δ) :=
+        mul_le_mul_of_nonneg_right hfrac henvnn'
+    _ ≤ C * Real.exp (-c * t) / Real.sqrt (1 + (s : ℝ))
+          * chernoffEnv (1 + (s : ℝ)) (c * δ) := by
+        apply mul_le_mul_of_nonneg_left henv
+        positivity
+
 /-- Lemma 7.7 (distribution of first passage location): the first-passage
 location is roughly uniform in a `(1+s)^{1/2}`-wide band around
 `(s/4, s)`, with an exponential tail in `l - s`. (7.31) -/
@@ -10462,7 +14246,29 @@ theorem lemma_7_7 :
       firstPassProb s j l ≤
         C * Real.exp (-c * ((l : ℝ) - s)) / Real.sqrt (1 + s) *
           chernoffEnv (1 + s) (c * ((j : ℝ) - s / 4)) := by
-  sorry
+  obtain ⟨C₁, c₁, hC₁, hc₁, h1⟩ := fpTerm_one_bound
+  obtain ⟨C₂, c₂, hC₂, hc₂, h2⟩ := fpTerm_sum_bound
+  refine ⟨C₁ + C₂, min c₁ c₂, by positivity, lt_min hc₁ hc₂, ?_⟩
+  intro s j l hsl
+  rw [firstPassProbFixed_eq_tsum_fpTerm, fpTerm_tsum_split, fpTerm_zero s j l hsl,
+    zero_add]
+  have ht0 : (0 : ℝ) ≤ (l : ℝ) - s := by
+    have h : (s : ℝ) ≤ l := by exact_mod_cast hsl.le
+    linarith
+  have hm1 := bound_mono_rate (C := C₁) (c := min c₁ c₂) (c' := c₁)
+    (t := (l : ℝ) - s) (δ := (j : ℝ) - s / 4) (s := s)
+    hC₁.le (lt_min hc₁ hc₂).le (min_le_left _ _) ht0
+  have hm2 := bound_mono_rate (C := C₂) (c := min c₁ c₂) (c' := c₂)
+    (t := (l : ℝ) - s) (δ := (j : ℝ) - s / 4) (s := s)
+    hC₂.le (lt_min hc₁ hc₂).le (min_le_right _ _) ht0
+  have hsum : fpTerm s 1 j l + (∑' m : ℕ, if 1 ≤ m then fpTerm s (m + 1) j l else 0)
+      ≤ C₁ * Real.exp (-(min c₁ c₂) * ((l : ℝ) - s)) / Real.sqrt (1 + (s : ℝ))
+          * chernoffEnv (1 + (s : ℝ)) (min c₁ c₂ * ((j : ℝ) - s / 4))
+        + C₂ * Real.exp (-(min c₁ c₂) * ((l : ℝ) - s)) / Real.sqrt (1 + (s : ℝ))
+          * chernoffEnv (1 + (s : ℝ)) (min c₁ c₂ * ((j : ℝ) - s / 4)) :=
+    add_le_add (le_trans (h1 s j l hsl) hm1) (le_trans (h2 s j l hsl) hm2)
+  refine le_trans hsum (le_of_eq ?_)
+  ring
 
 /-- (7.35): the recursion for `Q`. -/
 theorem Q_recursion (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) :
