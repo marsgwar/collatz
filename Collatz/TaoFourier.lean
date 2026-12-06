@@ -2218,25 +2218,1797 @@ theorem lemma_7_2 (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) :
     exact le_trans hcos hexp
   exact le_trans hcosle hfinal
 
+/-! ### Helpers for `lemma_7_4` (transplanted 2026-12-06)
+
+Proved in scratch (`Scratch74`) against the restated Option A
+statement; transplanted verbatim. The block is wrapped in a
+`section` so the `attribute [local instance]` below stays scoped
+to these helpers. -/
+
+section Lemma74Helpers
+
+
+/-! ### `signedFract` infrastructure
+
+`signedFract r` is the unique element of `r + ℤ` in `(-1/2, 1/2]`. -/
+
+/-- `signedFract r > -1/2`. -/
+lemma neg_half_lt_signedFract (r : ℚ) : -1 / 2 < signedFract r := by
+  unfold signedFract
+  by_cases h : Int.fract r ≤ 1 / 2
+  · rw [ite_eq_left h]
+    have := Int.fract_nonneg r
+    linarith
+  · rw [ite_eq_right h]
+    have := Int.fract_lt_one r
+    linarith
+
+/-- `signedFract r ≤ 1/2`. -/
+lemma signedFract_le_half (r : ℚ) : signedFract r ≤ 1 / 2 := by
+  unfold signedFract
+  by_cases h : Int.fract r ≤ 1 / 2
+  · rw [ite_eq_left h]; exact h
+  · rw [ite_eq_right h]
+    have := Int.fract_lt_one r
+    linarith
+
+/-- `r` differs from `signedFract r` by an integer. -/
+lemma exists_int_eq_signedFract_add (r : ℚ) :
+    ∃ k : ℤ, r = signedFract r + k := by
+  unfold signedFract
+  by_cases h : Int.fract r ≤ 1 / 2
+  · rw [ite_eq_left h]
+    exact ⟨⌊r⌋, by rw [Int.fract]; ring⟩
+  · rw [ite_eq_right h]
+    refine ⟨⌊r⌋ + 1, ?_⟩
+    rw [Int.fract]; push_cast; ring
+
+/-- Uniqueness: an element of `(-1/2, 1/2]` in the coset `r + ℤ` is
+`signedFract r`. -/
+lemma signedFract_eq_of_mem {r s : ℚ} (h1 : -1 / 2 < s) (h2 : s ≤ 1 / 2)
+    (h : ∃ k : ℤ, r = s + k) : signedFract r = s := by
+  obtain ⟨k, hk⟩ := h
+  obtain ⟨m, hm⟩ := exists_int_eq_signedFract_add r
+  have hkm : (k : ℚ) - m = signedFract r - s := by linarith [hm, hk]
+  have hb1 := neg_half_lt_signedFract r
+  have hb2 := signedFract_le_half r
+  have hlt : |(k : ℚ) - m| < 1 := by
+    rw [hkm, abs_lt]; constructor <;> linarith
+  have hkm0 : k - m = 0 := by
+    by_contra hne
+    have h1' : (1 : ℚ) ≤ |(k : ℚ) - m| := by
+      have h2' : (1 : ℤ) ≤ |k - m| := Int.one_le_abs hne
+      have h3' : ((|k - m| : ℤ) : ℚ) = |(k : ℚ) - m| := by push_cast; ring
+      rw [← h3']; exact_mod_cast h2'
+    linarith
+  have hkm' : (k : ℚ) = m := by exact_mod_cast sub_eq_zero.mp hkm0
+  linarith [hm, hk]
+
+/-- `signedFract r = r` for `r ∈ (-1/2, 1/2]`. -/
+lemma signedFract_eq_self {r : ℚ} (h1 : -1 / 2 < r) (h2 : r ≤ 1 / 2) :
+    signedFract r = r :=
+  signedFract_eq_of_mem h1 h2 ⟨0, by simp⟩
+
+/-- `signedFract` is invariant under integer shifts. -/
+lemma signedFract_add_int (r : ℚ) (k : ℤ) :
+    signedFract (r + k) = signedFract r := by
+  obtain ⟨m, hm⟩ := exists_int_eq_signedFract_add r
+  exact signedFract_eq_of_mem (neg_half_lt_signedFract r)
+    (signedFract_le_half r) ⟨m + k, by push_cast; linear_combination hm⟩
+
+/-- No-wrap: multiplying by a natural `F` does not wrap `signedFract`
+provided the product stays strictly inside `(-1/2, 1/2)`.
+(Natural `F` is essential: false for general rational `F`.) -/
+lemma signedFract_nat_mul_of_small (F : ℕ) (r : ℚ)
+    (h : |(F : ℚ) * signedFract r| < 1 / 2) :
+    signedFract ((F : ℚ) * r) = (F : ℚ) * signedFract r := by
+  obtain ⟨k, hk⟩ := exists_int_eq_signedFract_add r
+  refine signedFract_eq_of_mem ?_ ?_ ⟨(F : ℤ) * k, ?_⟩
+  · have := neg_lt_of_abs_lt h; linarith
+  · have := lt_of_abs_lt h; linarith
+  · push_cast
+    linear_combination (F : ℚ) * hk
+
+/-- Congruence form: `signedFract (F * r) ≡ F * signedFract r (mod ℤ)`
+for natural `F`. -/
+lemma signedFract_nat_mul_sub (F : ℕ) (r : ℚ) :
+    ∃ k : ℤ, signedFract ((F : ℚ) * r) = (F : ℚ) * signedFract r + k := by
+  obtain ⟨k, hk⟩ := exists_int_eq_signedFract_add r
+  obtain ⟨m, hm⟩ := exists_int_eq_signedFract_add ((F : ℚ) * r)
+  refine ⟨(F : ℤ) * k - m, ?_⟩
+  have hcast : (((F : ℤ) * k - m : ℤ) : ℚ) = (F : ℚ) * (k : ℚ) - (m : ℚ) := by
+    push_cast; ring
+  rw [hcast]
+  have hFr : (F : ℚ) * r = (F : ℚ) * signedFract r + (F : ℚ) * (k : ℚ) := by
+    linear_combination (F : ℚ) * hk
+  linarith [hm, hFr]
+
+/-! ### θ step congruences -/
+
+/-- The element of `ZMod (3^n)` whose signed angle is `theta n ξ j l`. -/
+noncomputable def thetaVal (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) :
+    ZMod (3 ^ n) :=
+  ξ * ((3 : ZMod (3 ^ n)) ^ (2 * j - 2) * twoZPow n (-(l - 1)))
+
+lemma theta_eq_signedFract (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) :
+    theta n ξ j l
+      = signedFract (((thetaVal n ξ j l).val : ℚ) / (3 ^ n : ℚ)) := rfl
+
+lemma neg_half_lt_theta (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) :
+    -1 / 2 < theta n ξ j l :=
+  neg_half_lt_signedFract _
+
+lemma theta_le_half (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) :
+    theta n ξ j l ≤ 1 / 2 :=
+  signedFract_le_half _
+
+/-- `twoZPow` steps up by one factor of 2 (2 is a unit mod `3 ^ n`).
+(Copied from the proof of `chiVal_step_l` in TaoFourier.) -/
+lemma twoZPow_succ (n : ℕ) (k : ℤ) : twoZPow n (k + 1) = 2 * twoZPow n k := by
+  have h2unit : IsUnit (2 : ZMod (3 ^ n)) := by
+    rw [show (2 : ZMod (3 ^ n)) = ((2 : ℕ) : ZMod (3 ^ n)) by norm_cast]
+    rw [ZMod.isUnit_iff_coprime]
+    exact (Nat.coprime_two_right.mpr (Odd.pow (by decide : Odd 3))).symm
+  have h2inv : (2 : ZMod (3 ^ n)) * (2 : ZMod (3 ^ n))⁻¹ = 1 :=
+    ZMod.mul_inv_of_unit _ h2unit
+  by_cases hk : 0 ≤ k
+  · obtain ⟨m, rfl⟩ : ∃ m : ℕ, k = (m : ℤ) := ⟨k.toNat, by omega⟩
+    have h1 : ((m : ℤ) + 1) = ((m + 1 : ℕ) : ℤ) := by push_cast; ring
+    rw [h1]
+    unfold twoZPow
+    rw [ite_eq_left (by exact_mod_cast Nat.zero_le (m + 1)),
+      ite_eq_left (by exact_mod_cast Nat.zero_le m),
+      Int.natAbs_natCast, Int.natAbs_natCast, pow_succ]
+    ring
+  · by_cases hk1 : k = -1
+    · subst hk1
+      have e0 : twoZPow n ((-1 : ℤ) + 1) = 1 := by
+        have h01 : (-1 : ℤ) + 1 = 0 := by norm_num
+        rw [h01]
+        unfold twoZPow
+        rw [ite_eq_left (le_refl (0 : ℤ))]
+        simp
+      have e1 : twoZPow n (-1 : ℤ) = (2 : ZMod (3 ^ n))⁻¹ := by
+        unfold twoZPow
+        rw [ite_eq_right (by norm_num : ¬ (0 : ℤ) ≤ -1)]
+        simp
+      rw [e0, e1]
+      exact h2inv.symm
+    · obtain ⟨m, rfl, hm2⟩ : ∃ m : ℕ, k = -((m : ℤ)) ∧ 2 ≤ m := by
+        refine ⟨(-k).toNat, by omega, by omega⟩
+      have h1 : (-((m : ℤ)) + 1) = -(((m - 1 : ℕ) : ℤ)) := by
+        omega
+      rw [h1]
+      unfold twoZPow
+      rw [ite_eq_right (by omega : ¬ (0 : ℤ) ≤ -(((m - 1 : ℕ) : ℤ))),
+        ite_eq_right (by omega : ¬ (0 : ℤ) ≤ -((m : ℤ)))]
+      rw [Int.natAbs_neg, Int.natAbs_natCast, Int.natAbs_neg, Int.natAbs_natCast]
+      have hpow : (2 : ZMod (3 ^ n))⁻¹ ^ m
+          = (2 : ZMod (3 ^ n))⁻¹ ^ (m - 1) * (2 : ZMod (3 ^ n))⁻¹ := by
+        conv_lhs => rw [show m = (m - 1) + 1 by omega, pow_succ]
+      rw [hpow, show (2 : ZMod (3 ^ n)) * ((2 : ZMod (3 ^ n))⁻¹ ^ (m - 1) * (2 : ZMod (3 ^ n))⁻¹)
+          = (2 : ZMod (3 ^ n))⁻¹ ^ (m - 1) * ((2 : ZMod (3 ^ n)) * (2 : ZMod (3 ^ n))⁻¹) by ring,
+        h2inv, mul_one]
+
+lemma thetaVal_succ_j (n : ℕ) (ξ : ZMod (3 ^ n)) {j : ℕ} (hj : 1 ≤ j)
+    (l : ℤ) : thetaVal n ξ (j + 1) l = 9 * thetaVal n ξ j l := by
+  have h9 : (3 : ZMod (3 ^ n)) ^ (2 * (j + 1) - 2)
+      = 9 * (3 : ZMod (3 ^ n)) ^ (2 * j - 2) := by
+    have he : 2 * (j + 1) - 2 = (2 * j - 2) + 2 := by omega
+    rw [he, pow_add, show (3 : ZMod (3 ^ n)) ^ 2 = 9 by norm_num]
+    ring
+  unfold thetaVal
+  rw [h9]; ring
+
+lemma thetaVal_pred_l (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) :
+    thetaVal n ξ j (l - 1) = 2 * thetaVal n ξ j l := by
+  have h1 : (-((l - 1) - 1) : ℤ) = -(l - 1) + 1 := by ring
+  unfold thetaVal
+  rw [h1, twoZPow_succ]; ring
+
+/-- Multiplying the underlying `ZMod (3^n)` element by a natural `m`
+multiplies the angle argument by `m`, up to an integer shift. -/
+lemma signedFract_val_nat_mul (n m : ℕ) (v : ZMod (3 ^ n)) :
+    signedFract ((((m : ZMod (3 ^ n)) * v).val : ℚ) / (3 ^ n : ℚ))
+      = signedFract ((m : ℚ) * ((v.val : ℚ) / (3 ^ n : ℚ))) := by
+  have hN : NeZero (3 ^ n) := ⟨pow_ne_zero n (by norm_num)⟩
+  have h1 : (m : ZMod (3 ^ n)) * v = ((m * v.val : ℕ) : ZMod (3 ^ n)) := by
+    conv_lhs => rw [← ZMod.natCast_zmod_val v]
+    push_cast
+    ring
+  rw [h1, ZMod.val_natCast]
+  have h2 : (m : ℚ) * ((v.val : ℚ) / (3 ^ n : ℚ))
+      = (((m * v.val) % 3 ^ n : ℕ) : ℚ) / (3 ^ n : ℚ)
+        + ((((m * v.val) / 3 ^ n : ℕ) : ℤ) : ℚ) := by
+    have hN' : (3 : ℚ) ^ n ≠ 0 := by positivity
+    have hdiv : ((m * v.val : ℕ) : ℚ)
+        = (((m * v.val) % 3 ^ n : ℕ) : ℚ)
+          + (3 ^ n : ℚ) * (((m * v.val) / 3 ^ n : ℕ) : ℚ) := by
+      have h := (Nat.mod_add_div (m * v.val) (3 ^ n)).symm
+      have h' : ((m * v.val : ℕ) : ℚ)
+          = (((m * v.val) % 3 ^ n + 3 ^ n * ((m * v.val) / 3 ^ n) : ℕ) : ℚ) := by
+        exact_mod_cast h
+      rw [h']
+      push_cast
+      ring
+    rw [← mul_div_assoc,
+      show (m : ℚ) * (v.val : ℚ) = ((m * v.val : ℕ) : ℚ) by push_cast; ring,
+      hdiv]
+    rw [add_div, mul_div_cancel_left₀ _ hN']
+    norm_cast
+  rw [h2, signedFract_add_int]
+
+/-- (7.13) for `theta`: stepping `j` up multiplies the angle by 9 mod ℤ. -/
+lemma theta_succ_j (n : ℕ) (ξ : ZMod (3 ^ n)) {j : ℕ} (hj : 1 ≤ j) (l : ℤ) :
+    ∃ k : ℤ, theta n ξ (j + 1) l = 9 * theta n ξ j l + k := by
+  obtain ⟨k, hk⟩ := signedFract_nat_mul_sub 9
+    (((thetaVal n ξ j l).val : ℚ) / (3 ^ n : ℚ))
+  refine ⟨k, ?_⟩
+  rw [theta_eq_signedFract, theta_eq_signedFract, thetaVal_succ_j n ξ hj l,
+    show (9 : ZMod (3 ^ n)) = ((9 : ℕ) : ZMod (3 ^ n)) by norm_cast,
+    signedFract_val_nat_mul, hk]
+  norm_num
+
+/-- (7.14) for `theta`: stepping `l` down multiplies the angle by 2 mod ℤ. -/
+lemma theta_pred_l (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) :
+    ∃ k : ℤ, theta n ξ j (l - 1) = 2 * theta n ξ j l + k := by
+  obtain ⟨k, hk⟩ := signedFract_nat_mul_sub 2
+    (((thetaVal n ξ j l).val : ℚ) / (3 ^ n : ℚ))
+  refine ⟨k, ?_⟩
+  rw [theta_eq_signedFract, theta_eq_signedFract, thetaVal_pred_l n ξ j l,
+    show (2 : ZMod (3 ^ n)) = ((2 : ℕ) : ZMod (3 ^ n)) by norm_cast,
+    signedFract_val_nat_mul, hk]
+  norm_num
+
+/-- Iterated `j`-step: `theta (j+d) ≡ 9^d · theta j (mod ℤ)`. -/
+lemma theta_add_j (n : ℕ) (ξ : ZMod (3 ^ n)) {j : ℕ} (hj : 1 ≤ j) (l : ℤ)
+    (d : ℕ) :
+    ∃ k : ℤ, theta n ξ (j + d) l = (9 ^ d : ℚ) * theta n ξ j l + k := by
+  induction d with
+  | zero => exact ⟨0, by simp⟩
+  | succ d ih =>
+    obtain ⟨k, hk⟩ := ih
+    obtain ⟨k', hk'⟩ := theta_succ_j n ξ (show 1 ≤ j + d by omega) l
+    refine ⟨9 * k + k', ?_⟩
+    have h1 : j + (d + 1) = (j + d) + 1 := by ring
+    rw [h1, hk', hk, pow_succ]
+    push_cast
+    ring
+
+/-- Iterated `l`-step: `theta (l-d) ≡ 2^d · theta l (mod ℤ)`. -/
+lemma theta_sub_l (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) (d : ℕ) :
+    ∃ k : ℤ, theta n ξ j (l - d) = (2 ^ d : ℚ) * theta n ξ j l + k := by
+  induction d with
+  | zero => exact ⟨0, by simp⟩
+  | succ d ih =>
+    obtain ⟨k, hk⟩ := ih
+    obtain ⟨k', hk'⟩ := theta_pred_l n ξ j (l - d)
+    refine ⟨2 * k + k', ?_⟩
+    have h1 : l - ((d + 1 : ℕ) : ℤ) = (l - d) - 1 := by push_cast; ring
+    rw [h1, hk', hk, pow_succ]
+    push_cast
+    ring
+
+/-- (7.12): `theta j' l' ≡ 9^(j'-j) · 2^(l-l') · theta j l (mod ℤ)`
+for `j ≤ j'`, `l' ≤ l`. -/
+lemma theta_iter (n : ℕ) (ξ : ZMod (3 ^ n)) {j j' : ℕ} {l l' : ℤ}
+    (hj : 1 ≤ j) (hjj : j ≤ j') (hll : l' ≤ l) :
+    ∃ k : ℤ, theta n ξ j' l'
+      = ((9 ^ (j' - j) * 2 ^ (l - l').toNat : ℕ) : ℚ) * theta n ξ j l + k := by
+  obtain ⟨k1, hk1⟩ := theta_add_j n ξ hj l' (j' - j)
+  obtain ⟨k2, hk2⟩ := theta_sub_l n ξ j l (l - l').toNat
+  have hl : l - ((l - l').toNat : ℤ) = l' := by
+    rw [Int.toNat_of_nonneg (by omega : (0 : ℤ) ≤ l - l')]
+    ring
+  rw [hl] at hk2
+  have hjj' : j + (j' - j) = j' := by omega
+  rw [hjj'] at hk1
+  refine ⟨(9 ^ (j' - j) : ℤ) * k2 + k1, ?_⟩
+  rw [hk1, hk2]
+  push_cast
+  ring
+
+/-! ### No-wrap corollaries -/
+
+/-- If `s = t + k` with `s ∈ (-1/2, 1/2]`, `|t| < 1/2`, `k : ℤ`, then
+`k = 0`. -/
+lemma int_eq_zero_of_mem {s t : ℚ} {k : ℤ} (h : s = t + k)
+    (hs1 : -1 / 2 < s) (hs2 : s ≤ 1 / 2) (ht : |t| < 1 / 2) : k = 0 := by
+  by_contra hne
+  have h1' : (1 : ℚ) ≤ |(k : ℚ)| := by
+    have h2' : (1 : ℤ) ≤ |k| := Int.one_le_abs hne
+    have h3' : ((|k| : ℤ) : ℚ) = |(k : ℚ)| := by push_cast; ring
+    rw [← h3']; exact_mod_cast h2'
+  have hlt : |(k : ℚ)| < 1 := by
+    have e : (k : ℚ) = s - t := by linarith [h]
+    rw [e]
+    calc |s - t| ≤ |s| + |t| := abs_sub s t
+      _ < 1 / 2 + 1 / 2 := by
+          apply add_lt_add_of_le_of_lt _ ht
+          rw [abs_le]; constructor <;> linarith
+      _ = 1 := by norm_num
+  linarith
+
+/-- No-wrap `j`-step. Strict `< 1/18` is needed: at `theta = -1/18`,
+`9 * theta = -1/2` wraps to `+1/2`. Black points (`|theta| ≤ 1/100`)
+are well inside. -/
+lemma theta_succ_j_of_small (n : ℕ) (ξ : ZMod (3 ^ n)) {j : ℕ} (hj : 1 ≤ j)
+    (l : ℤ) (h : |theta n ξ j l| < 1 / 18) :
+    theta n ξ (j + 1) l = 9 * theta n ξ j l := by
+  obtain ⟨k, hk⟩ := theta_succ_j n ξ hj l
+  have h9 : |9 * theta n ξ j l| < 1 / 2 := by
+    rw [abs_mul]
+    norm_num
+    linarith [h]
+  have hk0 := int_eq_zero_of_mem hk (neg_half_lt_theta n ξ (j + 1) l)
+    (theta_le_half n ξ (j + 1) l) h9
+  rw [hk, hk0]; simp
+
+/-- No-wrap `l`-step. Strict `< 1/4` for the same boundary reason. -/
+lemma theta_pred_l_of_small (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (h : |theta n ξ j l| < 1 / 4) :
+    theta n ξ j (l - 1) = 2 * theta n ξ j l := by
+  obtain ⟨k, hk⟩ := theta_pred_l n ξ j l
+  have h2 : |2 * theta n ξ j l| < 1 / 2 := by
+    rw [abs_mul]
+    norm_num
+    linarith [h]
+  have hk0 := int_eq_zero_of_mem hk (neg_half_lt_theta n ξ j (l - 1))
+    (theta_le_half n ξ j (l - 1)) h2
+  rw [hk, hk0]; simp
+
+/-- No-wrap iterated step (signed form): if
+`F * |theta j l| < 1/2` for `F = 9^(j'-j) · 2^(l-l')`, then
+`theta j' l' = F * theta j l` exactly. -/
+lemma theta_iter_of_small (n : ℕ) (ξ : ZMod (3 ^ n)) {j j' : ℕ} {l l' : ℤ}
+    (hj : 1 ≤ j) (hjj : j ≤ j') (hll : l' ≤ l)
+    (h : ((9 ^ (j' - j) * 2 ^ (l - l').toNat : ℕ) : ℚ)
+        * |theta n ξ j l| < 1 / 2) :
+    theta n ξ j' l'
+      = ((9 ^ (j' - j) * 2 ^ (l - l').toNat : ℕ) : ℚ) * theta n ξ j l := by
+  obtain ⟨k, hk⟩ := theta_iter n ξ hj hjj hll
+  have hF : (0 : ℚ)
+      ≤ ((9 ^ (j' - j) * 2 ^ (l - l').toNat : ℕ) : ℚ) := by positivity
+  have ht : |((9 ^ (j' - j) * 2 ^ (l - l').toNat : ℕ) : ℚ)
+      * theta n ξ j l| < 1 / 2 := by
+    rw [abs_mul, abs_of_nonneg hF]; exact h
+  have hk0 := int_eq_zero_of_mem hk (neg_half_lt_theta n ξ j' l')
+    (theta_le_half n ξ j' l') ht
+  rw [hk, hk0]; simp
+
+/-- No-wrap iterated step (absolute-value form). -/
+lemma theta_abs_iter (n : ℕ) (ξ : ZMod (3 ^ n)) {j j' : ℕ} {l l' : ℤ}
+    (hj : 1 ≤ j) (hjj : j ≤ j') (hll : l' ≤ l)
+    (h : ((9 ^ (j' - j) * 2 ^ (l - l').toNat : ℕ) : ℚ)
+        * |theta n ξ j l| < 1 / 2) :
+    |theta n ξ j' l'|
+      = ((9 ^ (j' - j) * 2 ^ (l - l').toNat : ℕ) : ℚ) * |theta n ξ j l| := by
+  rw [theta_iter_of_small n ξ hj hjj hll h, abs_mul,
+    abs_of_nonneg (by positivity)]
+
+/-! ### Step 2: claims (i)-(iii) at `ε = 1/100` and row propagation
+
+At `ε = 1/100` black and weakly black coincide, so claim (i) is
+trivial; claims (ii) and (iii) follow from (7.15) plus the no-wrap
+step lemmas. -/
+
+lemma abs_signedFract_le_half (r : ℚ) : |signedFract r| ≤ 1 / 2 :=
+  abs_le.mpr ⟨by linarith [neg_half_lt_signedFract r],
+    signedFract_le_half r⟩
+
+/-- `signedFract r` is the representative of `r + ℤ` closest to `0`,
+so its absolute value does not exceed `|r|`. -/
+lemma abs_signedFract_le (r : ℚ) : |signedFract r| ≤ |r| := by
+  by_cases h : |signedFract r| ≤ |r|
+  · exact h
+  · push Not at h
+    have hr : |r| < 1 / 2 := lt_of_lt_of_le h (abs_signedFract_le_half r)
+    have hself : signedFract r = r :=
+      signedFract_eq_self (by linarith [neg_lt_of_abs_lt hr])
+        (le_of_abs_le (le_of_lt hr))
+    rw [hself] at h
+    exact absurd h (lt_irrefl _)
+
+/-- `isBlack` in rational form: `|theta| ≤ 1/100` in `ℚ`
+(the definition coerces to `ℝ` against `fourierEps = 1/100`). -/
+lemma isBlack_iff {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ} :
+    isBlack n ξ j l ↔ |theta n ξ j l| ≤ 1 / 100 := by
+  unfold isBlack fourierEps
+  rw [show ((1 : ℝ) / 100) = ((1 / 100 : ℚ) : ℝ) by push_cast; norm_num,
+    Rat.cast_le]
+
+/-- (7.15): `theta (j, l) ≡ theta (j+1, l) - 4 * theta (j, l-1)`
+mod `ℤ` (since `9θ - 4·(2θ) = θ`), and `signedFract` only shrinks
+absolute values. -/
+lemma theta_abs_le_715 (n : ℕ) (ξ : ZMod (3 ^ n)) {j : ℕ} (hj : 1 ≤ j)
+    (l : ℤ) :
+    |theta n ξ j l|
+      ≤ |theta n ξ (j + 1) l| + 4 * |theta n ξ j (l - 1)| := by
+  obtain ⟨k1, hk1⟩ := theta_succ_j n ξ hj l
+  obtain ⟨k2, hk2⟩ := theta_pred_l n ξ j l
+  have hsf : signedFract (theta n ξ (j + 1) l - 4 * theta n ξ j (l - 1))
+      = theta n ξ j l :=
+    signedFract_eq_of_mem (neg_half_lt_theta n ξ j l)
+      (theta_le_half n ξ j l)
+      ⟨k1 - 4 * k2, by push_cast; linear_combination hk1 - 4 * hk2⟩
+  have h4 : |(4 : ℚ) * theta n ξ j (l - 1)|
+      = 4 * |theta n ξ j (l - 1)| := by
+    rw [abs_mul]; norm_num
+  calc |theta n ξ j l|
+      = |signedFract (theta n ξ (j + 1) l
+          - 4 * theta n ξ j (l - 1))| := by rw [hsf]
+    _ ≤ |theta n ξ (j + 1) l - 4 * theta n ξ j (l - 1)| :=
+        abs_signedFract_le _
+    _ ≤ |theta n ξ (j + 1) l| + 4 * |theta n ξ j (l - 1)| :=
+        le_trans (abs_sub _ _) (by rw [h4])
+
+/-- Claim (ii), quantitative form: black at `(j+1, l)` and `(j, l-1)`
+forces `|theta (j, l)| ≤ 1/200`. Via (7.15),
+`|theta (j, l)| ≤ 1/20 < 1/4`, so the `l`-step does not wrap:
+`theta (j, l-1) = 2 * theta (j, l)`. -/
+lemma abs_theta_le_of_black_succ_pred (n : ℕ) (ξ : ZMod (3 ^ n))
+    {j : ℕ} (hj : 1 ≤ j) (l : ℤ)
+    (h1 : isBlack n ξ (j + 1) l) (h2 : isBlack n ξ j (l - 1)) :
+    |theta n ξ j l| ≤ 1 / 200 := by
+  have h1' := isBlack_iff.mp h1
+  have h2' := isBlack_iff.mp h2
+  have h715 := theta_abs_le_715 n ξ hj l
+  have hsmall : |theta n ξ j l| < 1 / 4 := by linarith
+  have hstep := theta_pred_l_of_small n ξ j l hsmall
+  rw [hstep, abs_mul] at h2'
+  norm_num at h2'
+  linarith
+
+/-- Claim (ii): `(j+1, l)` and `(j, l-1)` black implies `(j, l)`
+black. -/
+lemma claim_ii (n : ℕ) (ξ : ZMod (3 ^ n)) {j : ℕ} (hj : 1 ≤ j) (l : ℤ)
+    (h1 : isBlack n ξ (j + 1) l) (h2 : isBlack n ξ j (l - 1)) :
+    isBlack n ξ j l :=
+  isBlack_iff.mpr (le_trans
+    (abs_theta_le_of_black_succ_pred n ξ hj l h1 h2) (by norm_num))
+
+/-- Claim (iii), quantitative form: black at `(j-1, l)` and
+`(j, l-1)` (with `2 ≤ j`) forces `|theta (j, l)| ≤ 1/200`.
+The `j`-step from `j-1` does not wrap (`1/100 < 1/18`), so
+`|theta (j, l)| ≤ 9/100 < 1/4` and the `l`-step does not wrap
+either. -/
+lemma abs_theta_le_of_black_pred_pred (n : ℕ) (ξ : ZMod (3 ^ n))
+    {j : ℕ} (hj : 2 ≤ j) (l : ℤ)
+    (h1 : isBlack n ξ (j - 1) l) (h2 : isBlack n ξ j (l - 1)) :
+    |theta n ξ j l| ≤ 1 / 200 := by
+  have h1' := isBlack_iff.mp h1
+  have h2' := isBlack_iff.mp h2
+  have hstep1 : theta n ξ j l = 9 * theta n ξ (j - 1) l := by
+    have h := theta_succ_j_of_small n ξ (j := j - 1) (by omega) l
+      (by linarith)
+    rwa [show j - 1 + 1 = j by omega] at h
+  have h9 : |theta n ξ j l| = 9 * |theta n ξ (j - 1) l| := by
+    rw [hstep1, abs_mul]; norm_num
+  have hsmall : |theta n ξ j l| < 1 / 4 := by linarith
+  have hstep2 := theta_pred_l_of_small n ξ j l hsmall
+  rw [hstep2, abs_mul] at h2'
+  norm_num at h2'
+  linarith
+
+/-- Claim (iii): `(j-1, l)` and `(j, l-1)` black (with `2 ≤ j`)
+implies `(j, l)` black. -/
+lemma claim_iii (n : ℕ) (ξ : ZMod (3 ^ n)) {j : ℕ} (hj : 2 ≤ j) (l : ℤ)
+    (h1 : isBlack n ξ (j - 1) l) (h2 : isBlack n ξ j (l - 1)) :
+    isBlack n ξ j l :=
+  isBlack_iff.mpr (le_trans
+    (abs_theta_le_of_black_pred_pred n ξ hj l h1 h2) (by norm_num))
+
+/-- Row propagation leftward via claim (ii): a black seed at
+`(j+d, l)` plus the row `l-1` black on `[j, j+d)` makes `(j, l)`
+black. -/
+lemma isBlack_propagate_left (n : ℕ) (ξ : ZMod (3 ^ n)) {j : ℕ}
+    (hj : 1 ≤ j) (l : ℤ) (d : ℕ)
+    (hseed : isBlack n ξ (j + d) l)
+    (hrow : ∀ i : ℕ, i < d → isBlack n ξ (j + i) (l - 1)) :
+    isBlack n ξ j l := by
+  revert hseed hrow
+  induction d with
+  | zero =>
+    intro hseed _
+    simpa using hseed
+  | succ d ih =>
+    intro hseed hrow
+    have hmid : isBlack n ξ (j + d) l := by
+      refine claim_ii n ξ (j := j + d) (by omega) l ?_ (hrow d (by omega))
+      rwa [show j + d + 1 = j + (d + 1) by omega]
+    exact ih hmid (fun i hi => hrow i (by omega))
+
+/-- Row propagation rightward via claim (iii): a black seed at
+`(j, l)` plus the row `l-1` black on `(j, j+d]` makes `(j+d, l)`
+black. -/
+lemma isBlack_propagate_right (n : ℕ) (ξ : ZMod (3 ^ n)) {j : ℕ}
+    (hj : 1 ≤ j) (l : ℤ) (d : ℕ)
+    (hseed : isBlack n ξ j l)
+    (hrow : ∀ i : ℕ, 1 ≤ i → i ≤ d → isBlack n ξ (j + i) (l - 1)) :
+    isBlack n ξ (j + d) l := by
+  revert hrow
+  induction d with
+  | zero =>
+    intro _
+    simpa using hseed
+  | succ d ih =>
+    intro hrow
+    have hprev : isBlack n ξ (j + d) l :=
+      ih (fun i hi1 hi2 => hrow i hi1 (by omega))
+    have h := claim_iii n ξ (j := j + d + 1) (by omega) l ?_ ?_
+    · rwa [show j + (d + 1) = j + d + 1 by omega]
+    · rwa [show j + d + 1 - 1 = j + d by omega]
+    · have hlast := hrow (d + 1) (by omega) (le_refl _)
+      rwa [show j + (d + 1) = j + d + 1 by omega] at hlast
+
+/-- At a black point the `l`-step does not wrap. -/
+lemma theta_pred_l_of_black (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (h : isBlack n ξ j l) :
+    theta n ξ j (l - 1) = 2 * theta n ξ j l :=
+  theta_pred_l_of_small n ξ j l
+    (by have h' := isBlack_iff.mp h; linarith)
+
+/-- A point with `|theta| ≤ 1/200` has `(j, l-1)` black. -/
+lemma isBlack_pred_l_of_abs_le (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ)
+    (l : ℤ) (h : |theta n ξ j l| ≤ 1 / 200) :
+    isBlack n ξ j (l - 1) := by
+  have hstep := theta_pred_l_of_small n ξ j l (by linarith)
+  apply isBlack_iff.mpr
+  rw [hstep, abs_mul]
+  norm_num
+  linarith
+
+/-- A point with `|theta| ≤ 1/900` (and `1 ≤ j`) has `(j+1, l)`
+black. -/
+lemma isBlack_succ_j_of_abs_le (n : ℕ) (ξ : ZMod (3 ^ n)) {j : ℕ}
+    (hj : 1 ≤ j) (l : ℤ) (h : |theta n ξ j l| ≤ 1 / 900) :
+    isBlack n ξ (j + 1) l := by
+  have hstep := theta_succ_j_of_small n ξ hj l (by linarith)
+  apply isBlack_iff.mpr
+  rw [hstep, abs_mul]
+  norm_num
+  linarith
+
+/-! ### Step 3: quantization (7.16) -/
+
+/-- `val` of a natural multiple in `ZMod (3^n)`. -/
+lemma val_natCast_mul (n m : ℕ) (w : ZMod (3 ^ n)) :
+    (((m : ZMod (3 ^ n)) * w).val) = (m * w.val) % 3 ^ n := by
+  have h2 : (m : ZMod (3 ^ n)) * w = ((m * w.val : ℕ) : ZMod (3 ^ n)) := by
+    conv_lhs => rw [← ZMod.natCast_zmod_val w]
+    push_cast; ring
+  haveI : NeZero (3 ^ n) := ⟨pow_ne_zero n (by norm_num)⟩
+  rw [h2, ZMod.val_natCast]
+
+/-- `val % 3` is multiplicative in `ZMod (3^n)` for `n ≥ 1`. -/
+lemma val_mul_mod_three {n : ℕ} (hn : 1 ≤ n) (a b : ZMod (3 ^ n)) :
+    (a * b).val % 3 = (a.val % 3) * (b.val % 3) % 3 := by
+  have h1 : (a * b).val = (a.val * b.val) % 3 ^ n := by
+    have h2 : a * b = ((a.val * b.val : ℕ) : ZMod (3 ^ n)) := by
+      conv_lhs => rw [← ZMod.natCast_zmod_val a, ← ZMod.natCast_zmod_val b]
+      push_cast; ring
+    haveI : NeZero (3 ^ n) := ⟨pow_ne_zero n (by norm_num)⟩
+    rw [h2, ZMod.val_natCast]
+  rw [h1, Nat.mod_mod_of_dvd _ (dvd_pow_self 3 (by omega : n ≠ 0)),
+    Nat.mul_mod]
+
+/-- `2` is a unit mod `3^n`. -/
+lemma isUnit_two_zmod (n : ℕ) : IsUnit (2 : ZMod (3 ^ n)) := by
+  rw [show (2 : ZMod (3 ^ n)) = ((2 : ℕ) : ZMod (3 ^ n)) by norm_num,
+    ZMod.isUnit_iff_coprime]
+  exact (by decide : Nat.Coprime 2 3).pow_right n
+
+/-- `twoZPow n k` is a unit mod `3^n`. -/
+lemma isUnit_twoZPow (n : ℕ) (k : ℤ) : IsUnit (twoZPow n k) := by
+  unfold twoZPow
+  split_ifs
+  · exact (isUnit_two_zmod n).pow _
+  · apply IsUnit.pow
+    rw [isUnit_iff_exists]
+    exact ⟨2, ZMod.inv_mul_of_unit 2 (isUnit_two_zmod n),
+      ZMod.mul_inv_of_unit 2 (isUnit_two_zmod n)⟩
+
+/-- A unit mod `3^n` (`n ≥ 1`) has `val % 3 ≠ 0`. -/
+lemma val_mod_three_ne_zero_of_isUnit {n : ℕ} (hn : 1 ≤ n)
+    {u : ZMod (3 ^ n)} (hu : IsUnit u) : u.val % 3 ≠ 0 := by
+  obtain ⟨v, hv, -⟩ := isUnit_iff_exists.mp hu
+  intro h0
+  have h := val_mul_mod_three hn u v
+  rw [hv, h0] at h
+  simp only [Nat.zero_mul, Nat.zero_mod] at h
+  have hval : (1 : ZMod (3 ^ n)).val = 1 := by
+    rw [show (1 : ZMod (3 ^ n)) = ((1 : ℕ) : ZMod (3 ^ n)) by norm_num]
+    haveI : NeZero (3 ^ n) := ⟨pow_ne_zero n (by norm_num)⟩
+    rw [ZMod.val_natCast]
+    apply Nat.mod_eq_of_lt
+    calc 1 < 3 := by norm_num
+      _ = 3 ^ 1 := by norm_num
+      _ ≤ 3 ^ n := Nat.pow_le_pow_right (by norm_num) hn
+  rw [hval] at h
+  norm_num at h
+
+/-- Product of elements with `val % 3 ≠ 0` again has `val % 3 ≠ 0`. -/
+lemma mul_val_mod_three_ne_zero {n : ℕ} (hn : 1 ≤ n) {a b : ZMod (3 ^ n)}
+    (ha : a.val % 3 ≠ 0) (hb : b.val % 3 ≠ 0) : (a * b).val % 3 ≠ 0 := by
+  rw [val_mul_mod_three hn a b]
+  have ha3 : a.val % 3 = 1 ∨ a.val % 3 = 2 := by
+    have := Nat.mod_lt a.val (by norm_num : 0 < 3); omega
+  have hb3 : b.val % 3 = 1 ∨ b.val % 3 = 2 := by
+    have := Nat.mod_lt b.val (by norm_num : 0 < 3); omega
+  rcases ha3 with h | h <;> rcases hb3 with h' | h' <;> rw [h, h'] <;> norm_num
+
+/-- Scaling `thetaVal` by `3^(n+1-2j)` gives `3^(n-1)` times a unit-ish
+factor `ξ * twoZPow` (for `1 ≤ j`, `2j ≤ n`). -/
+lemma thetaVal_scaled_eq {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} (hj : 1 ≤ j)
+    (hjn : j ≤ n / 2) (l : ℤ) :
+    ((3 ^ (n + 1 - 2 * j) : ℕ) : ZMod (3 ^ n)) * thetaVal n ξ j l
+      = ((3 ^ (n - 1) : ℕ) : ZMod (3 ^ n)) * (ξ * twoZPow n (-(l - 1))) := by
+  have h2j : 2 * j ≤ n := by omega
+  unfold thetaVal
+  push_cast
+  have hpow : (3 : ZMod (3 ^ n)) ^ (n + 1 - 2 * j)
+        * (3 : ZMod (3 ^ n)) ^ (2 * j - 2)
+      = (3 : ZMod (3 ^ n)) ^ (n - 1) := by
+    rw [← pow_add]; congr 1; omega
+  calc (3 : ZMod (3 ^ n)) ^ (n + 1 - 2 * j)
+        * (ξ * ((3 : ZMod (3 ^ n)) ^ (2 * j - 2) * twoZPow n (-(l - 1))))
+      = ((3 : ZMod (3 ^ n)) ^ (n + 1 - 2 * j)
+          * (3 : ZMod (3 ^ n)) ^ (2 * j - 2))
+        * (ξ * twoZPow n (-(l - 1))) := by ring
+    _ = (3 : ZMod (3 ^ n)) ^ (n - 1) * (ξ * twoZPow n (-(l - 1))) := by
+        rw [hpow]
+
+/-- The scaled element has `val = 3^(n-1)` or `2 * 3^(n-1)`: since
+`ξ.val % 3 ≠ 0` and `twoZPow` is a unit, `(ξ * twoZPow).val % 3 ∈ {1,2}`,
+and `(3^(n-1) * w.val) % 3^n = 3^(n-1) * (w.val % 3)`. -/
+lemma thetaVal_scaled_val {n : ℕ} {ξ : ZMod (3 ^ n)} (hξ : ξ.val % 3 ≠ 0)
+    {j : ℕ} (hj : 1 ≤ j) (hjn : j ≤ n / 2) (l : ℤ) :
+    ∃ m : ℕ, (m = 1 ∨ m = 2) ∧
+      (((3 ^ (n + 1 - 2 * j) : ℕ) : ZMod (3 ^ n)) * thetaVal n ξ j l).val
+        = 3 ^ (n - 1) * m := by
+  have h2j : 2 * j ≤ n := by omega
+  have hn : 1 ≤ n := by omega
+  set w := ξ * twoZPow n (-(l - 1)) with hwdef
+  have hw : w.val % 3 ≠ 0 :=
+    mul_val_mod_three_ne_zero hn hξ
+      (val_mod_three_ne_zero_of_isUnit hn (isUnit_twoZPow n _))
+  have hw3 : w.val % 3 = 1 ∨ w.val % 3 = 2 := by
+    have := Nat.mod_lt w.val (by norm_num : 0 < 3); omega
+  refine ⟨w.val % 3, hw3, ?_⟩
+  rw [thetaVal_scaled_eq hj hjn l, val_natCast_mul]
+  have hdecomp : 3 ^ (n - 1) * w.val
+      = 3 ^ (n - 1) * (w.val % 3) + 3 ^ n * (w.val / 3) := by
+    conv_lhs => rw [← Nat.mod_add_div w.val 3]
+    rw [mul_add]
+    congr 1
+    rw [← mul_assoc, ← pow_succ]
+    congr 2
+    omega
+  rw [hdecomp, Nat.add_mul_mod_self_left]
+  apply Nat.mod_eq_of_lt
+  calc 3 ^ (n - 1) * (w.val % 3) < 3 ^ (n - 1) * 3 := by
+        gcongr
+        exact Nat.mod_lt _ (by norm_num)
+    _ = 3 ^ n := by rw [← pow_succ]; congr 1; omega
+
+/-- The scaled angle is `±1/3` mod `ℤ`: `|signedFract (val / 3^n)| = 1/3`
+for the scaled element `3^(n+1-2j) * thetaVal`. -/
+lemma abs_signedFract_scaled_thetaVal {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {j : ℕ} (hj : 1 ≤ j) (hjn : j ≤ n / 2) (l : ℤ) :
+    |signedFract
+      ((((3 ^ (n + 1 - 2 * j) : ℕ) : ZMod (3 ^ n)) * thetaVal n ξ j l).val
+        / (3 ^ n : ℚ))| = 1 / 3 := by
+  have h2j : 2 * j ≤ n := by omega
+  obtain ⟨m, hm, hval⟩ := thetaVal_scaled_val hξ hj hjn l
+  have h3n : (3 : ℚ) ^ n = 3 ^ (n - 1) * 3 := by
+    rw [← pow_succ]; congr 1; omega
+  have hfrac : (((3 ^ (n - 1) * m : ℕ) : ℚ)) / (3 ^ n : ℚ) = (m : ℚ) / 3 := by
+    push_cast
+    rw [h3n, mul_div_mul_left _ _ (pow_ne_zero _ (by norm_num : (3 : ℚ) ≠ 0))]
+  rw [hval, hfrac]
+  have e1 : signedFract (1 / 3 : ℚ) = 1 / 3 :=
+    signedFract_eq_self (by norm_num) (by norm_num)
+  have e2 : signedFract (2 / 3 : ℚ) = -1 / 3 :=
+    signedFract_eq_of_mem (by norm_num) (by norm_num) ⟨1, by norm_num⟩
+  rcases hm with rfl | rfl
+  · norm_num [e1]
+  · norm_num [e2]
+
+/-- Quantization (7.16), lower-bound form: for `ξ.val % 3 ≠ 0`,
+`1 ≤ j`, `j ≤ n/2`, the angle `theta n ξ j l` is a nonzero multiple of
+`1 / 3^(n+2-2j)` in absolute value at least that much. In particular
+`theta n ξ j l ≠ 0`. -/
+lemma theta_abs_ge {n : ℕ} {ξ : ZMod (3 ^ n)} (hξ : ξ.val % 3 ≠ 0)
+    {j : ℕ} (hj : 1 ≤ j) (hjn : j ≤ n / 2) (l : ℤ) :
+    (1 : ℚ) / 3 ^ (n + 2 - 2 * j) ≤ |theta n ξ j l| := by
+  have h2j : 2 * j ≤ n := by omega
+  set F : ℕ := 3 ^ (n + 1 - 2 * j) with hFdef
+  have hFpos : (0 : ℚ) < F := by rw [hFdef]; positivity
+  -- `signedFract (F * theta)` equals the scaled angle `±1/3`.
+  have hchain : signedFract ((F : ℚ) * theta n ξ j l)
+      = signedFract ((((F : ZMod (3 ^ n)) * thetaVal n ξ j l).val : ℚ)
+          / (3 ^ n : ℚ)) := by
+    rw [signedFract_val_nat_mul, theta_eq_signedFract]
+    obtain ⟨k, hk⟩ := signedFract_nat_mul_sub F
+      ((thetaVal n ξ j l).val / (3 ^ n : ℚ))
+    have hFk : (F : ℚ) * signedFract ((thetaVal n ξ j l).val / (3 ^ n : ℚ))
+        = signedFract ((F : ℚ) * ((thetaVal n ξ j l).val / (3 ^ n : ℚ)))
+          - k := by linarith [hk]
+    rw [hFk, show signedFract ((F : ℚ) * ((thetaVal n ξ j l).val / (3 ^ n : ℚ)))
+          - (k : ℚ)
+        = signedFract ((F : ℚ) * ((thetaVal n ξ j l).val / (3 ^ n : ℚ)))
+          + ((-k : ℤ) : ℚ) by push_cast; ring, signedFract_add_int]
+    exact signedFract_eq_self (neg_half_lt_signedFract _)
+      (signedFract_le_half _)
+  have h13 : (1 : ℚ) / 3 ≤ (F : ℚ) * |theta n ξ j l| := by
+    have h := abs_signedFract_le ((F : ℚ) * theta n ξ j l)
+    rw [hchain] at h
+    have hsf := abs_signedFract_scaled_thetaVal hξ hj hjn l
+    rw [← hFdef] at hsf
+    rw [hsf, abs_mul, abs_of_nonneg (Nat.cast_nonneg F)] at h
+    exact h
+  have hFeq : (3 : ℚ) ^ (n + 2 - 2 * j) = 3 * F := by
+    rw [hFdef]; push_cast; rw [← pow_succ']; congr 1; omega
+  rw [hFeq, div_le_iff₀ (by positivity : (0 : ℚ) < 3 * F)]
+  calc (1 : ℚ) = 3 * (1 / 3) := by norm_num
+    _ ≤ 3 * ((F : ℚ) * |theta n ξ j l|) := by linarith [h13]
+    _ = |theta n ξ j l| * (3 * F) := by ring
+
+/-- `theta n ξ j l ≠ 0` in the strip (corollary of quantization). -/
+lemma theta_ne_zero {n : ℕ} {ξ : ZMod (3 ^ n)} (hξ : ξ.val % 3 ≠ 0)
+    {j : ℕ} (hj : 1 ≤ j) (hjn : j ≤ n / 2) (l : ℤ) :
+    theta n ξ j l ≠ 0 := by
+  have h := theta_abs_ge hξ hj hjn l
+  intro h0
+  rw [h0] at h
+  simp at h
+  linarith [pow_pos (show (0 : ℚ) < 3 by norm_num) (n + 2 - 2 * j)]
+
+/-- Strip containment from quantization: a black point with `1 ≤ j`,
+`j ≤ n/2` satisfies `2j + 3 ≤ n` (since `1/3^(n+2-2j) ≤ 1/100` forces
+`3^(n+2-2j) ≥ 100 > 3^4`). -/
+lemma two_mul_add_three_le_of_black {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {j : ℕ} {l : ℤ} (hblack : isBlack n ξ j l)
+    (hj : 1 ≤ j) (hjn : j ≤ n / 2) : 2 * j + 3 ≤ n := by
+  have h2j : 2 * j ≤ n := by omega
+  have h := le_trans (theta_abs_ge hξ hj hjn l) (isBlack_iff.mp hblack)
+  have h100 : (100 : ℕ) ≤ 3 ^ (n + 2 - 2 * j) := by
+    have hpos : (0 : ℚ) < 3 ^ (n + 2 - 2 * j) := by positivity
+    rw [div_le_iff₀ hpos] at h
+    have h' : (100 : ℚ) ≤ 3 ^ (n + 2 - 2 * j) := by linarith [h]
+    exact_mod_cast h'
+  by_contra hcon
+  push Not at hcon
+  have hexp : n + 2 - 2 * j ≤ 4 := by omega
+  have hle := Nat.pow_le_pow_right (by norm_num : 0 < 3) hexp
+  norm_num at hle
+  omega
+
+/-- Column finiteness: in column `j` (`1 ≤ j ≤ n/2`) there is a white
+point at-or-above any `l`. Otherwise blackness on `[l, l+d]` gives
+`theta (j,l) = 2^d * theta (j,l+d)` by downward doubling, contradicting
+quantization for `2^d > 3^(n+2-2j)`. -/
+lemma exists_not_black_ge {n : ℕ} {ξ : ZMod (3 ^ n)} (hξ : ξ.val % 3 ≠ 0)
+    {j : ℕ} (hj : 1 ≤ j) (hjn : j ≤ n / 2) (l : ℤ) :
+    ∃ l' : ℤ, l ≤ l' ∧ ¬ isBlack n ξ j l' := by
+  by_contra hcon
+  push Not at hcon
+  obtain ⟨d, hd⟩ : ∃ d : ℕ, 3 ^ (n + 2 - 2 * j) < 2 ^ d :=
+    ⟨3 ^ (n + 2 - 2 * j), Nat.lt_two_pow_self⟩
+  have key : ∀ d : ℕ, theta n ξ j l = (2 : ℚ) ^ d * theta n ξ j (l + d) := by
+    intro d
+    induction d with
+    | zero => simp
+    | succ d ih =>
+      have hstep := theta_pred_l_of_black n ξ j (l + d + 1)
+        (hcon (l + d + 1) (by
+          have hd0 : (0 : ℤ) ≤ d := by exact_mod_cast Nat.zero_le d
+          linarith))
+      rw [show l + (d : ℤ) + 1 - 1 = l + d by ring] at hstep
+      rw [ih, hstep]
+      push_cast
+      rw [pow_succ]
+      ring
+  have hblack_l : |theta n ξ j l| ≤ 1 / 100 :=
+    isBlack_iff.mp (hcon l le_rfl)
+  have hge := theta_abs_ge hξ hj hjn (l + d)
+  have hle : (2 : ℚ) ^ d * (1 / 3 ^ (n + 2 - 2 * j)) ≤ 1 / 100 := by
+    calc (2 : ℚ) ^ d * (1 / 3 ^ (n + 2 - 2 * j))
+        ≤ (2 : ℚ) ^ d * |theta n ξ j (l + d)| :=
+          mul_le_mul_of_nonneg_left hge (by positivity)
+      _ = |theta n ξ j l| := by
+          rw [key d, abs_mul,
+            abs_of_nonneg (show (0 : ℚ) ≤ 2 ^ d by positivity)]
+      _ ≤ 1 / 100 := hblack_l
+  have hpos : (0 : ℚ) < 3 ^ (n + 2 - 2 * j) := by positivity
+  rw [mul_one_div, div_le_iff₀ hpos] at hle
+  have hd' : (3 : ℚ) ^ (n + 2 - 2 * j) < 2 ^ d := by exact_mod_cast hd
+  linarith [hle, hd', hpos]
+
+/-! ### Step 4: corner construction
+
+For a black strip point `(j, l)`, `lStar` is the maximal height
+`l* ≥ l` with the column black on `[l, l*]` (so `(j, l*+1)` is
+white); `jStar` is then the minimal `j* ∈ [1, j]` with the row at
+height `l*` black on `[j*, j]`; `sStar` is the size
+`-log(|θ(j*, l*)|/ε)`. Definitions are total (junk values off the
+black strip); properties assume `ξ.val % 3 ≠ 0`, `1 ≤ j ≤ n/2`, and
+blackness. -/
+
+attribute [local instance] Classical.propDecidable
+
+/-- Maximal black height in column `j` at or above `l`: if `d` is the
+least natural with `(j, l+d)` white, `lStar = l + d - 1`. -/
+noncomputable def lStar (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) : ℤ :=
+  if h : ∃ d : ℕ, ¬ isBlack n ξ j (l + d)
+  then l + (Nat.find h : ℤ) - 1
+  else l
+
+lemma exists_not_black_add {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {j : ℕ} (hj : 1 ≤ j) (hjn : j ≤ n / 2)
+    (l : ℤ) : ∃ d : ℕ, ¬ isBlack n ξ j (l + d) := by
+  obtain ⟨l', hl', hnb⟩ := exists_not_black_ge hξ hj hjn l
+  refine ⟨(l' - l).toNat, ?_⟩
+  have hcast : l + (((l' - l).toNat : ℕ) : ℤ) = l' := by
+    rw [Int.toNat_of_nonneg (by omega)]; ring
+  rwa [hcast]
+
+lemma lStar_spec {n : ℕ} {ξ : ZMod (3 ^ n)} (hξ : ξ.val % 3 ≠ 0)
+    {j : ℕ} (hj : 1 ≤ j) (hjn : j ≤ n / 2) {l : ℤ}
+    (hblack : isBlack n ξ j l) :
+    l ≤ lStar n ξ j l ∧
+    (∀ l' : ℤ, l ≤ l' → l' ≤ lStar n ξ j l → isBlack n ξ j l') ∧
+    ¬ isBlack n ξ j (lStar n ξ j l + 1) := by
+  have hex := exists_not_black_add hξ hj hjn l
+  have hdef : lStar n ξ j l = l + (Nat.find hex : ℤ) - 1 := by
+    unfold lStar
+    exact dif_pos hex
+  have hd_spec : ¬ isBlack n ξ j (l + (Nat.find hex : ℤ)) :=
+    Nat.find_spec hex
+  have hd_pos : 1 ≤ Nat.find hex := by
+    rcases Nat.eq_zero_or_pos (Nat.find hex) with h0 | hpos
+    · rw [h0] at hd_spec
+      simp at hd_spec
+      exact absurd hblack hd_spec
+    · exact hpos
+  refine ⟨by omega, ?_, ?_⟩
+  · intro l' hl1 hl2
+    rw [hdef] at hl2
+    have hm_cast : (((l' - l).toNat : ℕ) : ℤ) = l' - l :=
+      Int.toNat_of_nonneg (by omega)
+    have hm_lt : (l' - l).toNat < Nat.find hex := by omega
+    have hmin := Nat.find_min hex hm_lt
+    rw [show l + (((l' - l).toNat : ℕ) : ℤ) = l' by omega, not_not] at hmin
+    exact hmin
+  · rw [hdef, show l + (Nat.find hex : ℤ) - 1 + 1
+        = l + (Nat.find hex : ℤ) by ring]
+    exact hd_spec
+
+lemma isBlack_lStar {n : ℕ} {ξ : ZMod (3 ^ n)} (hξ : ξ.val % 3 ≠ 0)
+    {j : ℕ} (hj : 1 ≤ j) (hjn : j ≤ n / 2) {l : ℤ}
+    (hblack : isBlack n ξ j l) : isBlack n ξ j (lStar n ξ j l) :=
+  (lStar_spec hξ hj hjn hblack).2.1 _ (lStar_spec hξ hj hjn hblack).1 le_rfl
+
+/-- Minimal `j* ∈ [1, j]` with the row at height `l` black on
+`[j*, j]` (junk value `j` if no such `j*`, e.g. `(j, l)` white). -/
+noncomputable def jStar (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) : ℕ :=
+  if h : ∃ j' : ℕ, 1 ≤ j' ∧ j' ≤ j ∧
+      ∀ j'', j' ≤ j'' → j'' ≤ j → isBlack n ξ j'' l
+  then Nat.find h
+  else j
+
+lemma jStar_spec {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} (hj : 1 ≤ j)
+    {l : ℤ} (hblack : isBlack n ξ j l) :
+    1 ≤ jStar n ξ j l ∧ jStar n ξ j l ≤ j ∧
+    (∀ j' : ℕ, jStar n ξ j l ≤ j' → j' ≤ j → isBlack n ξ j' l) ∧
+    (jStar n ξ j l = 1 ∨ ¬ isBlack n ξ (jStar n ξ j l - 1) l) := by
+  have hex : ∃ j' : ℕ, 1 ≤ j' ∧ j' ≤ j ∧
+      ∀ j'', j' ≤ j'' → j'' ≤ j → isBlack n ξ j'' l :=
+    ⟨j, hj, le_rfl, fun j'' h1 h2 => by
+      have hjeq : j'' = j := by omega
+      rwa [hjeq]⟩
+  have hdef : jStar n ξ j l = Nat.find hex := by
+    unfold jStar
+    exact dif_pos hex
+  obtain ⟨h1, h2, hrow⟩ := Nat.find_spec hex
+  rw [hdef]
+  refine ⟨h1, h2, hrow, ?_⟩
+  by_cases hjs1 : Nat.find hex = 1
+  · exact Or.inl hjs1
+  · refine Or.inr (fun hblack_pred => ?_)
+    have hlt : Nat.find hex - 1 < Nat.find hex := by omega
+    refine Nat.find_min hex hlt ⟨by omega, by omega, ?_⟩
+    intro j'' hj1 hj2
+    by_cases hcase : j'' = Nat.find hex - 1
+    · rw [hcase]; exact hblack_pred
+    · exact hrow j'' (by omega) hj2
+
+lemma isBlack_jStar {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} (hj : 1 ≤ j)
+    {l : ℤ} (hblack : isBlack n ξ j l) :
+    isBlack n ξ (jStar n ξ j l) l :=
+  (jStar_spec hj hblack).2.2.1 _ le_rfl (jStar_spec hj hblack).2.1
+
+/-- Triangle size at a corner `(j, l)`: `s* = -log(|θ(j, l)|/ε)`,
+so `|θ(j, l)| = ε·e^(-s*)` (7.17). -/
+noncomputable def sStar (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) : ℝ :=
+  -Real.log (|(theta n ξ j l : ℝ)| / fourierEps)
+
+lemma sStar_spec {n : ℕ} {ξ : ZMod (3 ^ n)} (hξ : ξ.val % 3 ≠ 0)
+    {j : ℕ} (hj : 1 ≤ j) (hjn : j ≤ n / 2) {l : ℤ}
+    (hblack : isBlack n ξ j l) :
+    0 ≤ sStar n ξ j l ∧
+    |(theta n ξ j l : ℝ)| = fourierEps * Real.exp (-sStar n ξ j l) := by
+  have hθ0 : theta n ξ j l ≠ 0 := theta_ne_zero hξ hj hjn l
+  have hθle : |theta n ξ j l| ≤ 1 / 100 := isBlack_iff.mp hblack
+  have heps : fourierEps = ((1 / 100 : ℚ) : ℝ) := by
+    unfold fourierEps; push_cast; norm_num
+  have heps_pos : (0 : ℝ) < fourierEps := by rw [heps]; positivity
+  have hθpos : (0 : ℝ) < |(theta n ξ j l : ℝ)| := by
+    rw [← Rat.cast_abs]
+    exact_mod_cast abs_pos.mpr hθ0
+  have hθleR : |(theta n ξ j l : ℝ)| ≤ fourierEps := by
+    rw [heps, ← Rat.cast_abs]
+    exact_mod_cast hθle
+  have hratio_pos : (0 : ℝ) < |(theta n ξ j l : ℝ)| / fourierEps :=
+    div_pos hθpos heps_pos
+  have hratio_le : |(theta n ξ j l : ℝ)| / fourierEps ≤ 1 :=
+    div_le_one_of_le₀ hθleR heps_pos.le
+  have hexp : Real.exp (-sStar n ξ j l)
+      = |(theta n ξ j l : ℝ)| / fourierEps := by
+    unfold sStar
+    rw [neg_neg, Real.exp_log hratio_pos]
+  refine ⟨?_, ?_⟩
+  · unfold sStar
+    have hlog := Real.log_nonpos hratio_pos.le hratio_le
+    linarith
+  · rw [hexp, mul_comm, div_mul_cancel₀ _ heps_pos.ne']
+
+/-- The corner triple `(j*, l*, s*)` of a point `p = (j, l)`: move up
+in column `j` to `l*`, then left along row `l*` to `j*`, with size
+`s* = sStar j* l*`. -/
+noncomputable def cornerOf (n : ℕ) (ξ : ZMod (3 ^ n)) (p : ℕ × ℤ) :
+    ℕ × ℤ × ℝ :=
+  (jStar n ξ p.1 (lStar n ξ p.1 p.2), lStar n ξ p.1 p.2,
+    sStar n ξ (jStar n ξ p.1 (lStar n ξ p.1 p.2)) (lStar n ξ p.1 p.2))
+
+/-- The triangle family `T` of Lemma 7.4: image of the black strip
+points under `cornerOf`. -/
+noncomputable def cornerSet (n : ℕ) (ξ : ZMod (3 ^ n)) :
+    Set (ℕ × ℤ × ℝ) :=
+  cornerOf n ξ '' {p | 1 ≤ p.1 ∧ p.1 ≤ n / 2 ∧ isBlack n ξ p.1 p.2}
+
+lemma cornerOf_spec {n : ℕ} {ξ : ZMod (3 ^ n)} (hξ : ξ.val % 3 ≠ 0)
+    {p : ℕ × ℤ} (hp1 : 1 ≤ p.1) (hp2 : p.1 ≤ n / 2)
+    (hblack : isBlack n ξ p.1 p.2) :
+    1 ≤ (cornerOf n ξ p).1 ∧ (cornerOf n ξ p).1 ≤ p.1 ∧
+    p.2 ≤ (cornerOf n ξ p).2.1 ∧
+    isBlack n ξ (cornerOf n ξ p).1 (cornerOf n ξ p).2.1 ∧
+    (∀ j' : ℕ, (cornerOf n ξ p).1 ≤ j' → j' ≤ p.1 →
+      isBlack n ξ j' (cornerOf n ξ p).2.1) ∧
+    (∀ l' : ℤ, p.2 ≤ l' → l' ≤ (cornerOf n ξ p).2.1 →
+      isBlack n ξ p.1 l') ∧
+    ¬ isBlack n ξ p.1 ((cornerOf n ξ p).2.1 + 1) ∧
+    ((cornerOf n ξ p).1 = 1 ∨
+      ¬ isBlack n ξ ((cornerOf n ξ p).1 - 1) (cornerOf n ξ p).2.1) ∧
+    0 ≤ (cornerOf n ξ p).2.2 ∧
+    |(theta n ξ (cornerOf n ξ p).1 (cornerOf n ξ p).2.1 : ℝ)|
+      = fourierEps * Real.exp (-(cornerOf n ξ p).2.2) := by
+  obtain ⟨hl_ge, hl_col, hl_white⟩ := lStar_spec hξ hp1 hp2 hblack
+  have hblack_jL : isBlack n ξ p.1 (lStar n ξ p.1 p.2) :=
+    isBlack_lStar hξ hp1 hp2 hblack
+  obtain ⟨hj_ge, hj_le, hj_row, hj_white⟩ := jStar_spec hp1 hblack_jL
+  have hblack_corner :
+      isBlack n ξ (jStar n ξ p.1 (lStar n ξ p.1 p.2)) (lStar n ξ p.1 p.2) :=
+    isBlack_jStar hp1 hblack_jL
+  obtain ⟨hs_nonneg, hs_theta⟩ :=
+    sStar_spec hξ hj_ge (le_trans hj_le hp2) hblack_corner
+  exact ⟨hj_ge, hj_le, hl_ge, hblack_corner, hj_row, hl_col, hl_white,
+    hj_white, hs_nonneg, hs_theta⟩
+
+lemma cornerOf_mem_cornerSet {n : ℕ} {ξ : ZMod (3 ^ n)} {p : ℕ × ℤ}
+    (hp1 : 1 ≤ p.1) (hp2 : p.1 ≤ n / 2) (hblack : isBlack n ξ p.1 p.2) :
+    cornerOf n ξ p ∈ cornerSet n ξ :=
+  ⟨p, ⟨hp1, hp2, hblack⟩, rfl⟩
+
+/-- Every `Δ ∈ cornerSet` has a black corner in the strip with
+`1 ≤ Δ.1`, nonnegative size, and the corner angle formula (7.17) —
+the first clause of the restated Lemma 7.4. -/
+lemma cornerSet_spec {n : ℕ} {ξ : ZMod (3 ^ n)} (hξ : ξ.val % 3 ≠ 0)
+    {Δ : ℕ × ℤ × ℝ} (hΔ : Δ ∈ cornerSet n ξ) :
+    1 ≤ Δ.1 ∧ 0 ≤ Δ.2.2 ∧ isBlack n ξ Δ.1 Δ.2.1 ∧
+    |(theta n ξ Δ.1 Δ.2.1 : ℝ)| = fourierEps * Real.exp (-Δ.2.2) := by
+  obtain ⟨p, hp, rfl⟩ := hΔ
+  obtain ⟨hp1, hp2, hblack⟩ := hp
+  obtain ⟨h1, -, -, hblack_c, -, -, -, -, hs0, hθ⟩ :=
+    cornerOf_spec hξ hp1 hp2 hblack
+  exact ⟨h1, hs0, hblack_c, hθ⟩
+
+/-! ### Step 5: the θ-formula (7.18) and triangles ⊆ black -/
+
+lemma nine_pow_mul_two_pow_eq_exp (a b : ℕ) :
+    (9 : ℝ) ^ a * (2 : ℝ) ^ b
+      = Real.exp ((a : ℝ) * Real.log 9 + (b : ℝ) * Real.log 2) := by
+  rw [Real.exp_add, Real.exp_nat_mul, Real.exp_nat_mul,
+    Real.exp_log (by norm_num), Real.exp_log (by norm_num)]
+
+/-- (7.18) at a corner: if `|θ(j, l)| = ε·e^{-s}` then on the quadrant
+`j' ≥ j`, `l' ≤ l`, `|θ(j', l')| = ε·e^{-s + (j'-j)log 9 + (l-l')log 2}`
+as long as the right side is `< 1/2` (no wrap). -/
+lemma theta_abs_eq_eps_exp {n : ℕ} {ξ : ZMod (3 ^ n)} {j j' : ℕ} {l l' : ℤ}
+    {s : ℝ} (hj : 1 ≤ j) (hjj : j ≤ j') (hll : l' ≤ l)
+    (hθ : |(theta n ξ j l : ℝ)| = fourierEps * Real.exp (-s))
+    (hsmall : fourierEps * Real.exp (-s + ((j' : ℝ) - j) * Real.log 9
+        + ((l : ℝ) - l') * Real.log 2) < 1 / 2) :
+    |(theta n ξ j' l' : ℝ)|
+      = fourierEps * Real.exp (-s + ((j' : ℝ) - j) * Real.log 9
+          + ((l : ℝ) - l') * Real.log 2) := by
+  have htoNat : (((l - l').toNat : ℕ) : ℝ) = (l : ℝ) - l' := by
+    rw [← Int.cast_natCast, Int.toNat_of_nonneg (sub_nonneg.mpr hll)]
+    push_cast; ring
+  have hF : ((9 ^ (j' - j) * 2 ^ (l - l').toNat : ℕ) : ℝ)
+      = Real.exp (((j' : ℝ) - j) * Real.log 9
+          + ((l : ℝ) - l') * Real.log 2) := by
+    push_cast
+    rw [nine_pow_mul_two_pow_eq_exp, Nat.cast_sub hjj, htoNat]
+  have hprod : ((9 ^ (j' - j) * 2 ^ (l - l').toNat : ℕ) : ℝ)
+        * |(theta n ξ j l : ℝ)|
+      = fourierEps * Real.exp (-s + ((j' : ℝ) - j) * Real.log 9
+          + ((l : ℝ) - l') * Real.log 2) := by
+    have hexp : Real.exp (-s + ((j' : ℝ) - j) * Real.log 9
+          + ((l : ℝ) - l') * Real.log 2)
+        = Real.exp (-s) * Real.exp (((j' : ℝ) - j) * Real.log 9
+            + ((l : ℝ) - l') * Real.log 2) := by
+      rw [show (-s + ((j' : ℝ) - j) * Real.log 9 + ((l : ℝ) - l') * Real.log 2)
+          = -s + (((j' : ℝ) - j) * Real.log 9
+              + ((l : ℝ) - l') * Real.log 2) by ring]
+      exact Real.exp_add _ _
+    rw [hF, hθ, hexp]
+    ring
+  have hsmallQ : ((9 ^ (j' - j) * 2 ^ (l - l').toNat : ℕ) : ℚ)
+      * |theta n ξ j l| < 1 / 2 := by
+    have h : ((9 ^ (j' - j) * 2 ^ (l - l').toNat : ℕ) : ℝ)
+        * |(theta n ξ j l : ℝ)| < 1 / 2 := by
+      rw [hprod]; exact hsmall
+    rw [show ((9 ^ (j' - j) * 2 ^ (l - l').toNat : ℕ) : ℝ)
+          * |(theta n ξ j l : ℝ)|
+        = ((((9 ^ (j' - j) * 2 ^ (l - l').toNat : ℕ) : ℚ)
+            * |theta n ξ j l| : ℚ) : ℝ) by push_cast; ring,
+      show (1 / 2 : ℝ) = ((1 / 2 : ℚ) : ℝ) by push_cast; norm_num,
+      Rat.cast_lt] at h
+    exact h
+  have hiter := theta_abs_iter n ξ hj hjj hll hsmallQ
+  have hiterR : |(theta n ξ j' l' : ℝ)|
+      = ((9 ^ (j' - j) * 2 ^ (l - l').toNat : ℕ) : ℝ)
+        * |(theta n ξ j l : ℝ)| := by
+    have h := congrArg (fun q : ℚ => (q : ℝ)) hiter
+    simp only [Rat.cast_abs, Rat.cast_mul, Rat.cast_natCast] at h
+    exact h
+  rw [hiterR, hprod]
+
+/-- The (7.18) θ-formula clause of restated Lemma 7.4, for
+`T = cornerSet n ξ`. -/
+lemma theta_abs_formula_clause {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) :
+    ∀ Δ ∈ cornerSet n ξ, ∀ j' : ℕ, ∀ l' : ℤ, Δ.1 ≤ j' → l' ≤ Δ.2.1 →
+      fourierEps * Real.exp (-Δ.2.2 + ((j' : ℝ) - Δ.1) * Real.log 9
+          + ((Δ.2.1 : ℝ) - l') * Real.log 2) < 1 / 2 →
+      |(theta n ξ j' l' : ℝ)| = fourierEps * Real.exp (-Δ.2.2
+          + ((j' : ℝ) - Δ.1) * Real.log 9
+          + ((Δ.2.1 : ℝ) - l') * Real.log 2) := by
+  intro Δ hΔ j' l' hj' hl' hsmall
+  obtain ⟨hΔ1, -, -, hθcorner⟩ := cornerSet_spec hξ hΔ
+  exact theta_abs_eq_eps_exp hΔ1 hj' hl' hθcorner hsmall
+
+/-- Triangles consist of black points (second clause of restated 7.4):
+on a triangle the (7.18) exponent is `≤ 0`, so `|θ| ≤ ε`. -/
+lemma triangle_subset_black {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) :
+    ∀ Δ ∈ cornerSet n ξ, ∀ p ∈ triangle Δ.1 Δ.2.1 Δ.2.2,
+      isBlack n ξ p.1 p.2 := by
+  intro Δ hΔ p hp
+  obtain ⟨hp1, hp2, hp3⟩ : Δ.1 ≤ p.1 ∧ p.2 ≤ Δ.2.1 ∧
+      ((p.1 : ℝ) - Δ.1) * Real.log 9 + ((Δ.2.1 : ℝ) - p.2) * Real.log 2
+        ≤ Δ.2.2 := hp
+  obtain ⟨hΔ1, -, -, hθcorner⟩ := cornerSet_spec hξ hΔ
+  have hE : -Δ.2.2 + ((p.1 : ℝ) - Δ.1) * Real.log 9
+      + ((Δ.2.1 : ℝ) - p.2) * Real.log 2 ≤ 0 := by linarith [hp3]
+  have hexp : Real.exp (-Δ.2.2 + ((p.1 : ℝ) - Δ.1) * Real.log 9
+      + ((Δ.2.1 : ℝ) - p.2) * Real.log 2) ≤ 1 := by
+    rw [← Real.exp_zero]
+    exact Real.exp_le_exp.mpr hE
+  have hsmall : fourierEps * Real.exp (-Δ.2.2 + ((p.1 : ℝ) - Δ.1) * Real.log 9
+      + ((Δ.2.1 : ℝ) - p.2) * Real.log 2) < 1 / 2 := by
+    unfold fourierEps
+    linarith [hexp, Real.exp_pos (-Δ.2.2 + ((p.1 : ℝ) - Δ.1) * Real.log 9
+      + ((Δ.2.1 : ℝ) - p.2) * Real.log 2)]
+  have hform := theta_abs_eq_eps_exp hΔ1 hp1 hp2 hθcorner hsmall
+  have hle : |(theta n ξ p.1 p.2 : ℝ)| ≤ 1 / 100 := by
+    rw [hform]
+    unfold fourierEps
+    linarith [hexp]
+  rw [isBlack_iff, ← Rat.cast_le (K := ℝ)]
+  push_cast
+  exact hle
+
+/-! ### Step 6: covering
+
+Adjacent-exit argument at `ε = 1/100` replacing the paper's Claim (*):
+along the black row/column segments from the corner, the (7.18)
+exponent cannot cross `0`, since just past the crossing `|θ| ∈ (ε, 9ε]`
+resp. `(ε, 2ε]`, contradicting blackness. -/
+
+lemma abs_theta_real_le_of_black {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    (h : isBlack n ξ j l) : |(theta n ξ j l : ℝ)| ≤ 1 / 100 := by
+  rw [isBlack_iff, ← Rat.cast_le (K := ℝ)] at h
+  push_cast at h
+  exact h
+
+/-- If the (7.18) exponent at `(j', l')` in the corner quadrant is
+positive but `≤ log 9`, then `(j', l')` is white: `|θ| = ε·e^E > ε`. -/
+lemma not_black_of_exp_pos {n : ℕ} {ξ : ZMod (3 ^ n)} {Δ : ℕ × ℤ × ℝ}
+    (hΔ1 : 1 ≤ Δ.1)
+    (hθcorner : |(theta n ξ Δ.1 Δ.2.1 : ℝ)|
+      = fourierEps * Real.exp (-Δ.2.2))
+    {j' : ℕ} {l' : ℤ} (hj' : Δ.1 ≤ j') (hl' : l' ≤ Δ.2.1)
+    (hE0 : 0 < -Δ.2.2 + ((j' : ℝ) - Δ.1) * Real.log 9
+      + ((Δ.2.1 : ℝ) - l') * Real.log 2)
+    (hE1 : -Δ.2.2 + ((j' : ℝ) - Δ.1) * Real.log 9
+      + ((Δ.2.1 : ℝ) - l') * Real.log 2 ≤ Real.log 9) :
+    ¬ isBlack n ξ j' l' := by
+  intro hblack
+  have hexp_le : Real.exp (-Δ.2.2 + ((j' : ℝ) - Δ.1) * Real.log 9
+      + ((Δ.2.1 : ℝ) - l') * Real.log 2) ≤ 9 :=
+    calc Real.exp (-Δ.2.2 + ((j' : ℝ) - Δ.1) * Real.log 9
+          + ((Δ.2.1 : ℝ) - l') * Real.log 2)
+        ≤ Real.exp (Real.log 9) := Real.exp_le_exp.mpr hE1
+      _ = 9 := Real.exp_log (by norm_num)
+  have hexp_gt : 1 < Real.exp (-Δ.2.2 + ((j' : ℝ) - Δ.1) * Real.log 9
+      + ((Δ.2.1 : ℝ) - l') * Real.log 2) :=
+    calc (1 : ℝ) = Real.exp 0 := Real.exp_zero.symm
+      _ < Real.exp (-Δ.2.2 + ((j' : ℝ) - Δ.1) * Real.log 9
+          + ((Δ.2.1 : ℝ) - l') * Real.log 2) := Real.exp_lt_exp.mpr hE0
+  have hsmall : fourierEps * Real.exp (-Δ.2.2 + ((j' : ℝ) - Δ.1) * Real.log 9
+      + ((Δ.2.1 : ℝ) - l') * Real.log 2) < 1 / 2 := by
+    unfold fourierEps
+    linarith [hexp_le, Real.exp_pos (-Δ.2.2 + ((j' : ℝ) - Δ.1) * Real.log 9
+      + ((Δ.2.1 : ℝ) - l') * Real.log 2)]
+  have hform := theta_abs_eq_eps_exp hΔ1 hj' hl' hθcorner hsmall
+  have hle := abs_theta_real_le_of_black hblack
+  rw [hform] at hle
+  unfold fourierEps at hle
+  linarith [hexp_gt]
+
+/-- Row part of covering: the (7.18) exponent cannot cross `0` along
+the black row segment `[Δ.1, p.1]` at height `Δ.2.1`; the first
+crossing point would satisfy `|θ| ∈ (ε, 9ε]`. -/
+lemma row_exp_le {n : ℕ} {ξ : ZMod (3 ^ n)} {p : ℕ × ℤ} {Δ : ℕ × ℤ × ℝ}
+    (hΔ1 : 1 ≤ Δ.1) (hs0 : 0 ≤ Δ.2.2)
+    (hrow : ∀ j' : ℕ, Δ.1 ≤ j' → j' ≤ p.1 → isBlack n ξ j' Δ.2.1)
+    (hθcorner : |(theta n ξ Δ.1 Δ.2.1 : ℝ)|
+      = fourierEps * Real.exp (-Δ.2.2)) :
+    ((p.1 : ℝ) - Δ.1) * Real.log 9 ≤ Δ.2.2 := by
+  by_contra hcon
+  push_neg at hcon
+  have hlog9 : 0 < Real.log 9 := Real.log_pos (by norm_num)
+  have hex : ∃ j' : ℕ, Δ.2.2 < ((j' : ℝ) - Δ.1) * Real.log 9 :=
+    ⟨p.1, hcon⟩
+  obtain ⟨j', hj'P, hj'min⟩ : ∃ j' : ℕ,
+      (Δ.2.2 < ((j' : ℝ) - Δ.1) * Real.log 9) ∧
+      ∀ m : ℕ, m < j' → ¬ Δ.2.2 < ((m : ℝ) - Δ.1) * Real.log 9 :=
+    ⟨Nat.find hex, Nat.find_spec hex, fun m hm => Nat.find_min hex hm⟩
+  have hj'gt : Δ.1 < j' := by
+    by_contra hle
+    push_neg at hle
+    have h1 : ((j' : ℝ) - Δ.1) * Real.log 9 ≤ 0 := by
+      have h2 : (j' : ℝ) ≤ Δ.1 := by exact_mod_cast hle
+      exact mul_nonpos_of_nonpos_of_nonneg (by linarith) hlog9.le
+    linarith
+  have hj'le : j' ≤ p.1 := by
+    by_contra hgt
+    push_neg at hgt
+    exact hj'min p.1 hgt hcon
+  have hj'pred : ¬ Δ.2.2 < (((j' - 1 : ℕ) : ℝ) - Δ.1) * Real.log 9 :=
+    hj'min (j' - 1) (by omega)
+  push_neg at hj'pred
+  have hcast : (((j' - 1 : ℕ) : ℝ)) = (j' : ℝ) - 1 := by
+    rw [Nat.cast_sub (by omega : 1 ≤ j')]; push_cast; ring
+  rw [hcast] at hj'pred
+  have hexpand : ((j' : ℝ) - 1 - Δ.1) * Real.log 9
+      = ((j' : ℝ) - Δ.1) * Real.log 9 - Real.log 9 := by ring
+  rw [hexpand] at hj'pred
+  have hE0 : 0 < -Δ.2.2 + ((j' : ℝ) - Δ.1) * Real.log 9
+      + ((Δ.2.1 : ℝ) - Δ.2.1) * Real.log 2 := by
+    simp only [sub_self, zero_mul, add_zero]
+    linarith
+  have hE1 : -Δ.2.2 + ((j' : ℝ) - Δ.1) * Real.log 9
+      + ((Δ.2.1 : ℝ) - Δ.2.1) * Real.log 2 ≤ Real.log 9 := by
+    simp only [sub_self, zero_mul, add_zero]
+    linarith
+  exact not_black_of_exp_pos hΔ1 hθcorner hj'gt.le le_rfl hE0 hE1
+    (hrow j' hj'gt.le hj'le)
+
+/-- Column part of covering: given the row bound, the (7.18) exponent
+cannot cross `0` descending the black column segment `[p.2, Δ.2.1]`
+at `j = p.1`; the first crossing point would satisfy `|θ| ∈ (ε, 2ε]`. -/
+lemma col_exp_le {n : ℕ} {ξ : ZMod (3 ^ n)} {p : ℕ × ℤ} {Δ : ℕ × ℤ × ℝ}
+    (hΔ1 : 1 ≤ Δ.1) (hΔle : Δ.1 ≤ p.1) (hΔge : p.2 ≤ Δ.2.1)
+    (hrow_bound : ((p.1 : ℝ) - Δ.1) * Real.log 9 ≤ Δ.2.2)
+    (hcol : ∀ l' : ℤ, p.2 ≤ l' → l' ≤ Δ.2.1 → isBlack n ξ p.1 l')
+    (hθcorner : |(theta n ξ Δ.1 Δ.2.1 : ℝ)|
+      = fourierEps * Real.exp (-Δ.2.2)) :
+    ((p.1 : ℝ) - Δ.1) * Real.log 9 + ((Δ.2.1 : ℝ) - p.2) * Real.log 2
+      ≤ Δ.2.2 := by
+  by_contra hcon
+  push_neg at hcon
+  have hEp : 0 < -Δ.2.2 + ((p.1 : ℝ) - Δ.1) * Real.log 9
+      + ((Δ.2.1 : ℝ) - p.2) * Real.log 2 := by linarith
+  have htoNat : (((Δ.2.1 - p.2).toNat : ℕ) : ℝ) = (Δ.2.1 : ℝ) - p.2 := by
+    rw [← Int.cast_natCast, Int.toNat_of_nonneg (sub_nonneg.mpr hΔge)]
+    push_cast; ring
+  have hex : ∃ d : ℕ, 0 < -Δ.2.2 + ((p.1 : ℝ) - Δ.1) * Real.log 9
+      + (d : ℝ) * Real.log 2 := by
+    refine ⟨(Δ.2.1 - p.2).toNat, ?_⟩
+    rw [htoNat]; exact hEp
+  obtain ⟨d, hdP, hdmin⟩ : ∃ d : ℕ,
+      (0 < -Δ.2.2 + ((p.1 : ℝ) - Δ.1) * Real.log 9
+        + (d : ℝ) * Real.log 2) ∧
+      ∀ m : ℕ, m < d → ¬ 0 < -Δ.2.2 + ((p.1 : ℝ) - Δ.1) * Real.log 9
+        + (m : ℝ) * Real.log 2 :=
+    ⟨Nat.find hex, Nat.find_spec hex, fun m hm => Nat.find_min hex hm⟩
+  have hd1 : 1 ≤ d := by
+    rcases Nat.eq_zero_or_pos d with hd0 | hd0
+    · rw [hd0] at hdP
+      simp at hdP
+      linarith
+    · exact hd0
+  have hdle : d ≤ (Δ.2.1 - p.2).toNat := by
+    by_contra hgt
+    push_neg at hgt
+    exact hdmin _ hgt (by rw [htoNat]; exact hEp)
+  have hdpred : ¬ 0 < -Δ.2.2 + ((p.1 : ℝ) - Δ.1) * Real.log 9
+      + ((d - 1 : ℕ) : ℝ) * Real.log 2 :=
+    hdmin (d - 1) (by omega)
+  push_neg at hdpred
+  set l' : ℤ := Δ.2.1 - (d : ℤ) with hl'def
+  have hdZ : (d : ℤ) ≤ Δ.2.1 - p.2 := by
+    rw [← Int.toNat_of_nonneg (sub_nonneg.mpr hΔge)]
+    exact_mod_cast hdle
+  have hl'ge : p.2 ≤ l' := by omega
+  have hl'le : l' ≤ Δ.2.1 := by omega
+  have hdiff : ((Δ.2.1 : ℝ) - l') = (d : ℝ) := by
+    rw [hl'def]; push_cast; ring
+  have hE0 : 0 < -Δ.2.2 + ((p.1 : ℝ) - Δ.1) * Real.log 9
+      + ((Δ.2.1 : ℝ) - l') * Real.log 2 := by
+    rw [hdiff]; exact hdP
+  have hE1 : -Δ.2.2 + ((p.1 : ℝ) - Δ.1) * Real.log 9
+      + ((Δ.2.1 : ℝ) - l') * Real.log 2 ≤ Real.log 9 := by
+    have h2 : ((d - 1 : ℕ) : ℝ) = (d : ℝ) - 1 := by
+      rw [Nat.cast_sub hd1]; push_cast; ring
+    rw [h2] at hdpred
+    have hexpand : ((d : ℝ) - 1) * Real.log 2
+        = (d : ℝ) * Real.log 2 - Real.log 2 := by ring
+    rw [hexpand] at hdpred
+    have hlog29 : Real.log 2 ≤ Real.log 9 :=
+      Real.log_le_log (by norm_num) (by norm_num)
+    rw [hdiff]
+    linarith
+  exact not_black_of_exp_pos hΔ1 hθcorner hΔle hl'le hE0 hE1
+    (hcol l' hl'ge hl'le)
+
+/-- Covering, abstract form: a point `p` with corner data `Δ`
+(row/column black segments + corner formula) lies in `Δ`'s triangle. -/
+lemma mem_triangle_of_corner_spec {n : ℕ} {ξ : ZMod (3 ^ n)} {p : ℕ × ℤ}
+    {Δ : ℕ × ℤ × ℝ}
+    (hΔ1 : 1 ≤ Δ.1) (hΔle : Δ.1 ≤ p.1) (hΔge : p.2 ≤ Δ.2.1)
+    (hs0 : 0 ≤ Δ.2.2)
+    (hrow : ∀ j' : ℕ, Δ.1 ≤ j' → j' ≤ p.1 → isBlack n ξ j' Δ.2.1)
+    (hcol : ∀ l' : ℤ, p.2 ≤ l' → l' ≤ Δ.2.1 → isBlack n ξ p.1 l')
+    (hθcorner : |(theta n ξ Δ.1 Δ.2.1 : ℝ)|
+      = fourierEps * Real.exp (-Δ.2.2)) :
+    p ∈ triangle Δ.1 Δ.2.1 Δ.2.2 := by
+  show Δ.1 ≤ p.1 ∧ p.2 ≤ Δ.2.1 ∧
+    ((p.1 : ℝ) - Δ.1) * Real.log 9 + ((Δ.2.1 : ℝ) - p.2) * Real.log 2
+      ≤ Δ.2.2
+  exact ⟨hΔle, hΔge,
+    col_exp_le hΔ1 hΔle hΔge (row_exp_le hΔ1 hs0 hrow hθcorner)
+      hcol hθcorner⟩
+
+/-- Every black strip point lies in its own corner's triangle. -/
+lemma mem_triangle_cornerOf {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0)
+    {p : ℕ × ℤ} (hp1 : 1 ≤ p.1) (hp2 : p.1 ≤ n / 2)
+    (hblack : isBlack n ξ p.1 p.2) :
+    p ∈ triangle (cornerOf n ξ p).1 (cornerOf n ξ p).2.1
+      (cornerOf n ξ p).2.2 := by
+  obtain ⟨h1, hle, hge, -, hrow, hcol, -, -, hs0, hθ⟩ :=
+    cornerOf_spec hξ hp1 hp2 hblack
+  exact mem_triangle_of_corner_spec h1 hle hge hs0 hrow hcol hθ
+
+/-- Covering clause of restated Lemma 7.4, for `T = cornerSet n ξ`. -/
+lemma covering_clause {n : ℕ} {ξ : ZMod (3 ^ n)} (hξ : ξ.val % 3 ≠ 0) :
+    ∀ j : ℕ, ∀ l : ℤ, 1 ≤ j → j ≤ n / 2 → isBlack n ξ j l →
+      ∃ Δ ∈ cornerSet n ξ, (j, l) ∈ triangle Δ.1 Δ.2.1 Δ.2.2 := by
+  intro j l hj1 hj2 hblack
+  exact ⟨cornerOf n ξ (j, l), cornerOf_mem_cornerSet hj1 hj2 hblack,
+    mem_triangle_cornerOf hξ hj1 hj2 hblack⟩
+
+/-! ### Step 7: triangle containment, corner constancy, disjointness -/
+
+/-- `log 100 ≥ 4 log 3` (since `100 ≥ 81 = 3^4`). -/
+lemma four_mul_log_three_le_log_hundred :
+    4 * Real.log 3 ≤ Real.log 100 := by
+  have h : Real.log 81 ≤ Real.log 100 :=
+    Real.log_le_log (by norm_num) (by norm_num)
+  have h81 : Real.log 81 = 4 * Real.log 3 := by
+    rw [show (81 : ℝ) = 3 ^ 4 by norm_num, Real.log_pow]
+    norm_num
+  linarith
+
+/-- `log 100 ≤ 10` (since `100 ≤ 1024 = 2^10 ≤ e^10`). -/
+lemma log_hundred_le_ten : Real.log 100 ≤ 10 := by
+  rw [Real.log_le_iff_le_exp (by norm_num)]
+  have h1 : (2 : ℝ) ≤ Real.exp 1 := by
+    have h := Real.add_one_le_exp (1 : ℝ)
+    linarith
+  have h2 : Real.exp 10 = Real.exp 1 ^ 10 := by
+    rw [show (10 : ℝ) = ((10 : ℕ) : ℝ) * 1 by norm_num,
+      Real.exp_nat_mul]
+  rw [h2]
+  calc (100 : ℝ) ≤ 2 ^ 10 := by norm_num
+    _ ≤ Real.exp 1 ^ 10 := pow_le_pow_left₀ (by norm_num) h1 10
+
+lemma inv_fourierEps : (1 : ℝ) / fourierEps = 100 := by
+  unfold fourierEps
+  norm_num
+
+/-- Size bound at a corner: quantization `|θ(j₀,l₀)| ≥ 3^{-(n+2-2j₀)}`
+plus `|θ(j₀,l₀)| = ε·e^{-s₀}` gives
+`s₀ ≤ (n + 2 - 2j₀)·log 3 - log 100`. -/
+lemma corner_size_le {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {p : ℕ × ℤ}
+    (hp1 : 1 ≤ p.1) (hp2 : p.1 ≤ n / 2)
+    (hblack : isBlack n ξ p.1 p.2) :
+    (cornerOf n ξ p).2.2
+      ≤ ((n : ℝ) + 2 - 2 * (cornerOf n ξ p).1) * Real.log 3
+        - Real.log 100 := by
+  obtain ⟨hΔ1ge, hΔ1le, -, -, -, -, -, -, -, hθ⟩ :=
+    cornerOf_spec hξ hp1 hp2 hblack
+  have hj₀le : (cornerOf n ξ p).1 ≤ n / 2 := le_trans hΔ1le hp2
+  have h2j₀ : 2 * (cornerOf n ξ p).1 ≤ n := by omega
+  have hge := theta_abs_ge hξ hΔ1ge hj₀le (cornerOf n ξ p).2.1
+  rw [← Rat.cast_le (K := ℝ)] at hge
+  push_cast at hge
+  rw [hθ] at hge
+  have h3k : (0 : ℝ) < 3 ^ (n + 2 - 2 * (cornerOf n ξ p).1) := by
+    positivity
+  rw [div_le_iff₀ h3k] at hge
+  have h100 : (100 : ℝ) ≤ 3 ^ (n + 2 - 2 * (cornerOf n ξ p).1)
+      * Real.exp (-(cornerOf n ξ p).2.2) := by
+    unfold fourierEps at hge
+    linarith [hge]
+  have hlog := Real.log_le_log (by norm_num : (0 : ℝ) < 100) h100
+  rw [Real.log_mul (ne_of_gt h3k) (Real.exp_ne_zero _), Real.log_pow,
+    Real.log_exp] at hlog
+  have hcast : ((n + 2 - 2 * (cornerOf n ξ p).1 : ℕ) : ℝ)
+      = (n : ℝ) + 2 - 2 * (cornerOf n ξ p).1 := by
+    have h : n + 2 - 2 * (cornerOf n ξ p).1
+        + 2 * (cornerOf n ξ p).1 = n + 2 := by omega
+    have h' := congrArg (fun m : ℕ => (m : ℝ)) h
+    push_cast at h'
+    linarith
+  rw [hcast] at hlog
+  linarith [hlog]
+
+/-- Containment clause of restated Lemma 7.4: every point of every
+triangle in `cornerSet` lies in `j ≤ n/2 - (1/10)·log (1/ε)`.
+From `corner_size_le` and the triangle inequality,
+`2·q.1·log 3 ≤ (n-2)·log 3` (using `log 100 ≥ 4·log 3`), so
+`q.1 ≤ n/2 - 1 ≤ n/2 - (1/10)·log 100` (using `log 100 ≤ 10`). -/
+lemma triangle_containment {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) :
+    ∀ Δ ∈ cornerSet n ξ, ∀ q ∈ triangle Δ.1 Δ.2.1 Δ.2.2,
+      (q.1 : ℝ) ≤ (n : ℝ) / 2 - (1 / 10) * Real.log (1 / fourierEps) := by
+  intro Δ hΔ q hq
+  obtain ⟨p, hp, rfl⟩ := hΔ
+  obtain ⟨hp1, hp2, hblack⟩ := hp
+  obtain ⟨hq1, hq2, hq3⟩ := hq
+  have hsize := corner_size_le hξ hp1 hp2 hblack
+  have hlog9 : Real.log 9 = 2 * Real.log 3 := by
+    rw [show (9 : ℝ) = 3 ^ 2 by norm_num, Real.log_pow]
+    norm_num
+  have hterm : (0 : ℝ)
+      ≤ (((cornerOf n ξ p).2.1 : ℝ) - q.2) * Real.log 2 := by
+    apply mul_nonneg _ (Real.log_nonneg (by norm_num))
+    have hcast : (q.2 : ℝ) ≤ (cornerOf n ξ p).2.1 := by
+      exact_mod_cast hq2
+    linarith
+  rw [hlog9] at hq3
+  have hprod : (2 * (q.1 : ℝ)) * Real.log 3
+      ≤ ((n : ℝ) - 2) * Real.log 3 := by
+    have h4 := four_mul_log_three_le_log_hundred
+    linarith [hq3, hsize, hterm, h4]
+  have hlog3 : (0 : ℝ) < Real.log 3 := Real.log_pos (by norm_num)
+  have hq1le : (q.1 : ℝ) ≤ (n : ℝ) / 2 - 1 := by
+    have h := le_of_mul_le_mul_right hprod hlog3
+    linarith
+  rw [inv_fourierEps]
+  have h10 := log_hundred_le_ten
+  linarith
+
+/-- Corollary: triangle points lie in the strip `q.1 ≤ n / 2`. -/
+lemma triangle_fst_le {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {Δ : ℕ × ℤ × ℝ} (hΔ : Δ ∈ cornerSet n ξ)
+    {q : ℕ × ℤ} (hq : q ∈ triangle Δ.1 Δ.2.1 Δ.2.2) :
+    q.1 ≤ n / 2 := by
+  have h := triangle_containment hξ Δ hΔ q hq
+  have hlog : (0 : ℝ) ≤ Real.log (1 / fourierEps) := by
+    rw [inv_fourierEps]
+    exact Real.log_nonneg (by norm_num)
+  have h2 : 2 * q.1 ≤ n := by
+    by_contra hcon
+    push_neg at hcon
+    have h3 : (n : ℝ) < 2 * q.1 := by exact_mod_cast hcon
+    linarith
+  omega
+
+/-- If `q` lies in the triangle of `cornerOf p`, the corner row
+`l₀ = (cornerOf p).2.1` is black on `[j₀, max p.1 q.1]`: on
+`[j₀, p.1]` by `cornerOf_spec`, on `(p.1, q.1]` because those points
+lie in the triangle. -/
+lemma row_black_of_mem_triangle {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {p q : ℕ × ℤ}
+    (hp1 : 1 ≤ p.1) (hp2 : p.1 ≤ n / 2)
+    (hblack : isBlack n ξ p.1 p.2)
+    (hq : q ∈ triangle (cornerOf n ξ p).1 (cornerOf n ξ p).2.1
+      (cornerOf n ξ p).2.2) :
+    ∀ j' : ℕ, (cornerOf n ξ p).1 ≤ j' → j' ≤ max p.1 q.1 →
+      isBlack n ξ j' (cornerOf n ξ p).2.1 := by
+  obtain ⟨-, -, -, -, hrow, -, -, -, -, -⟩ :=
+    cornerOf_spec hξ hp1 hp2 hblack
+  obtain ⟨hq1, hq2, hq3⟩ := hq
+  intro j' hj'1 hj'2
+  by_cases hjp : j' ≤ p.1
+  · exact hrow j' hj'1 hjp
+  · push_neg at hjp
+    apply triangle_subset_black hξ _
+      (cornerOf_mem_cornerSet hp1 hp2 hblack)
+      (j', (cornerOf n ξ p).2.1)
+    refine ⟨hj'1, le_rfl, ?_⟩
+    have hlog9 : (0 : ℝ) ≤ Real.log 9 := Real.log_nonneg (by norm_num)
+    have hlog2 : (0 : ℝ) ≤ Real.log 2 := Real.log_nonneg (by norm_num)
+    have hj'q : j' ≤ q.1 := by omega
+    have hcast : (j' : ℝ) ≤ q.1 := by exact_mod_cast hj'q
+    have hterm : (0 : ℝ)
+        ≤ (((cornerOf n ξ p).2.1 : ℝ) - q.2) * Real.log 2 := by
+      apply mul_nonneg _ hlog2
+      have hcast2 : (q.2 : ℝ) ≤ (cornerOf n ξ p).2.1 := by
+        exact_mod_cast hq2
+      linarith
+    have hmul : ((j' : ℝ) - (cornerOf n ξ p).1) * Real.log 9
+        ≤ ((q.1 : ℝ) - (cornerOf n ξ p).1) * Real.log 9 :=
+      mul_le_mul_of_nonneg_right (by linarith) hlog9
+    show ((j' : ℝ) - (cornerOf n ξ p).1) * Real.log 9
+        + (((cornerOf n ξ p).2.1 : ℝ) - (cornerOf n ξ p).2.1)
+          * Real.log 2
+        ≤ (cornerOf n ξ p).2.2
+    linarith [hq3, hterm, hmul]
+
+/-- `lStar q ≤ l₀`: otherwise `(q.1, l₀+1)` is black, and row
+propagation along `l₀+1` (row `l₀` black on `[j₀, max p.1 q.1]`)
+makes `(p.1, l₀+1)` black, contradicting `cornerOf_spec`. -/
+lemma lStar_le_of_mem_triangle {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {p q : ℕ × ℤ}
+    (hp1 : 1 ≤ p.1) (hp2 : p.1 ≤ n / 2)
+    (hblack : isBlack n ξ p.1 p.2)
+    (hq : q ∈ triangle (cornerOf n ξ p).1 (cornerOf n ξ p).2.1
+      (cornerOf n ξ p).2.2) :
+    lStar n ξ q.1 q.2 ≤ (cornerOf n ξ p).2.1 := by
+  obtain ⟨hΔ1ge, hΔ1le, -, -, -, -, hwhite_above, -, -, -⟩ :=
+    cornerOf_spec hξ hp1 hp2 hblack
+  have hq' := hq
+  obtain ⟨hq1ge, hq2le, -⟩ := hq'
+  have hΔmem : cornerOf n ξ p ∈ cornerSet n ξ :=
+    cornerOf_mem_cornerSet hp1 hp2 hblack
+  have hqblack : isBlack n ξ q.1 q.2 :=
+    triangle_subset_black hξ _ hΔmem q hq
+  have hq1 : 1 ≤ q.1 := le_trans hΔ1ge hq1ge
+  have hq2 : q.1 ≤ n / 2 := triangle_fst_le hξ hΔmem hq
+  obtain ⟨-, hlq_col, -⟩ := lStar_spec hξ hq1 hq2 hqblack
+  have hrow_ext := row_black_of_mem_triangle hξ hp1 hp2 hblack hq
+  by_contra hcon
+  push_neg at hcon
+  have hseed : isBlack n ξ q.1 ((cornerOf n ξ p).2.1 + 1) :=
+    hlq_col _ (by omega) (by omega)
+  rcases le_total q.1 p.1 with hcase | hcase
+  · have h := isBlack_propagate_right n ξ hq1
+      ((cornerOf n ξ p).2.1 + 1) (p.1 - q.1) hseed (by
+      intro i hi1 hi2
+      rw [show (cornerOf n ξ p).2.1 + 1 - 1
+        = (cornerOf n ξ p).2.1 by omega]
+      exact hrow_ext (q.1 + i) (by omega) (by omega))
+    rw [show q.1 + (p.1 - q.1) = p.1 by omega] at h
+    exact hwhite_above h
+  · have hseed' : isBlack n ξ (p.1 + (q.1 - p.1))
+        ((cornerOf n ξ p).2.1 + 1) := by
+      rwa [show p.1 + (q.1 - p.1) = q.1 by omega]
+    have h := isBlack_propagate_left n ξ hp1
+      ((cornerOf n ξ p).2.1 + 1) (q.1 - p.1) hseed' (by
+      intro i hi
+      rw [show (cornerOf n ξ p).2.1 + 1 - 1
+        = (cornerOf n ξ p).2.1 by omega]
+      exact hrow_ext (p.1 + i) (by omega) (by omega))
+    exact hwhite_above h
+
+/-- `l₀ ≤ lStar q`: otherwise `(q.1, lStar q + 1)` lies in the
+triangle (its exponent is at most `q`'s), hence is black,
+contradicting maximality of `lStar q`. -/
+lemma le_lStar_of_mem_triangle {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {p q : ℕ × ℤ}
+    (hp1 : 1 ≤ p.1) (hp2 : p.1 ≤ n / 2)
+    (hblack : isBlack n ξ p.1 p.2)
+    (hq : q ∈ triangle (cornerOf n ξ p).1 (cornerOf n ξ p).2.1
+      (cornerOf n ξ p).2.2) :
+    (cornerOf n ξ p).2.1 ≤ lStar n ξ q.1 q.2 := by
+  obtain ⟨hΔ1ge, -, -, -, -, -, -, -, -, -⟩ :=
+    cornerOf_spec hξ hp1 hp2 hblack
+  have hq' := hq
+  obtain ⟨hq1ge, hq2le, hq3⟩ := hq'
+  have hΔmem : cornerOf n ξ p ∈ cornerSet n ξ :=
+    cornerOf_mem_cornerSet hp1 hp2 hblack
+  have hqblack : isBlack n ξ q.1 q.2 :=
+    triangle_subset_black hξ _ hΔmem q hq
+  have hq1 : 1 ≤ q.1 := le_trans hΔ1ge hq1ge
+  have hq2 : q.1 ≤ n / 2 := triangle_fst_le hξ hΔmem hq
+  obtain ⟨hlq_ge, -, hlq_white⟩ := lStar_spec hξ hq1 hq2 hqblack
+  by_contra hcon
+  push_neg at hcon
+  apply hlq_white
+  apply triangle_subset_black hξ _ hΔmem
+    (q.1, lStar n ξ q.1 q.2 + 1)
+  refine ⟨hq1ge, by omega, ?_⟩
+  have hlog2 : (0 : ℝ) ≤ Real.log 2 := Real.log_nonneg (by norm_num)
+  have hcast : (q.2 : ℝ) ≤ (lStar n ξ q.1 q.2 : ℝ) + 1 := by
+    have h : q.2 ≤ lStar n ξ q.1 q.2 + 1 := by omega
+    have h' : (q.2 : ℝ) ≤ ((lStar n ξ q.1 q.2 + 1 : ℤ) : ℝ) := by
+      exact_mod_cast h
+    push_cast at h'
+    exact h'
+  have hmul : (((cornerOf n ξ p).2.1 : ℝ)
+        - ((lStar n ξ q.1 q.2 : ℝ) + 1)) * Real.log 2
+      ≤ (((cornerOf n ξ p).2.1 : ℝ) - q.2) * Real.log 2 :=
+    mul_le_mul_of_nonneg_right (by linarith) hlog2
+  show ((q.1 : ℝ) - (cornerOf n ξ p).1) * Real.log 9
+      + (((cornerOf n ξ p).2.1 : ℝ)
+        - ((lStar n ξ q.1 q.2 + 1 : ℤ) : ℝ)) * Real.log 2
+      ≤ (cornerOf n ξ p).2.2
+  push_cast
+  linarith [hq3, hmul]
+
+/-- Corner height is constant on the triangle. -/
+lemma lStar_eq_of_mem_triangle {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {p q : ℕ × ℤ}
+    (hp1 : 1 ≤ p.1) (hp2 : p.1 ≤ n / 2)
+    (hblack : isBlack n ξ p.1 p.2)
+    (hq : q ∈ triangle (cornerOf n ξ p).1 (cornerOf n ξ p).2.1
+      (cornerOf n ξ p).2.2) :
+    lStar n ξ q.1 q.2 = (cornerOf n ξ p).2.1 :=
+  le_antisymm (lStar_le_of_mem_triangle hξ hp1 hp2 hblack hq)
+    (le_lStar_of_mem_triangle hξ hp1 hp2 hblack hq)
+
+/-- Corner column is constant on the triangle: `jStar q.1 l₀ = j₀`.
+`jStar > j₀` would make `(jStar - 1, l₀)` black by row extension,
+against `jStar_spec` minimality; `jStar < j₀` would make
+`(j₀ - 1, l₀)` black by the `jStar` row segment, against
+`cornerOf_spec`. -/
+lemma jStar_eq_of_mem_triangle {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {p q : ℕ × ℤ}
+    (hp1 : 1 ≤ p.1) (hp2 : p.1 ≤ n / 2)
+    (hblack : isBlack n ξ p.1 p.2)
+    (hq : q ∈ triangle (cornerOf n ξ p).1 (cornerOf n ξ p).2.1
+      (cornerOf n ξ p).2.2) :
+    jStar n ξ q.1 (cornerOf n ξ p).2.1 = (cornerOf n ξ p).1 := by
+  obtain ⟨hΔ1ge, -, -, -, -, -, -, hwhite_left, -, -⟩ :=
+    cornerOf_spec hξ hp1 hp2 hblack
+  have hq' := hq
+  obtain ⟨hq1ge, -, -⟩ := hq'
+  have hq1 : 1 ≤ q.1 := le_trans hΔ1ge hq1ge
+  have hrow_ext := row_black_of_mem_triangle hξ hp1 hp2 hblack hq
+  have hblack_q : isBlack n ξ q.1 (cornerOf n ξ p).2.1 :=
+    hrow_ext q.1 hq1ge (le_max_right _ _)
+  obtain ⟨hjq_ge, hjq_le, hjq_row, hjq_white⟩ :=
+    jStar_spec hq1 hblack_q
+  apply le_antisymm
+  · by_contra hcon
+    push_neg at hcon
+    rcases hjq_white with h1 | hnb
+    · omega
+    · exact hnb (hrow_ext (jStar n ξ q.1 (cornerOf n ξ p).2.1 - 1)
+        (by omega) (by omega))
+  · by_contra hcon
+    push_neg at hcon
+    rcases hwhite_left with h1 | hnb
+    · omega
+    · exact hnb (hjq_row ((cornerOf n ξ p).1 - 1) (by omega) (by omega))
+
+/-- Corner constancy: every point of the triangle of `cornerOf p`
+has the same corner as `p`. -/
+lemma cornerOf_eq_of_mem_triangle {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {p q : ℕ × ℤ}
+    (hp1 : 1 ≤ p.1) (hp2 : p.1 ≤ n / 2)
+    (hblack : isBlack n ξ p.1 p.2)
+    (hq : q ∈ triangle (cornerOf n ξ p).1 (cornerOf n ξ p).2.1
+      (cornerOf n ξ p).2.2) :
+    cornerOf n ξ q = cornerOf n ξ p := by
+  have hl := lStar_eq_of_mem_triangle hξ hp1 hp2 hblack hq
+  have hj := jStar_eq_of_mem_triangle hξ hp1 hp2 hblack hq
+  unfold cornerOf
+  rw [hl, hj]
+  rfl
+
+/-- Disjointness clause of restated Lemma 7.4: distinct triangles
+in `cornerSet` are disjoint, by corner constancy. -/
+lemma cornerSet_disjoint {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) :
+    ∀ Δ ∈ cornerSet n ξ, ∀ Δ' ∈ cornerSet n ξ, Δ ≠ Δ' →
+      Disjoint (triangle Δ.1 Δ.2.1 Δ.2.2)
+        (triangle Δ'.1 Δ'.2.1 Δ'.2.2) := by
+  intro Δ hΔ Δ' hΔ' hne
+  rw [Set.disjoint_left]
+  intro q hq hq'
+  obtain ⟨p, hp, rfl⟩ := hΔ
+  obtain ⟨p', hp', rfl⟩ := hΔ'
+  obtain ⟨hp1, hp2, hblack⟩ := hp
+  obtain ⟨hp1', hp2', hblack'⟩ := hp'
+  exact hne ((cornerOf_eq_of_mem_triangle hξ hp1 hp2 hblack hq).symm.trans
+    (cornerOf_eq_of_mem_triangle hξ hp1' hp2' hblack' hq'))
+
+/-! ### Step 8: separation and final assembly -/
+
+/-- Separation clause: distinct triangles are disjoint, so points in
+them are distinct lattice points, hence at distance `≥ 1 ≥
+(1/10)·log 100`. -/
+lemma separation_clause {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) :
+    ∀ Δ ∈ cornerSet n ξ, ∀ Δ' ∈ cornerSet n ξ, Δ ≠ Δ' →
+      ∀ p ∈ triangle Δ.1 Δ.2.1 Δ.2.2,
+      ∀ p' ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2,
+        (1 / 10 : ℝ) * Real.log (1 / fourierEps) ≤
+          Real.sqrt (((p.1 : ℝ) - p'.1) ^ 2 +
+            ((p.2 : ℝ) - p'.2) ^ 2) := by
+  intro Δ hΔ Δ' hΔ' hne p hp p' hp'
+  have hpp : p ≠ p' := by
+    rintro rfl
+    exact Set.disjoint_left.mp
+      (cornerSet_disjoint hξ Δ hΔ Δ' hΔ' hne) hp hp'
+  have hsq : ∀ x : ℝ, 1 ≤ |x| → (1 : ℝ) ≤ x ^ 2 := by
+    intro x hx
+    have h := mul_le_mul hx hx (by norm_num)
+      (le_trans (by norm_num) hx)
+    rwa [one_mul, ← pow_two, sq_abs] at h
+  have key : ∀ a b : ℤ, a ≠ b → (1 : ℝ) ≤ ((a : ℝ) - b) ^ 2 := by
+    intro a b hab
+    have h1 : (1 : ℤ) ≤ |a - b| := by
+      have hpos : 0 < |a - b| := abs_pos.mpr (sub_ne_zero.mpr hab)
+      omega
+    have h2 : (1 : ℝ) ≤ |(a : ℝ) - b| := by
+      have hcast : ((|a - b| : ℤ) : ℝ) = |(a : ℝ) - b| := by
+        simp [Int.cast_abs, Int.cast_sub]
+      rw [← hcast]
+      exact_mod_cast h1
+    exact hsq _ h2
+  have hdist : (1 : ℝ)
+      ≤ ((p.1 : ℝ) - p'.1) ^ 2 + ((p.2 : ℝ) - p'.2) ^ 2 := by
+    by_cases h1 : p.1 = p'.1
+    · have h2 : p.2 ≠ p'.2 := fun h => hpp (Prod.ext h1 h)
+      have := key p.2 p'.2 h2
+      have hnonneg : (0 : ℝ) ≤ ((p.1 : ℝ) - p'.1) ^ 2 := sq_nonneg _
+      linarith
+    · have h1' : (p.1 : ℤ) ≠ (p'.1 : ℤ) := by exact_mod_cast h1
+      have hkey := key (p.1 : ℤ) (p'.1 : ℤ) h1'
+      simp only [Int.cast_natCast] at hkey
+      have hnonneg : (0 : ℝ) ≤ ((p.2 : ℝ) - p'.2) ^ 2 := sq_nonneg _
+      linarith
+  calc (1 / 10 : ℝ) * Real.log (1 / fourierEps)
+      = (1 / 10) * Real.log 100 := by rw [inv_fourierEps]
+    _ ≤ 1 := by linarith [log_hundred_le_ten]
+    _ = Real.sqrt 1 := Real.sqrt_one.symm
+    _ ≤ Real.sqrt (((p.1 : ℝ) - p'.1) ^ 2 +
+          ((p.2 : ℝ) - p'.2) ^ 2) := Real.sqrt_le_sqrt hdist
+
+theorem lemma_7_4_fixed (n : ℕ) (ξ : ZMod (3 ^ n)) :
+    ξ.val % 3 ≠ 0 →
+    ∃ T : Set (ℕ × ℤ × ℝ),
+      -- corner and size sanity, corner angle formula (7.17)
+      (∀ Δ ∈ T, 1 ≤ Δ.1 ∧ 0 ≤ Δ.2.2 ∧
+        |theta n ξ Δ.1 Δ.2.1| = fourierEps * Real.exp (-Δ.2.2)) ∧
+      -- triangles consist of black points
+      (∀ Δ ∈ T, ∀ p ∈ triangle Δ.1 Δ.2.1 Δ.2.2,
+        isBlack n ξ p.1 p.2) ∧
+      -- covering of black points in the strip (paper range 1 ≤ j)
+      (∀ j : ℕ, ∀ l : ℤ, 1 ≤ j → j ≤ n / 2 → isBlack n ξ j l →
+        ∃ Δ ∈ T, (j, l) ∈ triangle Δ.1 Δ.2.1 Δ.2.2) ∧
+      -- pairwise disjoint
+      (∀ Δ ∈ T, ∀ Δ' ∈ T, Δ ≠ Δ' →
+        Disjoint (triangle Δ.1 Δ.2.1 Δ.2.2)
+          (triangle Δ'.1 Δ'.2.1 Δ'.2.2)) ∧
+      -- strip containment, paper's constant (1/10)log(1/ε)
+      (∀ Δ ∈ T, ∀ p ∈ triangle Δ.1 Δ.2.1 Δ.2.2,
+        (p.1 : ℝ) ≤ (n : ℝ) / 2 - (1 / 10) * Real.log (1 / fourierEps)) ∧
+      -- separation (automatic at ε = 1/100, kept for interface)
+      (∀ Δ ∈ T, ∀ Δ' ∈ T, Δ ≠ Δ' →
+        ∀ p ∈ triangle Δ.1 Δ.2.1 Δ.2.2,
+        ∀ p' ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2,
+          (1 / 10 : ℝ) * Real.log (1 / fourierEps) ≤
+            Real.sqrt (((p.1 : ℝ) - p'.1) ^ 2 +
+              ((p.2 : ℝ) - p'.2) ^ 2)) ∧
+      -- θ-formula on the quadrant right/below the corner (7.18),
+      -- for downstream white-buffer arguments at ε = 1/100
+      (∀ Δ ∈ T, ∀ j' : ℕ, ∀ l' : ℤ, Δ.1 ≤ j' → l' ≤ Δ.2.1 →
+        fourierEps * Real.exp (-Δ.2.2 + ((j' : ℝ) - Δ.1) * Real.log 9
+            + ((Δ.2.1 : ℝ) - l') * Real.log 2) < 1 / 2 →
+        |theta n ξ j' l'| = fourierEps * Real.exp (-Δ.2.2
+            + ((j' : ℝ) - Δ.1) * Real.log 9
+            + ((Δ.2.1 : ℝ) - l') * Real.log 2)) := by
+  intro hξ
+  refine ⟨cornerSet n ξ, ?_, triangle_subset_black hξ, covering_clause hξ,
+    cornerSet_disjoint hξ, triangle_containment hξ, separation_clause hξ, ?_⟩
+  · intro Δ hΔ
+    obtain ⟨h1, hs0, -, hθ⟩ := cornerSet_spec hξ hΔ
+    refine ⟨h1, hs0, ?_⟩
+    push_cast
+    exact hθ
+  · intro Δ hΔ j' l' hj' hl' hsmall
+    have h := theta_abs_formula_clause hξ Δ hΔ j' l' hj' hl' hsmall
+    push_cast
+    exact h
+
+end Lemma74Helpers
+
 /-- Lemma 7.4 (structure of the black set): the black points in the strip
-`[n/2] × ℤ` form a disjoint union of triangles, each contained in
-`[n/2 - 10·log(1/ε)] × ℤ`, any two separated by at least
-`(1/10)·log(1/ε)` (Euclidean distance). -/
+`1 ≤ j ≤ n/2` form a disjoint union of triangles, each contained in
+`j ≤ n/2 - (1/10)·log(1/ε)`, any two separated by at least
+`(1/10)·log(1/ε)` (Euclidean distance). Restated 2026-12-06 (Marshall
+approved): the earlier sketch had `T : Finset` and margin
+`10·log(1/ε)`, both false — `θ` is periodic in `l` with period
+`2·3^(n-1)` so black points repeat infinitely often (Tao's Remark 7.5;
+`T` is infinite), and the paper's margin is `(1/10)·log(1/ε)`. Also
+added vs the sketch: corner data (7.17), triangles ⊆ black, `1 ≤ j`
+range, and the θ-formula (7.18) for downstream use. -/
 theorem lemma_7_4 (n : ℕ) (ξ : ZMod (3 ^ n)) :
     ξ.val % 3 ≠ 0 →
-    ∃ T : Finset (ℕ × ℤ × ℝ),
-      (∀ Δ ∈ T, ∀ p ∈ triangle Δ.1 Δ.2.1 Δ.2.2, p.1 ≤ n / 2) ∧
+    ∃ T : Set (ℕ × ℤ × ℝ),
+      -- corner and size sanity, corner angle formula (7.17)
+      (∀ Δ ∈ T, 1 ≤ Δ.1 ∧ 0 ≤ Δ.2.2 ∧
+        |theta n ξ Δ.1 Δ.2.1| = fourierEps * Real.exp (-Δ.2.2)) ∧
+      -- triangles consist of black points
       (∀ Δ ∈ T, ∀ p ∈ triangle Δ.1 Δ.2.1 Δ.2.2,
-        (p.1 : ℝ) ≤ (n / 2 : ℝ) - 10 * Real.log (1 / fourierEps)) ∧
+        isBlack n ξ p.1 p.2) ∧
+      -- covering of black points in the strip (paper range 1 ≤ j)
+      (∀ j : ℕ, ∀ l : ℤ, 1 ≤ j → j ≤ n / 2 → isBlack n ξ j l →
+        ∃ Δ ∈ T, (j, l) ∈ triangle Δ.1 Δ.2.1 Δ.2.2) ∧
+      -- pairwise disjoint
       (∀ Δ ∈ T, ∀ Δ' ∈ T, Δ ≠ Δ' →
-        ∀ p ∈ triangle Δ.1 Δ.2.1 Δ.2.2, ∀ p' ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2,
+        Disjoint (triangle Δ.1 Δ.2.1 Δ.2.2)
+          (triangle Δ'.1 Δ'.2.1 Δ'.2.2)) ∧
+      -- strip containment, paper's constant (1/10)log(1/ε)
+      (∀ Δ ∈ T, ∀ p ∈ triangle Δ.1 Δ.2.1 Δ.2.2,
+        (p.1 : ℝ) ≤ (n : ℝ) / 2 - (1 / 10) * Real.log (1 / fourierEps)) ∧
+      -- separation (automatic at ε = 1/100, kept for interface)
+      (∀ Δ ∈ T, ∀ Δ' ∈ T, Δ ≠ Δ' →
+        ∀ p ∈ triangle Δ.1 Δ.2.1 Δ.2.2,
+        ∀ p' ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2,
           (1 / 10 : ℝ) * Real.log (1 / fourierEps) ≤
-            Real.sqrt (((p.1 : ℝ) - p'.1) ^ 2 + ((p.2 : ℝ) - p'.2) ^ 2)) ∧
-      (∀ Δ ∈ T, ∀ Δ' ∈ T, Δ ≠ Δ' →
-        Disjoint (triangle Δ.1 Δ.2.1 Δ.2.2) (triangle Δ'.1 Δ'.2.1 Δ'.2.2)) ∧
-      (∀ j : ℕ, ∀ l : ℤ, j ≤ n / 2 → isBlack n ξ j l →
-        ∃ Δ ∈ T, (j, l) ∈ triangle Δ.1 Δ.2.1 Δ.2.2) := by
-  sorry
+            Real.sqrt (((p.1 : ℝ) - p'.1) ^ 2 +
+              ((p.2 : ℝ) - p'.2) ^ 2)) ∧
+      -- θ-formula on the quadrant right/below the corner (7.18),
+      -- for downstream white-buffer arguments at ε = 1/100
+      (∀ Δ ∈ T, ∀ j' : ℕ, ∀ l' : ℤ, Δ.1 ≤ j' → l' ≤ Δ.2.1 →
+        fourierEps * Real.exp (-Δ.2.2 + ((j' : ℝ) - Δ.1) * Real.log 9
+            + ((Δ.2.1 : ℝ) - l') * Real.log 2) < 1 / 2 →
+        |theta n ξ j' l'| = fourierEps * Real.exp (-Δ.2.2
+            + ((j' : ℝ) - Δ.1) * Real.log 9
+            + ((Δ.2.1 : ℝ) - l') * Real.log 2)) :=
+  lemma_7_4_fixed n ξ
 
 /-- The first-passage index: the least `k` such that the second coordinate
 of the `k`-th partial sum of `vs` exceeds `s` (`none` if it never does). -/
