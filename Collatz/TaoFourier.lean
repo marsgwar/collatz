@@ -311,10 +311,12 @@ def exitsAtEnd (n : ℕ) (j : ℕ) (vs : List (ℕ × ℕ)) : Prop :=
   (∀ p ∈ (pathPoints j 0 vs).dropLast, p.1 ≤ n / 2) ∧
     ∃ p, (pathPoints j 0 vs).getLast? = some p ∧ n / 2 < p.1
 
-/-- The white-point gain at a single point: `exp(-ε³)` if white, `1` if
-black. -/
+/-- The white-point gain at a single point, strip-restricted (paper:
+`W ⊂ [n/2] × ℤ`): `exp(-ε³)` at white strip points, `1` elsewhere.
+(Redefined 2026-12-06 under approved Option A: the original unrestricted
+gain made the sketched `Q_recursion` false — seventh false sketch.) -/
 noncomputable def whiteGain (n : ℕ) (ξ : ZMod (3 ^ n)) (p : ℕ × ℤ) : ℝ :=
-  if isWhite n ξ p.1 p.2 then Real.exp (-(fourierEps ^ 3)) else 1
+  if p.1 ≤ n / 2 ∧ isWhite n ξ p.1 p.2 then Real.exp (-(fourierEps ^ 3)) else 1
 
 /-- The renewal expectation of a path functional `F`: the `∑'` over
 exit-truncated Hold paths, weighted by `∏ holdProb`. -/
@@ -325,10 +327,18 @@ noncomputable def renewalExp (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
     then ((vs.map (fun v => holdProb v.1 v.2)).prod) * F vs
     else 0
 
-/-- The functional `Q(j, l)` (7.34): the expected white-gain product along
-the renewal process starting at `(j, l)`. -/
+/-- The functional `Q(j, l)` (7.34): starting-point gain times the
+expected white-gain product over strip points of the renewal process.
+The paper's infinite product `E ∏_{k∈ℕ} exp(-ε³1_W((j,l)+v_[1,k]))`
+equals this exit-truncated form since gains outside the strip are `1`;
+the exiting point contributes factor `1` (it is the `dropLast`
+complement). `Q(j, l) = 1` for `j > n / 2`. (Redefined 2026-12-06 under
+approved Option A; the original sketch excluded the starting gain and
+included the exiting point's, making `Q_recursion` false.) -/
 noncomputable def Q (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) : ℝ :=
-  renewalExp n ξ j l (fun vs => ((pathPoints j l vs).map (whiteGain n ξ)).prod)
+  whiteGain n ξ (j, l) *
+    renewalExp n ξ j l
+      (fun vs => ((pathPoints j l vs).dropLast.map (whiteGain n ξ)).prod)
 
 /-- The two-dimensional Chernoff envelope for `Hold` sums (the Lemma 2.2
 instance for `Hold`, via Lemma 7.6): `exp(-min((x²+y²)/n, √(x²+y²)))`. -/
@@ -16042,19 +16052,621 @@ theorem lemma_7_7 :
   refine le_trans hsum (le_of_eq ?_)
   ring
 
-/-- (7.35): the recursion for `Q`. -/
+/-! ### Helpers for `Q_recursion` (path algebra, tsum-over-lists
+summability, first-step decomposition; proved 2026-12-06 under approved
+Option A — see `whiteGain`/`Q` and ~/workspace/q-recursion-audit.md) -/
+
+/-- `scanl` with a general accumulator is the zero-accumulator `scanl`
+shifted by the accumulator. -/
+lemma scanl_add_map (a : ℕ × ℕ) (vs : List (ℕ × ℕ)) :
+    vs.scanl (fun acc v => (acc.1 + v.1, acc.2 + v.2)) a =
+      (vs.scanl (fun acc v => (acc.1 + v.1, acc.2 + v.2)) (0, 0)).map
+        (fun p => (a.1 + p.1, a.2 + p.2)) := by
+  induction vs generalizing a with
+  | nil => simp
+  | cons w ws ih =>
+    have h1 := ih (a := (a.1 + w.1, a.2 + w.2))
+    have h2 := ih (a := (w.1, w.2))
+    simp [List.scanl_cons, h1, h2, List.map_map, add_assoc]
+
+lemma pathPoints_nil (j : ℕ) (l : ℤ) : pathPoints j l [] = [] := by
+  simp [pathPoints]
+
+lemma pathPoints_length (j : ℕ) (l : ℤ) (vs : List (ℕ × ℕ)) :
+    (pathPoints j l vs).length = vs.length := by
+  simp [pathPoints]
+
+lemma pathPoints_cons (j : ℕ) (l : ℤ) (v : ℕ × ℕ) (ws : List (ℕ × ℕ)) :
+    pathPoints j l (v :: ws) =
+      (j + v.1, l + (v.2 : ℤ)) :: pathPoints (j + v.1) (l + (v.2 : ℤ)) ws := by
+  have hscan : ws.scanl (fun acc v => (acc.1 + v.1, acc.2 + v.2)) (0, 0) =
+      (0, 0) :: (ws.scanl (fun acc v => (acc.1 + v.1, acc.2 + v.2)) (0, 0)).tail := by
+    cases ws with
+    | nil => rfl
+    | cons w ws' => simp [List.scanl_cons]
+  have hfun : ((fun p : ℕ × ℕ => (j + p.1, l + (p.2 : ℤ))) ∘
+        (fun p : ℕ × ℕ => (v.1 + p.1, v.2 + p.2))) =
+      (fun p : ℕ × ℕ => (j + v.1 + p.1, l + (v.2 : ℤ) + (p.2 : ℤ))) := by
+    funext p
+    simp only [Function.comp_apply]
+    apply Prod.ext <;> simp <;> omega
+  unfold pathPoints
+  simp only [List.scanl_cons, List.tail_cons]
+  rw [show ((0 : ℕ) + v.1, (0 : ℕ) + v.2) = (v.1, v.2) from by simp,
+    scanl_add_map (v.1, v.2) ws, List.map_map, hfun, hscan]
+  simp
+
+/-- The `dropLast` gain product over a cons path splits off the first
+point's gain (unless the path is a singleton, when it is `1`). -/
+lemma pathPoints_dropLast_prod_cons (g : ℕ × ℤ → ℝ) (j : ℕ) (l : ℤ)
+    (v : ℕ × ℕ) (ws : List (ℕ × ℕ)) :
+    ((pathPoints j l (v :: ws)).dropLast.map g).prod =
+      if ws = [] then 1
+      else g (j + v.1, l + (v.2 : ℤ)) *
+        ((pathPoints (j + v.1) (l + (v.2 : ℤ)) ws).dropLast.map g).prod := by
+  rw [pathPoints_cons]
+  cases ws with
+  | nil => simp [pathPoints_nil]
+  | cons w ws' =>
+    rw [pathPoints_cons]
+    simp [List.dropLast_cons_cons]
+
+/-- First coordinates of path points do not depend on the starting
+second coordinate. -/
+lemma pathPoints_map_fst (j : ℕ) (l : ℤ) (vs : List (ℕ × ℕ)) :
+    (pathPoints j l vs).map Prod.fst = (pathPoints j 0 vs).map Prod.fst := by
+  simp [pathPoints, List.map_map, Function.comp_def]
+
+/-- `exitsAtEnd` depends only on first coordinates. -/
+lemma exitsAtEnd_fst (n j : ℕ) (vs : List (ℕ × ℕ)) :
+    exitsAtEnd n j vs ↔
+      (∀ x ∈ ((pathPoints j 0 vs).map Prod.fst).dropLast, x ≤ n / 2) ∧
+        ∃ x, ((pathPoints j 0 vs).map Prod.fst).getLast? = some x ∧
+          n / 2 < x := by
+  unfold exitsAtEnd
+  rw [← List.map_dropLast, List.getLast?_map]
+  constructor
+  · rintro ⟨h1, p, hp, h2⟩
+    refine ⟨fun x hx => ?_, p.1, by rw [hp]; rfl, h2⟩
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hx
+    exact h1 q hq
+  · rintro ⟨h1, x, hx, h2⟩
+    obtain ⟨p, hp, rfl⟩ : ∃ p, (pathPoints j 0 vs).getLast? = some p ∧
+        p.1 = x := by
+      cases hgl : (pathPoints j 0 vs).getLast? with
+      | none => simp [hgl] at hx
+      | some p => exact ⟨p, rfl, by simpa [hgl] using hx⟩
+    exact ⟨fun q hq => h1 q.1 (List.mem_map.mpr ⟨q, hq, rfl⟩), p, hp, h2⟩
+
+lemma exitsAtEnd_ne_nil {n j : ℕ} {vs : List (ℕ × ℕ)}
+    (h : exitsAtEnd n j vs) : vs ≠ [] := by
+  rintro rfl
+  obtain ⟨-, p, hp, -⟩ := h
+  simp [pathPoints_nil] at hp
+
+/-- First-step characterization of exit-truncated paths: either the
+first step already exits (singleton path), or it stays in the strip
+and the tail is exit-truncated from the shifted start. -/
+lemma exitsAtEnd_cons (n j : ℕ) (v : ℕ × ℕ) (ws : List (ℕ × ℕ)) :
+    exitsAtEnd n j (v :: ws) ↔
+      (n / 2 < j + v.1 ∧ ws = []) ∨
+        (j + v.1 ≤ n / 2 ∧ exitsAtEnd n (j + v.1) ws) := by
+  have hL : (pathPoints j 0 (v :: ws)).map Prod.fst =
+      (j + v.1) :: (pathPoints (j + v.1) 0 ws).map Prod.fst := by
+    rw [pathPoints_cons, List.map_cons, pathPoints_map_fst]
+  rw [exitsAtEnd_fst, hL]
+  cases ws with
+  | nil =>
+    have hne : ¬ exitsAtEnd n (j + v.1) [] :=
+      fun h => exitsAtEnd_ne_nil h rfl
+    simp [pathPoints_nil, hne]
+  | cons w ws' =>
+    have hL2 : (pathPoints (j + v.1) 0 (w :: ws')).map Prod.fst =
+        (j + v.1 + w.1) :: (pathPoints (j + v.1 + w.1) 0 ws').map Prod.fst := by
+      rw [pathPoints_cons, List.map_cons, pathPoints_map_fst]
+    rw [exitsAtEnd_fst, hL2]
+    simp only [List.dropLast_cons_cons, List.getLast?_cons_cons,
+      List.forall_mem_cons, reduceCtorEq, and_false, false_or]
+    tauto
+
+/-- Exit-truncated paths on the `holdProb` support (`v.1 ≥ 1`) have
+bounded length. -/
+lemma exitsAtEnd_length_le (n : ℕ) : ∀ (j : ℕ) (vs : List (ℕ × ℕ)),
+    exitsAtEnd n j vs → (∀ v ∈ vs, 1 ≤ v.1) →
+      vs.length ≤ n / 2 - j + 1 := by
+  intro j vs
+  induction vs generalizing j with
+  | nil =>
+    intro h _
+    exact (exitsAtEnd_ne_nil h rfl).elim
+  | cons v ws ih =>
+    intro h h1
+    rw [exitsAtEnd_cons] at h
+    have hv : 1 ≤ v.1 := h1 v List.mem_cons_self
+    have hws : ∀ u ∈ ws, 1 ≤ u.1 :=
+      fun u hu => h1 u (List.mem_cons_of_mem v hu)
+    cases h with
+    | inl h =>
+      obtain ⟨-, rfl⟩ := h
+      simp only [List.length_cons, List.length_nil]
+      omega
+    | inr h =>
+      obtain ⟨hj, hex⟩ := h
+      have hlen := ih (j + v.1) hex hws
+      simp only [List.length_cons]
+      omega
+
+/-- Lists of pairs split as `[]` or `v :: ws`. -/
+def listPairConsEquiv : List (ℕ × ℕ) ≃ Unit ⊕ (ℕ × ℕ) × List (ℕ × ℕ) where
+  toFun vs := match vs with
+    | [] => Sum.inl ()
+    | v :: ws => Sum.inr (v, ws)
+  invFun x := match x with
+    | Sum.inl _ => []
+    | Sum.inr p => p.1 :: p.2
+  left_inv vs := by cases vs <;> rfl
+  right_inv x := by cases x with
+    | inl u => cases u; rfl
+    | inr p => rfl
+
+lemma summable_cons_pair {f : List (ℕ × ℕ) → ℝ} (hf : Summable f) :
+    Summable (fun p : (ℕ × ℕ) × List (ℕ × ℕ) => f (p.1 :: p.2)) := by
+  have h := (Equiv.summable_iff listPairConsEquiv.symm).mpr hf
+  have h2 := h.comp_injective Sum.inr_injective
+  exact h2
+
+lemma tsum_cons_pair_all {f : List (ℕ × ℕ) → ℝ} (hf : Summable f) :
+    (∑' vs : List (ℕ × ℕ), f vs)
+      = f [] + ∑' v : ℕ × ℕ, ∑' ws : List (ℕ × ℕ), f (v :: ws) := by
+  have h := (Equiv.summable_iff listPairConsEquiv.symm).mpr hf
+  have h1 : Summable ((f ∘ listPairConsEquiv.symm) ∘ Sum.inl) :=
+    h.comp_injective Sum.inl_injective
+  have h2 : Summable ((f ∘ listPairConsEquiv.symm) ∘ Sum.inr) :=
+    h.comp_injective Sum.inr_injective
+  rw [← Equiv.tsum_eq listPairConsEquiv.symm f]
+  change (∑' c, (f ∘ listPairConsEquiv.symm) c) = _
+  rw [Summable.tsum_sum h1 h2]
+  simp only [Function.comp_apply, listPairConsEquiv, Equiv.coe_fn_symm_mk]
+  simp only [tsum_const, Nat.card_eq_fintype_card, Fintype.card_unit, one_smul]
+  congr 1
+  exact (summable_cons_pair hf).tsum_prod' (fun v =>
+    (summable_cons_pair hf).comp_injective
+      (fun a b h => by injection h))
+
+lemma summable_of_cons_pair {f : List (ℕ × ℕ) → ℝ}
+    (h : Summable (fun p : (ℕ × ℕ) × List (ℕ × ℕ) => f (p.1 :: p.2))) :
+    Summable f := by
+  refine (Equiv.summable_iff listPairConsEquiv.symm).mp ?_
+  refine Summable.sum (f := f ∘ listPairConsEquiv.symm) ?_ ?_
+  · exact summable_of_ne_finset_zero (s := Finset.univ) (by simp)
+  · exact h
+
+lemma holdProb_list_mass (m : ℕ) :
+    Summable (fun vs : List (ℕ × ℕ) =>
+      if vs.length = m then (vs.map (fun v => holdProb v.1 v.2)).prod else 0) ∧
+    (∑' vs : List (ℕ × ℕ),
+      if vs.length = m then (vs.map (fun v => holdProb v.1 v.2)).prod else 0) = 1 := by
+  induction m with
+  | zero =>
+    constructor
+    · apply summable_of_ne_finset_zero (s := {[]})
+      intro vs hvs
+      simp only [Finset.mem_singleton] at hvs
+      have : vs.length ≠ 0 := fun h => hvs (by cases vs with | nil => rfl | cons a t => simp at h)
+      simp [this]
+    · rw [tsum_eq_single []]
+      · simp
+      · intro vs hvs
+        have : vs.length ≠ 0 := fun h => hvs (by cases vs with | nil => rfl | cons a t => simp at h)
+        simp [this]
+  | succ m ih =>
+    have hnonneg : ∀ vs : List (ℕ × ℕ), 0 ≤
+        (if vs.length = m then (vs.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+      intro vs
+      split
+      · exact List.prod_nonneg (fun x hx => by
+          obtain ⟨v, -, rfl⟩ := List.mem_map.mp hx
+          exact holdProb_nonneg v.1 v.2)
+      · exact le_rfl
+    have hsum : Summable (fun vs : List (ℕ × ℕ) =>
+        if vs.length = m + 1 then (vs.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+      apply summable_of_cons_pair
+      have h := holdProb_summable.mul_of_nonneg ih.1
+        (fun v => holdProb_nonneg v.1 v.2) hnonneg
+      refine h.congr (fun p => ?_)
+      simp only [List.length_cons, List.map_cons, List.prod_cons]
+      by_cases hm : p.2.length = m
+      · simp [hm]
+      · simp [hm]
+    refine ⟨hsum, ?_⟩
+    rw [tsum_cons_pair_all hsum]
+    simp only [List.length_nil, Nat.zero_ne_add_one, ↓reduceIte, zero_add]
+    have hinner : ∀ v : ℕ × ℕ,
+        (∑' ws : List (ℕ × ℕ),
+          if (v :: ws).length = m + 1
+          then ((v :: ws).map (fun u => holdProb u.1 u.2)).prod else 0)
+          = holdProb v.1 v.2 := by
+      intro v
+      have heq : (fun ws : List (ℕ × ℕ) =>
+            if (v :: ws).length = m + 1
+            then ((v :: ws).map (fun u => holdProb u.1 u.2)).prod else 0)
+          = fun ws => holdProb v.1 v.2 *
+            (if ws.length = m then (ws.map (fun u => holdProb u.1 u.2)).prod
+             else 0) := by
+        funext ws
+        simp only [List.length_cons, List.map_cons, List.prod_cons]
+        by_cases hm : ws.length = m
+        · simp [hm]
+        · simp [hm]
+      rw [heq, Summable.tsum_mul_left _ ih.1, ih.2, mul_one]
+    rw [tsum_congr hinner]
+    exact holdProb_total_mass
+
+lemma holdProb_list_summable (m : ℕ) :
+    Summable (fun vs : List (ℕ × ℕ) =>
+      if vs.length = m then (vs.map (fun v => holdProb v.1 v.2)).prod
+      else 0) :=
+  (holdProb_list_mass m).1
+
+lemma summable_sum_finset_list (G : ℕ → List (ℕ × ℕ) → ℝ)
+    (hsumm : ∀ k, Summable (G k)) (s : Finset ℕ) :
+    Summable (fun vs => ∑ k ∈ s, G k vs) := by
+  induction s using Finset.induction with
+  | empty => simpa using summable_zero
+  | insert a s has ih =>
+    simp only [Finset.sum_insert has]
+    exact (hsumm a).add ih
+
+lemma renewalExp_summable (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (F : List (ℕ × ℕ) → ℝ) (B : ℝ) (hB : ∀ vs, |F vs| ≤ B) :
+    Summable (fun vs => if exitsAtEnd n j vs
+      then ((vs.map (fun v => holdProb v.1 v.2)).prod) * F vs else 0) := by
+  have hprod_nonneg : ∀ vs : List (ℕ × ℕ),
+      0 ≤ (vs.map (fun v => holdProb v.1 v.2)).prod :=
+    fun vs => List.prod_nonneg (fun x hx => by
+      obtain ⟨v, -, rfl⟩ := List.mem_map.mp hx
+      exact holdProb_nonneg v.1 v.2)
+  have hg_nonneg : ∀ vs : List (ℕ × ℕ), 0 ≤ |B| *
+      ∑ m ∈ Finset.range (n / 2 - j + 2),
+        (if vs.length = m then (vs.map (fun v => holdProb v.1 v.2)).prod
+         else 0) := by
+    intro vs
+    apply mul_nonneg (abs_nonneg B)
+    apply Finset.sum_nonneg
+    intro m _
+    split
+    · exact hprod_nonneg vs
+    · exact le_rfl
+  have h1 : Summable (fun vs : List (ℕ × ℕ) =>
+      ∑ m ∈ Finset.range (n / 2 - j + 2),
+        (if vs.length = m then (vs.map (fun v => holdProb v.1 v.2)).prod
+         else 0)) :=
+    summable_sum_finset_list _ (fun m => holdProb_list_summable m) _
+  have hg_sum := h1.mul_left |B|
+  refine Summable.of_norm_bounded hg_sum (fun vs => ?_)
+  change ‖(if exitsAtEnd n j vs
+      then ((vs.map (fun v => holdProb v.1 v.2)).prod) * F vs else 0)‖ ≤
+    |B| * ∑ m ∈ Finset.range (n / 2 - j + 2),
+      (if vs.length = m then (vs.map (fun v => holdProb v.1 v.2)).prod
+       else 0)
+  by_cases hex : exitsAtEnd n j vs
+  · rw [if_pos hex]
+    by_cases hsupp : ∀ v ∈ vs, 1 ≤ v.1
+    · have hlen : vs.length ≤ n / 2 - j + 1 :=
+        exitsAtEnd_length_le n j vs hex hsupp
+      have hsingle : (vs.map (fun v => holdProb v.1 v.2)).prod ≤
+          ∑ m ∈ Finset.range (n / 2 - j + 2),
+            (if vs.length = m then (vs.map (fun v => holdProb v.1 v.2)).prod
+             else 0) := by
+        have hnn : ∀ m ∈ Finset.range (n / 2 - j + 2), 0 ≤
+            (if vs.length = m
+             then (vs.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+          intro m _
+          split
+          · exact hprod_nonneg vs
+          · exact le_rfl
+        have h := Finset.single_le_sum hnn
+          (Finset.mem_range.mpr (by omega : vs.length < n / 2 - j + 2))
+        simpa using h
+      calc ‖((vs.map (fun v => holdProb v.1 v.2)).prod) * F vs‖
+          = (vs.map (fun v => holdProb v.1 v.2)).prod * |F vs| := by
+            rw [Real.norm_eq_abs, abs_mul,
+              abs_of_nonneg (hprod_nonneg vs)]
+        _ ≤ (vs.map (fun v => holdProb v.1 v.2)).prod * |B| :=
+            mul_le_mul_of_nonneg_left
+              (le_trans (hB vs) (le_abs_self B)) (hprod_nonneg vs)
+        _ ≤ |B| * ∑ m ∈ Finset.range (n / 2 - j + 2),
+              (if vs.length = m
+               then (vs.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+            rw [mul_comm]
+            exact mul_le_mul_of_nonneg_left hsingle (abs_nonneg B)
+    · push_neg at hsupp
+      obtain ⟨v, hv, hv1⟩ := hsupp
+      have hv0 : v.1 = 0 := by omega
+      have hprod0 : (vs.map (fun u => holdProb u.1 u.2)).prod = 0 := by
+        apply List.prod_eq_zero
+        rw [List.mem_map]
+        exact ⟨v, hv, by rw [hv0]; exact holdProb_zero v.2⟩
+      have h0 : ‖((vs.map (fun u => holdProb u.1 u.2)).prod) * F vs‖ = 0 := by
+        rw [hprod0, zero_mul, norm_zero]
+      rw [h0]
+      exact hg_nonneg vs
+  · rw [if_neg hex, norm_zero]
+    exact hg_nonneg vs
+
+lemma renewalExp_nonneg (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (F : List (ℕ × ℕ) → ℝ) (hF : ∀ vs, 0 ≤ F vs) :
+    0 ≤ renewalExp n ξ j l F := by
+  apply tsum_nonneg
+  intro vs
+  split
+  · exact mul_nonneg
+      (List.prod_nonneg (fun x hx => by
+        obtain ⟨v, -, rfl⟩ := List.mem_map.mp hx
+        exact holdProb_nonneg v.1 v.2)) (hF vs)
+  · exact le_rfl
+
+/-- `whiteGain` is positive and at most `1`. -/
+lemma whiteGain_pos (n : ℕ) (ξ : ZMod (3 ^ n)) (p : ℕ × ℤ) :
+    0 < whiteGain n ξ p := by
+  unfold whiteGain
+  split
+  · exact Real.exp_pos _
+  · exact one_pos
+
+lemma whiteGain_le_one (n : ℕ) (ξ : ZMod (3 ^ n)) (p : ℕ × ℤ) :
+    whiteGain n ξ p ≤ 1 := by
+  unfold whiteGain
+  split
+  · rw [Real.exp_le_one_iff]
+    unfold fourierEps
+    norm_num
+  · exact le_rfl
+
+/-- Outside the strip the gain is `1` (paper: `W ⊆ [n/2] × ℤ`). -/
+lemma whiteGain_eq_one_of_gt {n : ℕ} {ξ : ZMod (3 ^ n)} {p : ℕ × ℤ}
+    (hp : n / 2 < p.1) : whiteGain n ξ p = 1 := by
+  unfold whiteGain
+  exact if_neg (fun h => absurd h.1 (not_le.mpr hp))
+
+lemma prod_le_one_of_forall {l : List ℝ} (h0 : ∀ x ∈ l, 0 ≤ x)
+    (h1 : ∀ x ∈ l, x ≤ 1) : l.prod ≤ 1 := by
+  induction l with
+  | nil => simp
+  | cons a t ih =>
+    rw [List.prod_cons]
+    exact mul_le_one₀ (h1 a (by simp))
+      (List.prod_nonneg (fun x hx => h0 x (List.mem_cons_of_mem a hx)))
+      (ih (fun x hx => h0 x (List.mem_cons_of_mem a hx))
+        (fun x hx => h1 x (List.mem_cons_of_mem a hx)))
+
+/-- The `dropLast` gain product lies in `(0, 1]`. -/
+lemma dropLast_gain_prod_bounds (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (vs : List (ℕ × ℕ)) :
+    0 < ((pathPoints j l vs).dropLast.map (whiteGain n ξ)).prod ∧
+      ((pathPoints j l vs).dropLast.map (whiteGain n ξ)).prod ≤ 1 := by
+  constructor
+  · apply List.prod_pos
+    intro x hx
+    obtain ⟨p, -, rfl⟩ := List.mem_map.mp hx
+    exact whiteGain_pos n ξ p
+  · apply prod_le_one_of_forall
+    · intro x hx
+      obtain ⟨p, -, rfl⟩ := List.mem_map.mp hx
+      exact le_of_lt (whiteGain_pos n ξ p)
+    · intro x hx
+      obtain ⟨p, -, rfl⟩ := List.mem_map.mp hx
+      exact whiteGain_le_one n ξ p
+
+/-- First-step decomposition, strip case: the first step stays in the
+strip, so the inner `tsum` over tails is the shifted `renewalExp`
+times the first point's gain. -/
+lemma renewalExp_dropLastGain_inner_strip (n : ℕ) (ξ : ZMod (3 ^ n))
+    (j : ℕ) (l : ℤ) (v : ℕ × ℕ) (hstrip : j + v.1 ≤ n / 2) :
+    (∑' ws : List (ℕ × ℕ),
+      if exitsAtEnd n j (v :: ws)
+      then (((v :: ws).map (fun v => holdProb v.1 v.2)).prod) *
+        ((pathPoints j l (v :: ws)).dropLast.map (whiteGain n ξ)).prod
+      else 0)
+    = holdProb v.1 v.2 * (whiteGain n ξ (j + v.1, l + (v.2 : ℤ)) *
+        renewalExp n ξ (j + v.1) (l + (v.2 : ℤ))
+          (fun ws => ((pathPoints (j + v.1) (l + (v.2 : ℤ)) ws).dropLast.map
+            (whiteGain n ξ)).prod)) := by
+  have hpoint : ∀ ws : List (ℕ × ℕ),
+      (if exitsAtEnd n j (v :: ws)
+       then (((v :: ws).map (fun v => holdProb v.1 v.2)).prod) *
+         ((pathPoints j l (v :: ws)).dropLast.map (whiteGain n ξ)).prod
+       else 0)
+      = (holdProb v.1 v.2 * whiteGain n ξ (j + v.1, l + (v.2 : ℤ))) *
+          (if exitsAtEnd n (j + v.1) ws
+           then ((ws.map (fun v => holdProb v.1 v.2)).prod) *
+             ((pathPoints (j + v.1) (l + (v.2 : ℤ)) ws).dropLast.map
+               (whiteGain n ξ)).prod
+           else 0) := by
+    intro ws
+    by_cases hex : exitsAtEnd n (j + v.1) ws
+    · have hcons : exitsAtEnd n j (v :: ws) :=
+        (exitsAtEnd_cons n j v ws).mpr (Or.inr ⟨hstrip, hex⟩)
+      rw [if_pos hcons, if_pos hex, pathPoints_dropLast_prod_cons,
+        if_neg (exitsAtEnd_ne_nil hex)]
+      simp only [List.map_cons, List.prod_cons]
+      ring
+    · have hcons : ¬ exitsAtEnd n j (v :: ws) := by
+        rw [exitsAtEnd_cons]
+        rintro (⟨h1, -⟩ | ⟨-, h2⟩)
+        · omega
+        · exact hex h2
+      rw [if_neg hcons, if_neg hex, mul_zero]
+  rw [tsum_congr hpoint, tsum_mul_left]
+  unfold renewalExp
+  ring
+
+/-- First-step decomposition, exit case: the first step already leaves
+the strip, so only the singleton path contributes. -/
+lemma renewalExp_dropLastGain_inner_exit (n : ℕ) (ξ : ZMod (3 ^ n))
+    (j : ℕ) (l : ℤ) (v : ℕ × ℕ) (hexit : n / 2 < j + v.1) :
+    (∑' ws : List (ℕ × ℕ),
+      if exitsAtEnd n j (v :: ws)
+      then (((v :: ws).map (fun v => holdProb v.1 v.2)).prod) *
+        ((pathPoints j l (v :: ws)).dropLast.map (whiteGain n ξ)).prod
+      else 0)
+    = holdProb v.1 v.2 := by
+  have hpoint : ∀ ws : List (ℕ × ℕ),
+      (if exitsAtEnd n j (v :: ws)
+       then (((v :: ws).map (fun v => holdProb v.1 v.2)).prod) *
+         ((pathPoints j l (v :: ws)).dropLast.map (whiteGain n ξ)).prod
+       else 0)
+      = if ws = [] then holdProb v.1 v.2 else 0 := by
+    intro ws
+    by_cases hws : ws = []
+    · subst hws
+      have hcons : exitsAtEnd n j (v :: []) :=
+        (exitsAtEnd_cons n j v []).mpr (Or.inl ⟨hexit, rfl⟩)
+      rw [if_pos hcons, if_pos rfl, pathPoints_dropLast_prod_cons, if_pos rfl]
+      simp
+    · have hcons : ¬ exitsAtEnd n j (v :: ws) := by
+        rw [exitsAtEnd_cons]
+        rintro (⟨-, h2⟩ | ⟨h1, -⟩)
+        · exact hws h2
+        · omega
+      rw [if_neg hcons, if_neg hws]
+  rw [tsum_congr hpoint, tsum_eq_single [] (fun ws hws => if_neg hws),
+    if_pos rfl]
+
+/-- First-step decomposition of the `dropLast`-gain renewal
+expectation. -/
+lemma renewalExp_dropLastGain_cons (n : ℕ) (ξ : ZMod (3 ^ n))
+    (j : ℕ) (l : ℤ) :
+    renewalExp n ξ j l
+        (fun vs => ((pathPoints j l vs).dropLast.map (whiteGain n ξ)).prod)
+      = ∑' v : ℕ × ℕ, holdProb v.1 v.2 *
+          (if j + v.1 ≤ n / 2
+           then whiteGain n ξ (j + v.1, l + (v.2 : ℤ)) *
+             renewalExp n ξ (j + v.1) (l + (v.2 : ℤ))
+               (fun ws => ((pathPoints (j + v.1) (l + (v.2 : ℤ)) ws).dropLast.map
+                 (whiteGain n ξ)).prod)
+           else 1) := by
+  have hsumm : Summable (fun vs : List (ℕ × ℕ) =>
+      if exitsAtEnd n j vs
+      then ((vs.map (fun v => holdProb v.1 v.2)).prod) *
+        ((pathPoints j l vs).dropLast.map (whiteGain n ξ)).prod
+      else 0) := by
+    apply renewalExp_summable n ξ j l _ 1
+    intro vs
+    rw [abs_of_pos (dropLast_gain_prod_bounds n ξ j l vs).1]
+    exact (dropLast_gain_prod_bounds n ξ j l vs).2
+  unfold renewalExp
+  rw [tsum_cons_pair_all hsumm]
+  have hempty : (if exitsAtEnd n j ([] : List (ℕ × ℕ))
+      then ((([] : List (ℕ × ℕ)).map (fun v : ℕ × ℕ => holdProb v.1 v.2)).prod) *
+        ((pathPoints j l []).dropLast.map (whiteGain n ξ)).prod
+      else 0) = 0 :=
+    if_neg (fun h => exitsAtEnd_ne_nil h rfl)
+  rw [hempty, zero_add]
+  apply tsum_congr
+  intro v
+  by_cases hstrip : j + v.1 ≤ n / 2
+  · rw [if_pos hstrip]
+    exact renewalExp_dropLastGain_inner_strip n ξ j l v hstrip
+  · rw [if_neg hstrip, mul_one]
+    exact renewalExp_dropLastGain_inner_exit n ξ j l v
+      (Nat.lt_of_not_ge hstrip)
+
+/-- Outside the strip, `Q = 1` (paper (7.34): `W ⊆ [n/2] × ℤ`). -/
+lemma Q_eq_one_of_gt {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    (hj : n / 2 < j) : Q n ξ j l = 1 := by
+  unfold Q
+  rw [whiteGain_eq_one_of_gt (p := (j, l)) hj, one_mul,
+    renewalExp_dropLastGain_cons]
+  have hpoint : ∀ v : ℕ × ℕ,
+      holdProb v.1 v.2 *
+          (if j + v.1 ≤ n / 2
+           then whiteGain n ξ (j + v.1, l + (v.2 : ℤ)) *
+             renewalExp n ξ (j + v.1) (l + (v.2 : ℤ))
+               (fun ws => ((pathPoints (j + v.1) (l + (v.2 : ℤ)) ws).dropLast.map
+                 (whiteGain n ξ)).prod)
+           else 1)
+        = holdProb v.1 v.2 := by
+    intro v
+    rw [if_neg (by omega), mul_one]
+  rw [tsum_congr hpoint]
+  exact holdProb_total_mass
+
+/-- (7.35): the recursion for `Q`, valid for all `j, l` with the
+strip-restricted gain factor. (Restated 2026-12-06 under approved
+Option A; see `whiteGain`/`Q`.) -/
 theorem Q_recursion (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) :
     Q n ξ j l =
-      (if isWhite n ξ j l then Real.exp (-(fourierEps ^ 3)) else 1) *
+      whiteGain n ξ (j, l) *
         (∑' v : ℕ × ℕ, holdProb v.1 v.2 *
           Q n ξ (j + v.1) (l + (v.2 : ℤ))) := by
-  sorry
+  conv_lhs => unfold Q
+  rw [renewalExp_dropLastGain_cons]
+  congr 1
+  apply tsum_congr
+  intro v
+  by_cases hstrip : j + v.1 ≤ n / 2
+  · rw [if_pos hstrip]
+    rfl
+  · rw [if_neg hstrip, mul_one,
+      Q_eq_one_of_gt (Nat.lt_of_not_ge hstrip), mul_one]
+
+
+/-- `Q` is nonnegative: positive starting gain times a renewal
+expectation of a positive gain product. -/
+theorem Q_nonneg (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) :
+    0 ≤ Q n ξ j l := by
+  unfold Q
+  exact mul_nonneg (le_of_lt (whiteGain_pos n ξ (j, l)))
+    (renewalExp_nonneg n ξ j l _
+      (fun vs => le_of_lt (dropLast_gain_prod_bounds n ξ j l vs).1))
+
+/-- `Q ≤ 1`: strong induction on `n / 2 - j` via the recursion
+(7.35); outside the strip `Q = 1`, and each step with `v.1 ≥ 1`
+strictly decreases `n / 2 - j` (steps with `v.1 = 0` have weight `0`). -/
+theorem Q_le_one (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) :
+    Q n ξ j l ≤ 1 := by
+  have key : ∀ d : ℕ, ∀ j : ℕ, ∀ l : ℤ, n / 2 - j = d →
+      Q n ξ j l ≤ 1 := by
+    intro d
+    induction d using Nat.strong_induction_on with
+    | _ d ih =>
+      intro j l hd
+      by_cases hj : n / 2 < j
+      · rw [Q_eq_one_of_gt hj]
+      · have hQ : ∀ v : ℕ × ℕ, holdProb v.1 v.2 *
+            Q n ξ (j + v.1) (l + (v.2 : ℤ)) ≤ holdProb v.1 v.2 := by
+          intro v
+          by_cases hv : v.1 = 0
+          · simp [hv, holdProb_zero]
+          · have hv1 : 1 ≤ v.1 := Nat.one_le_iff_ne_zero.mpr hv
+            have hle : Q n ξ (j + v.1) (l + (v.2 : ℤ)) ≤ 1 := by
+              by_cases hgt : n / 2 < j + v.1
+              · rw [Q_eq_one_of_gt hgt]
+              · exact ih (n / 2 - (j + v.1)) (by omega) (j + v.1) _ rfl
+            exact mul_le_of_le_one_right (holdProb_nonneg v.1 v.2) hle
+        have hnn : ∀ v : ℕ × ℕ, 0 ≤ holdProb v.1 v.2 *
+            Q n ξ (j + v.1) (l + (v.2 : ℤ)) :=
+          fun v => mul_nonneg (holdProb_nonneg v.1 v.2) (Q_nonneg n ξ _ _)
+        have hsum_le : (∑' v : ℕ × ℕ, holdProb v.1 v.2 *
+            Q n ξ (j + v.1) (l + (v.2 : ℤ))) ≤ 1 := by
+          have hsumm := Summable.of_nonneg_of_le hnn hQ holdProb_summable
+          calc (∑' v : ℕ × ℕ, holdProb v.1 v.2 *
+                Q n ξ (j + v.1) (l + (v.2 : ℤ)))
+              ≤ ∑' v : ℕ × ℕ, holdProb v.1 v.2 :=
+                Summable.tsum_le_tsum hQ hsumm holdProb_summable
+            _ = 1 := holdProb_total_mass
+        rw [Q_recursion]
+        exact mul_le_one₀ (whiteGain_le_one n ξ (j, l))
+          (tsum_nonneg hnn) hsum_le
+  exact key (n / 2 - j) j l rfl
 
 /-- The maximal functional `Q_m` (7.38): the supremum of
-`max(⌊n/2⌋ - j, 1)^A · Q(j, l)` over `j ≥ ⌊n/2⌋ - m`. -/
+`max(⌊n/2⌋ - j, 1)^A · Q(j, l)` over `1 ≤ j`, `j ≥ ⌊n/2⌋ - m` (paper
+domain `(ℕ+1) × ℤ`; `1 ≤ j` added 2026-12-06 under approved Option A). -/
 noncomputable def Qm (n : ℕ) (ξ : ZMod (3 ^ n)) (A : ℝ) (m : ℕ) : ℝ :=
   ⨆ (j : ℕ) (l : ℤ),
-    if n / 2 - m ≤ j
+    if 1 ≤ j ∧ n / 2 - m ≤ j
     then (max (((n / 2 : ℕ) : ℝ) - j) 1) ^ A * Q n ξ j l
     else 0
 
@@ -16072,7 +16684,7 @@ theorem prop_7_8 (A : ℝ) (n : ℕ) (ξ : ZMod (3 ^ n)) :
 the trivial bound `Q_m ≤ m^A` (7.39). -/
 theorem Q_bound (A : ℝ) (n : ℕ) (ξ : ZMod (3 ^ n)) :
     0 < A → ξ.val % 3 ≠ 0 →
-    ∃ C : ℝ, ∀ j : ℕ, ∀ l : ℤ,
+    ∃ C : ℝ, ∀ j : ℕ, 1 ≤ j → ∀ l : ℤ,
       Q n ξ j l ≤ C * (max (((n / 2 : ℕ) : ℝ) - j) 1) ^ (-A) := by
   sorry
 
