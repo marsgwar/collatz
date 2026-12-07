@@ -16688,59 +16688,4854 @@ theorem Q_bound (A : ℝ) (n : ℕ) (ξ : ZMod (3 ^ n)) :
       Q n ξ j l ≤ C * (max (((n / 2 : ℕ) : ℝ) - j) 1) ^ (-A) := by
   sorry
 
-/-- The number of *distinct* triangles of `T` hit by a path starting at
-`(j, l)`: the paper's `r` (the stopping times `t_1, …, t_r` enter a new
-triangle each time, and every triangle hit is entered at some `t_i`). -/
-noncomputable def triCount (T : Finset (ℕ × ℤ × ℝ)) (j : ℕ) (l : ℤ)
-    (vs : List (ℕ × ℕ)) : ℕ :=
-  (T.filter (fun Δ => ∃ p ∈ pathPoints j l vs,
-    p ∈ triangle Δ.1 Δ.2.1 Δ.2.2)).card
-
 /-- The number of white points among the first `K` points of a path
 starting at `(j, l)`. -/
 noncomputable def whiteCountUpTo (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
     (vs : List (ℕ × ℕ)) (K : ℕ) : ℕ :=
   ((pathPoints j l vs).take K).countP (fun p => isWhite n ξ p.1 p.2)
 
-/-- Lemma 7.9 (many triangles usually imply many white points, (7.57)):
-when the renewal process passes through at least `R` distinct triangles,
-it usually also visits many white points among its first `min(r, R)`
-renewal points. (Stated with the point-count proxies `triCount` /
-`whiteCountUpTo` for the paper's stopping-time counts; the two agree
-because each stopping time enters a new triangle.) -/
-theorem lemma_7_9 (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
-    (T : Finset (ℕ × ℤ × ℝ)) (R : ℕ) :
-    renewalExp n ξ j l (fun vs =>
-      if R ≤ triCount T j l vs
-      then Real.exp (-(whiteCountUpTo n ξ j l vs
-              (min (triCount T j l vs) R) : ℝ) +
-            fourierEps * min (triCount T j l vs) R)
-      else 0)
-      ≤ Real.exp fourierEps := by
+/-! ### Lemma 7.9/7.10 restatements (approved 2026-12-06; audit
+~/workspace/lemma79-710-audit.md). The original sketches were false
+(7.9: no hypotheses on `T`, proxy counts) resp. vacuous (7.10:
+free-tail tsum, non-uniform constants). Both are now stated for
+`cornerSet n ξ` directly, as in the paper. -/
+
+/-- Whether the `p`-th point (1-based) of a path starting at `(j, l)`
+lies in a `cornerSet` triangle, with `l`-coordinate exceeding `L`
+when `L` is given. -/
+def triStopAt (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (vs : List (ℕ × ℕ)) (L : Option ℤ) (p : ℕ) : Prop :=
+  1 ≤ p ∧ p ≤ vs.length ∧
+    ∃ q Δ, (pathPoints j l vs)[p - 1]? = some q ∧
+      Δ ∈ cornerSet n ξ ∧ q ∈ triangle Δ.1 Δ.2.1 Δ.2.2 ∧
+      (match L with | none => True | some L' => L' < q.2)
+
+/-- Next triangle-stopping time: least index `p ≥ 1` whose point lies
+in a `cornerSet` triangle (with `l`-coordinate `> L` if given),
+together with a triangle containing that point (unique by
+disjointness). -/
+noncomputable def nextTriStop (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (vs : List (ℕ × ℕ)) (L : Option ℤ) :
+    Option (ℕ × (ℕ × ℤ × ℝ)) :=
+  if h : ∃ p, triStopAt n ξ j l vs L p then
+    let p := Nat.find h
+    some (p, Classical.choose (Classical.choose_spec (Nat.find_spec h).2.2))
+  else none
+
+/-- The `i`-th triangle-stopping time/triangle (0-based), recursively:
+`t₀` is the first entry into any triangle; `t_{i+1}` the first entry
+into a triangle strictly above the top `l_{Δ_i}` of the previous. -/
+noncomputable def triStop (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (vs : List (ℕ × ℕ)) : ℕ → Option (ℕ × (ℕ × ℤ × ℝ))
+  | 0 => nextTriStop n ξ j l vs none
+  | i + 1 => match triStop n ξ j l vs i with
+             | some (_, Δ) => nextTriStop n ξ j l vs (some Δ.2.1)
+             | none => none
+
+/-- The number `r` of constructible triangle-stopping times. -/
+noncomputable def triStopCount (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ)
+    (l : ℤ) (vs : List (ℕ × ℕ)) : ℕ :=
+  (List.range (vs.length + 1)).countP
+    (fun i => (triStop n ξ j l vs i).isSome)
+
+/-- The `i`-th stopping time `t_i` (0 if not constructible). -/
+noncomputable def triStopTime (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ)
+    (l : ℤ) (vs : List (ℕ × ℕ)) (i : ℕ) : ℕ :=
+  ((triStop n ξ j l vs i).map Prod.fst).getD 0
+
+/-- Lemma 7.9 (many triangles usually imply many white points,
+(7.57), `δ`-form): passing through at least `R` triangles (stopping
+times) usually means many white points by time `t_R`. The paper's
+`ε` coefficient is weakened to an existential `δ > 0` since
+`ε = 1/100` is fixed here (separation `0.46 < 1`); downstream
+chooses `R ≍ A²/(δ ε³)`. -/
+theorem lemma_7_9 :
+    ∃ δ : ℝ, 0 < δ ∧
+    ∀ (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) (R : ℕ),
+      ξ.val % 3 ≠ 0 → 1 ≤ j → 1 ≤ R →
+      renewalExp n ξ j l (fun vs =>
+        if R ≤ triStopCount n ξ j l vs
+        then Real.exp (-(whiteCountUpTo n ξ j l vs
+                (triStopTime n ξ j l vs
+                  (min (triStopCount n ξ j l vs) R - 1)) : ℝ)
+              + δ * R)
+        else 0)
+        ≤ Real.exp δ := by
   sorry
 
-/-- Whether the `(k+p)`-th point of a path (where `k` is the first-passage
-index for level `s`) lies in a triangle of `T` of size at least `s'`. -/
-def inBigTriangleAfter (T : Finset (ℕ × ℤ × ℝ)) (s : ℕ) (p : ℕ) (s' : ℝ)
-    (j : ℕ) (l : ℤ) (vs : List (ℕ × ℕ)) : Prop :=
-  ∃ k, firstPassIdx s vs = some k ∧
-    ∃ Δ ∈ T, s' ≤ Δ.2.2 ∧
-      ∃ q, (pathPoints j l vs)[k + p]? = some q ∧
-        q ∈ triangle Δ.1 Δ.2.1 Δ.2.2
+/-! ### Lemma 7.10 helpers (proved in scratch_710.lean, transplanted 2026-12-06) -/
 
-/-- Lemma 7.10 (large triangles are rarely encountered shortly after a
-lengthy crossing): after the first-passage time `k` for a deep `s`, the
-probability of landing in a triangle of size `≥ s'` within `p` further
-steps is at most `C·(1+p)/s'` plus an exponential tail in `p`. -/
-theorem lemma_7_10 (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
-    (T : Finset (ℕ × ℤ × ℝ)) (s : ℕ) (p : ℕ) (s' : ℝ) :
-    ∃ C : ℝ, ∃ c : ℝ, 0 < C ∧ 0 < c ∧
+lemma firstPassIdx_eq_some_iff {s k : ℕ} {vs : List (ℕ × ℕ)} :
+    firstPassIdx s vs = some k ↔
+      k ≤ vs.length ∧ s < (vs.take k).sum.2 ∧
+        ∀ i, i < k → (vs.take i).sum.2 ≤ s := by
+  have hfind : firstPassIdx s vs =
+      (List.range (vs.length + 1)).find?
+        (fun i => s < (vs.take i).sum.2) := by
+    simp [firstPassIdx]
+  rw [hfind, List.find?_eq_some_iff_getElem]
+  constructor
+  · rintro ⟨hp, i, hi, hget, hneg⟩
+    rw [List.getElem_range hi] at hget
+    subst hget
+    rw [List.length_range] at hi
+    refine ⟨by omega, of_decide_eq_true hp, ?_⟩
+    intro j hj
+    have hj' : j < (List.range (vs.length + 1)).length := by
+      rw [List.length_range]; omega
+    have h3 := hneg j hj
+    rw [List.getElem_range hj'] at h3
+    have h4 : ¬ s < (vs.take j).sum.2 := by simpa using h3
+    omega
+  · rintro ⟨hk, hlast, hpre⟩
+    refine ⟨decide_eq_true hlast, k, ?_, ?_, ?_⟩
+    · rw [List.length_range]; omega
+    · rw [List.getElem_range (by rw [List.length_range]; omega)]
+    · intro j hj
+      have hj' : j < (List.range (vs.length + 1)).length := by
+        rw [List.length_range]; omega
+      rw [List.getElem_range hj']
+      simpa using hpre j hj
+
+lemma firstPassIdx_append_of_eq_length {s : ℕ} {us ws : List (ℕ × ℕ)}
+    (hus : firstPassIdx s us = some us.length) :
+    firstPassIdx s (us ++ ws) = some us.length := by
+  rw [firstPassIdx_eq_some_iff] at hus ⊢
+  obtain ⟨-, hlast, hpre⟩ := hus
+  refine ⟨by simp, ?_, ?_⟩
+  · rw [List.take_left]
+    simpa using hlast
+  · intro i hi
+    have htake : (us ++ ws).take i = us.take i := by
+      rw [List.take_append, Nat.sub_eq_zero_of_le hi.le]
+      simp
+    rw [htake]
+    exact hpre i hi
+
+lemma firstPassIdx_take_of_eq_some {s k : ℕ} {vs : List (ℕ × ℕ)}
+    (h : firstPassIdx s vs = some k) :
+    firstPassIdx s (vs.take k) = some (vs.take k).length := by
+  rw [firstPassIdx_eq_some_iff] at h ⊢
+  obtain ⟨hk, hlast, hpre⟩ := h
+  rw [List.length_take, Nat.min_eq_left hk]
+  refine ⟨le_rfl, ?_, ?_⟩
+  · rwa [List.take_take, Nat.min_self]
+  · intro i hi
+    rw [List.take_take, Nat.min_eq_left (by omega)]
+    exact hpre i hi
+
+lemma firstPass_split_iff {s p : ℕ} {vs : List (ℕ × ℕ)} :
+    (∃ k, firstPassIdx s vs = some k ∧ vs.length = k + p) ↔
+      ∃ us ws, vs = us ++ ws ∧
+        firstPassIdx s us = some us.length ∧ ws.length = p := by
+  constructor
+  · rintro ⟨k, hk, hlen⟩
+    refine ⟨vs.take k, vs.drop k, (List.take_append_drop k vs).symm,
+      firstPassIdx_take_of_eq_some hk, ?_⟩
+    rw [List.length_drop, hlen]
+    omega
+  · rintro ⟨us, ws, rfl, hus, hws⟩
+    exact ⟨us.length, firstPassIdx_append_of_eq_length hus, by simp [hws]⟩
+
+lemma list_sum_fst (vs : List (ℕ × ℕ)) :
+    vs.sum.1 = (vs.map Prod.fst).sum := by
+  induction vs with
+  | nil => rfl
+  | cons v vs ih => simp [List.sum_cons, ih]
+
+lemma list_sum_snd (vs : List (ℕ × ℕ)) :
+    vs.sum.2 = (vs.map Prod.snd).sum := by
+  induction vs with
+  | nil => rfl
+  | cons v vs ih => simp [List.sum_cons, ih]
+
+lemma pathPoints_append (j : ℕ) (l : ℤ) (us ws : List (ℕ × ℕ)) :
+    pathPoints j l (us ++ ws) =
+      pathPoints j l us ++
+        pathPoints (j + us.sum.1) (l + (us.sum.2 : ℤ)) ws := by
+  induction us generalizing j l with
+  | nil => simp [pathPoints_nil]
+  | cons v us ih =>
+    rw [List.cons_append, pathPoints_cons, ih, pathPoints_cons,
+      List.cons_append]
+    congr 1
+    have h1 : j + (v :: us).sum.1 = (j + v.1) + us.sum.1 := by
+      simp [List.sum_cons]; omega
+    have h2 : l + ((v :: us).sum.2 : ℤ) =
+        (l + (v.2 : ℤ)) + (us.sum.2 : ℤ) := by
+      simp [List.sum_cons]; ring
+    rw [h1, h2]
+
+lemma pathPoints_getElem?_last (j : ℕ) (l : ℤ) {vs : List (ℕ × ℕ)}
+    (hvs : vs ≠ []) :
+    (pathPoints j l vs)[vs.length - 1]? =
+      some (j + vs.sum.1, l + (vs.sum.2 : ℤ)) := by
+  induction vs generalizing j l with
+  | nil => exact absurd rfl hvs
+  | cons v ws ih =>
+    by_cases hws : ws = []
+    · subst hws
+      simp [pathPoints_cons, pathPoints_nil]
+    · have hlen : (v :: ws).length - 1 = ws.length := by simp
+      rw [pathPoints_cons, hlen]
+      have hidx : ws.length = (ws.length - 1) + 1 := by
+        cases ws with
+        | nil => exact absurd rfl hws
+        | cons _ _ => simp
+      rw [hidx, List.getElem?_cons_succ, ih _ _ hws]
+      congr 1
+      simp [List.sum_cons]
+      constructor <;> omega
+
+lemma pathPoints_append_getElem?_last (j : ℕ) (l : ℤ)
+    {us ws : List (ℕ × ℕ)} {k p : ℕ}
+    (hus : us.length = k) (hws : ws.length = p) (hkp : 1 ≤ k + p) :
+    (pathPoints j l (us ++ ws))[k + p - 1]? =
+      some (j + (us.map Prod.fst).sum + (ws.map Prod.fst).sum,
+        l + (((us.map Prod.snd).sum + (ws.map Prod.snd).sum : ℕ) : ℤ)) := by
+  rw [pathPoints_append, List.getElem?_append, pathPoints_length, hus]
+  by_cases hp : p = 0
+  · subst hp
+    have hk : 1 ≤ k := by omega
+    have hus' : us ≠ [] := by
+      intro h; rw [h] at hus; simp at hus; omega
+    rw [if_pos (by omega)]
+    have h := pathPoints_getElem?_last j l hus'
+    rw [hus] at h
+    rw [show k + 0 - 1 = k - 1 by omega, h]
+    have hws0 : ws = [] := by
+      cases ws with
+      | nil => rfl
+      | cons _ _ => simp at hws
+    simp [hws0, list_sum_fst, list_sum_snd]
+  · have hws' : ws ≠ [] := by
+      intro h; rw [h] at hws; simp at hws; exact hp hws.symm
+    rw [if_neg (by omega)]
+    have h := pathPoints_getElem?_last (j + us.sum.1)
+      (l + (us.sum.2 : ℤ)) hws'
+    rw [hws] at h
+    rw [show k + p - 1 - k = p - 1 by omega, h]
+    congr 1
+    simp [list_sum_fst, list_sum_snd]
+    ring
+
+lemma holdProb_prod_ne_zero_support {vs : List (ℕ × ℕ)}
+    (h : (vs.map (fun v => holdProb v.1 v.2)).prod ≠ 0) :
+    ∀ v ∈ vs, 1 ≤ v.1 ∧ 3 ≤ v.2 := by
+  intro v hv
+  have hfac : holdProb v.1 v.2 ≠ 0 := by
+    intro hz
+    apply h
+    exact List.prod_eq_zero (List.mem_map.mpr ⟨v, hv, hz⟩)
+  have hj : 1 ≤ v.1 := by
+    by_contra hj
+    push_neg at hj
+    rw [show v.1 = 0 by omega] at hfac
+    exact hfac (holdProb_zero v.2)
+  refine ⟨hj, ?_⟩
+  by_contra hl
+  push_neg at hl
+  exact hfac (holdProb_eq_zero_of_lt_three v.1 v.2 hj hl)
+
+lemma firstPass_length_le_of_prod_ne_zero {s : ℕ} {vs : List (ℕ × ℕ)}
+    (hfp : firstPassIdx s vs = some vs.length)
+    (hprod : (vs.map (fun v => holdProb v.1 v.2)).prod ≠ 0) :
+    vs.length ≤ s + 1 := by
+  rw [firstPassIdx_eq_some_iff] at hfp
+  obtain ⟨-, -, hpre⟩ := hfp
+  by_cases hlen : vs.length ≤ 1
+  · omega
+  · have hsupp := holdProb_prod_ne_zero_support hprod
+    have hsum : 3 * (vs.length - 1) ≤
+        (vs.take (vs.length - 1)).sum.2 := by
+      rw [list_sum_snd]
+      calc 3 * (vs.length - 1)
+          = ((vs.take (vs.length - 1)).map (fun _ => 3)).sum := by
+            simp [mul_comm]
+        _ ≤ ((vs.take (vs.length - 1)).map Prod.snd).sum := by
+            apply List.sum_le_sum
+            intro x hx
+            exact (hsupp x (List.mem_of_mem_take hx)).2
+    have hle := hpre (vs.length - 1) (by omega)
+    omega
+
+lemma holdProb_prod_nonneg (vs : List (ℕ × ℕ)) :
+    0 ≤ (vs.map (fun v => holdProb v.1 v.2)).prod :=
+  List.prod_nonneg (fun x hx => by
+    obtain ⟨v, -, rfl⟩ := List.mem_map.mp hx
+    exact holdProb_nonneg v.1 v.2)
+
+lemma summable_firstPass_indicator (s : ℕ) :
+    Summable (fun vs : List (ℕ × ℕ) =>
+      if firstPassIdx s vs = some vs.length
+      then (vs.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+  apply Summable.of_norm_bounded
+    (g := fun vs => ∑ m ∈ Finset.range (s + 2),
+      if vs.length = m then (vs.map (fun v => holdProb v.1 v.2)).prod else 0)
+  · exact summable_sum_finset_list _ (fun m => holdProb_list_summable m) _
+  · intro vs
+    by_cases hfp : firstPassIdx s vs = some vs.length
+    · rw [if_pos hfp, Real.norm_eq_abs, abs_of_nonneg (holdProb_prod_nonneg vs)]
+      by_cases hprod : (vs.map (fun v => holdProb v.1 v.2)).prod = 0
+      · have hnn : (0 : ℝ) ≤ ∑ m ∈ Finset.range (s + 2),
+            if vs.length = m
+            then (vs.map (fun v => holdProb v.1 v.2)).prod else 0 :=
+          Finset.sum_nonneg (fun m _ => by
+            split
+            · exact holdProb_prod_nonneg vs
+            · exact le_rfl)
+        rwa [hprod] at hnn ⊢
+      · have hlen := firstPass_length_le_of_prod_ne_zero hfp hprod
+        calc (vs.map (fun v => holdProb v.1 v.2)).prod
+            = (if vs.length = vs.length
+              then (vs.map (fun v => holdProb v.1 v.2)).prod else 0) := by simp
+          _ ≤ ∑ m ∈ Finset.range (s + 2),
+              if vs.length = m
+              then (vs.map (fun v => holdProb v.1 v.2)).prod else 0 := by
+            apply Finset.single_le_sum (f := fun m =>
+              if vs.length = m
+              then (vs.map (fun v => holdProb v.1 v.2)).prod else 0)
+            · intro m _
+              split
+              · exact holdProb_prod_nonneg vs
+              · exact le_rfl
+            · simp only [Finset.mem_range]
+              omega
+    · rw [if_neg hfp, norm_zero]
+      exact Finset.sum_nonneg (fun m _ => by
+        split
+        · exact holdProb_prod_nonneg vs
+        · exact le_rfl)
+
+lemma firstPassIdx_cons_eq_length_iff {s : ℕ} {v : ℕ × ℕ}
+    {ws : List (ℕ × ℕ)} :
+    firstPassIdx s (v :: ws) = some (v :: ws).length ↔
+      (s < v.2 ∧ ws = []) ∨
+        (v.2 ≤ s ∧ firstPassIdx (s - v.2) ws = some ws.length) := by
+  rw [firstPassIdx_eq_some_iff]
+  constructor
+  · rintro ⟨-, hlast, hpre⟩
+    by_cases hws : ws = []
+    · subst hws
+      left
+      refine ⟨?_, rfl⟩
+      simpa using hlast
+    · right
+      have hv : v.2 ≤ s := by
+        have h1 := hpre 1 (by
+          cases ws with
+          | nil => exact absurd rfl hws
+          | cons _ _ => simp)
+        simpa using h1
+      refine ⟨hv, ?_⟩
+      rw [firstPassIdx_eq_some_iff]
+      refine ⟨le_rfl, ?_, ?_⟩
+      · have htotal : s < v.2 + ws.sum.2 := by
+          simpa [List.sum_cons] using hlast
+        rw [List.take_length]
+        omega
+      · intro i hi
+        have h := hpre (i + 1) (by simp; omega)
+        have htake : ((v :: ws).take (i + 1)).sum.2 =
+            v.2 + (ws.take i).sum.2 := by
+          simp [List.sum_cons]
+        omega
+  · rintro (⟨hv, rfl⟩ | ⟨hv, hws⟩)
+    · refine ⟨le_rfl, by simpa using hv, ?_⟩
+      intro i hi
+      have hi1 : i < 1 := by simpa using hi
+      interval_cases i <;> simp
+    · rw [firstPassIdx_eq_some_iff] at hws
+      obtain ⟨-, hlast, hpre⟩ := hws
+      refine ⟨le_rfl, ?_, ?_⟩
+      · have htotal : s - v.2 < ws.sum.2 := by
+          simpa using hlast
+        have hgoal : s < v.2 + ws.sum.2 := by omega
+        simpa [List.sum_cons] using hgoal
+      · intro i hi
+        cases i with
+        | zero => simp
+        | succ i =>
+          have htake : ((v :: ws).take (i + 1)).sum.2 =
+              v.2 + (ws.take i).sum.2 := by
+            simp [List.sum_cons]
+          have hi' : i < ws.length := by simp at hi; omega
+          have h := hpre i hi'
+          omega
+
+set_option maxHeartbeats 1600000 in
+/-- Total mass of paths ending exactly at first passage over level `s`. -/
+noncomputable def firstPassMass (s : ℕ) : ℝ :=
+  ∑' vs : List (ℕ × ℕ),
+    if firstPassIdx s vs = some vs.length
+    then (vs.map (fun v => holdProb v.1 v.2)).prod else 0
+
+lemma firstPassMass_nonneg (s : ℕ) : 0 ≤ firstPassMass s := by
+  apply tsum_nonneg
+  intro vs
+  split
+  · exact holdProb_prod_nonneg vs
+  · exact le_rfl
+
+lemma holdProb_eq_zero_of_snd_lt_three (v : ℕ × ℕ) (hv : v.2 < 3) :
+    holdProb v.1 v.2 = 0 := by
+  by_cases hj : 1 ≤ v.1
+  · exact holdProb_eq_zero_of_lt_three v.1 v.2 hj hv
+  · have : v.1 = 0 := by omega
+    rw [this]
+    exact holdProb_zero v.2
+
+lemma firstPassMass_cons_inner (s : ℕ) (v : ℕ × ℕ) :
+    (∑' ws : List (ℕ × ℕ),
+      if firstPassIdx s (v :: ws) = some (v :: ws).length
+      then ((v :: ws).map (fun u => holdProb u.1 u.2)).prod else 0)
+      = holdProb v.1 v.2 *
+          (if s < v.2 then 1 else firstPassMass (s - v.2)) := by
+  by_cases hv : s < v.2
+  · rw [if_pos hv, mul_one, tsum_eq_single []]
+    · rw [if_pos (by
+        rw [firstPassIdx_cons_eq_length_iff]
+        exact Or.inl ⟨hv, rfl⟩)]
+      simp
+    · intro ws hws
+      rw [if_neg]
+      intro hcon
+      rw [firstPassIdx_cons_eq_length_iff] at hcon
+      rcases hcon with ⟨-, hnil⟩ | ⟨hle, -⟩
+      · exact hws hnil
+      · omega
+  · rw [if_neg hv]
+    have hfun : (fun ws : List (ℕ × ℕ) =>
+          if firstPassIdx s (v :: ws) = some (v :: ws).length
+          then ((v :: ws).map (fun u => holdProb u.1 u.2)).prod else 0)
+        = fun ws => holdProb v.1 v.2 *
+            (if firstPassIdx (s - v.2) ws = some ws.length
+             then (ws.map (fun u => holdProb u.1 u.2)).prod else 0) := by
+      funext ws
+      by_cases hws : firstPassIdx (s - v.2) ws = some ws.length
+      · rw [if_pos hws, if_pos]
+        · simp [List.map_cons, List.prod_cons]
+        · rw [firstPassIdx_cons_eq_length_iff]
+          exact Or.inr ⟨by omega, hws⟩
+      · rw [if_neg hws, mul_zero, if_neg]
+        intro hcon
+        rw [firstPassIdx_cons_eq_length_iff] at hcon
+        rcases hcon with ⟨hlt, -⟩ | ⟨-, hfp⟩
+        · exact hv hlt
+        · exact hws hfp
+    rw [hfun, Summable.tsum_mul_left _ (summable_firstPass_indicator _)]
+    rfl
+
+lemma firstPassMass_le_one (s : ℕ) : firstPassMass s ≤ 1 := by
+  induction s using Nat.strong_induction_on with
+  | _ s ih =>
+    have hrec : firstPassMass s =
+        ∑' v : ℕ × ℕ, holdProb v.1 v.2 *
+          (if s < v.2 then 1 else firstPassMass (s - v.2)) := by
+      unfold firstPassMass
+      rw [tsum_cons_pair_all (summable_firstPass_indicator s)]
+      have hnil : (if firstPassIdx s ([] : List (ℕ × ℕ)) =
+            some ([] : List (ℕ × ℕ)).length
+          then (([] : List (ℕ × ℕ)).map
+            (fun v => holdProb v.1 v.2)).prod else 0) = 0 := by
+        rw [if_neg]
+        intro hcon
+        rw [firstPassIdx_eq_some_iff] at hcon
+        simp at hcon
+      rw [hnil, zero_add]
+      exact tsum_congr (fun v => firstPassMass_cons_inner s v)
+    rw [hrec]
+    calc (∑' v : ℕ × ℕ, holdProb v.1 v.2 *
+            (if s < v.2 then 1 else firstPassMass (s - v.2)))
+        ≤ ∑' v : ℕ × ℕ, holdProb v.1 v.2 := by
+          apply Summable.tsum_le_tsum _ _ holdProb_summable
+          · intro v
+            by_cases hv : s < v.2
+            · rw [if_pos hv, mul_one]
+            · rw [if_neg hv]
+              by_cases hv2 : v.2 = 0
+              · have hz : holdProb v.1 v.2 = 0 :=
+                  holdProb_eq_zero_of_snd_lt_three v (by omega)
+                rw [hz, zero_mul]
+              · have hlt : s - v.2 < s := by omega
+                have hle := ih (s - v.2) hlt
+                have hnn := firstPassMass_nonneg (s - v.2)
+                calc holdProb v.1 v.2 * firstPassMass (s - v.2)
+                    ≤ holdProb v.1 v.2 * 1 :=
+                      mul_le_mul_of_nonneg_left hle (holdProb_nonneg _ _)
+                  _ = holdProb v.1 v.2 := mul_one _
+          · apply Summable.of_nonneg_of_le _ _ holdProb_summable
+            · intro v
+              apply mul_nonneg (holdProb_nonneg _ _)
+              split
+              · exact zero_le_one
+              · exact firstPassMass_nonneg _
+            · intro v
+              by_cases hv : s < v.2
+              · rw [if_pos hv, mul_one]
+              · rw [if_neg hv]
+                by_cases hv2 : v.2 = 0
+                · have hz : holdProb v.1 v.2 = 0 :=
+                    holdProb_eq_zero_of_snd_lt_three v (by omega)
+                  rw [hz, zero_mul]
+                · have hlt : s - v.2 < s := by omega
+                  have hle := ih (s - v.2) hlt
+                  calc holdProb v.1 v.2 * firstPassMass (s - v.2)
+                      ≤ holdProb v.1 v.2 * 1 :=
+                        mul_le_mul_of_nonneg_left hle (holdProb_nonneg _ _)
+                    _ = holdProb v.1 v.2 := mul_one _
+      _ = 1 := holdProb_total_mass
+
+lemma holdProb_prod_append (us ws : List (ℕ × ℕ)) :
+    ((us ++ ws).map (fun v => holdProb v.1 v.2)).prod =
+      (us.map (fun v => holdProb v.1 v.2)).prod *
+        (ws.map (fun v => holdProb v.1 v.2)).prod := by
+  rw [List.map_append, List.prod_append]
+
+lemma summable_firstPass_split_pair (s p : ℕ)
+    (P : List (ℕ × ℕ) → Prop) :
+    Summable (fun q : List (ℕ × ℕ) × List (ℕ × ℕ) =>
+      if firstPassIdx s q.1 = some q.1.length ∧ q.2.length = p ∧
+          P (q.1 ++ q.2)
+      then (q.1.map (fun v => holdProb v.1 v.2)).prod *
+        (q.2.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+  have hnn1 : ∀ us : List (ℕ × ℕ), 0 ≤
+      (if firstPassIdx s us = some us.length
+       then (us.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+    intro us
+    split
+    · exact holdProb_prod_nonneg us
+    · exact le_rfl
+  have hnn2 : ∀ ws : List (ℕ × ℕ), 0 ≤
+      (if ws.length = p
+       then (ws.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+    intro ws
+    split
+    · exact holdProb_prod_nonneg ws
+    · exact le_rfl
+  apply Summable.of_nonneg_of_le _ _
+    ((summable_firstPass_indicator s).mul_of_nonneg
+      (holdProb_list_summable p) hnn1 hnn2)
+  · intro q
+    split
+    · exact mul_nonneg (holdProb_prod_nonneg q.1) (holdProb_prod_nonneg q.2)
+    · exact le_rfl
+  · intro q
+    by_cases hq : firstPassIdx s q.1 = some q.1.length ∧
+        q.2.length = p ∧ P (q.1 ++ q.2)
+    · rw [if_pos hq, if_pos hq.1, if_pos hq.2.1]
+    · rw [if_neg hq]
+      exact mul_nonneg (hnn1 q.1) (hnn2 q.2)
+
+lemma firstPass_indicator_eq_split_pair (s p : ℕ)
+    (P : List (ℕ × ℕ) → Prop) (vs : List (ℕ × ℕ)) :
+    (if ∃ k, firstPassIdx s vs = some k ∧ vs.length = k + p ∧ P vs
+     then (vs.map (fun v => holdProb v.1 v.2)).prod else 0)
+    = (if firstPassIdx s (vs.take ((firstPassIdx s vs).getD 0)) =
+          some (vs.take ((firstPassIdx s vs).getD 0)).length ∧
+        (vs.drop ((firstPassIdx s vs).getD 0)).length = p ∧
+        P (vs.take ((firstPassIdx s vs).getD 0) ++
+          vs.drop ((firstPassIdx s vs).getD 0))
+      then ((vs.take ((firstPassIdx s vs).getD 0)).map
+          (fun v => holdProb v.1 v.2)).prod *
+        ((vs.drop ((firstPassIdx s vs).getD 0)).map
+          (fun v => holdProb v.1 v.2)).prod else 0) := by
+  by_cases hvs : ∃ k, firstPassIdx s vs = some k ∧
+      vs.length = k + p ∧ P vs
+  · obtain ⟨k, hk, hlen, hP⟩ := hvs
+    have hget : (firstPassIdx s vs).getD 0 = k := by rw [hk]; rfl
+    rw [if_pos ⟨k, hk, hlen, hP⟩, hget, if_pos]
+    · rw [← holdProb_prod_append, List.take_append_drop]
+    · refine ⟨firstPassIdx_take_of_eq_some hk, ?_, ?_⟩
+      · rw [List.length_drop, hlen]; omega
+      · rwa [List.take_append_drop]
+  · rw [if_neg hvs, if_neg]
+    rintro ⟨hfp, hlen, hP⟩
+    apply hvs
+    set k := (firstPassIdx s vs).getD 0 with hkdef
+    have happ : vs.take k ++ vs.drop k = vs := List.take_append_drop k vs
+    refine ⟨(vs.take k).length, ?_, ?_, ?_⟩
+    · have h := firstPassIdx_append_of_eq_length (ws := vs.drop k) hfp
+      rwa [happ] at h
+    · have h1 : vs.length = (vs.take k).length + p := by
+        conv_lhs => rw [← happ]
+        rw [List.length_append, hlen]
+      exact h1
+    · rwa [happ] at hP
+
+lemma firstPass_tsum_le_split_pair (s p : ℕ)
+    (P : List (ℕ × ℕ) → Prop) :
+    (∑' vs : List (ℕ × ℕ),
+      if ∃ k, firstPassIdx s vs = some k ∧ vs.length = k + p ∧ P vs
+      then (vs.map (fun v => holdProb v.1 v.2)).prod else 0)
+    ≤ ∑' q : List (ℕ × ℕ) × List (ℕ × ℕ),
+      if firstPassIdx s q.1 = some q.1.length ∧ q.2.length = p ∧
+          P (q.1 ++ q.2)
+      then (q.1.map (fun v => holdProb v.1 v.2)).prod *
+        (q.2.map (fun v => holdProb v.1 v.2)).prod else 0 := by
+  set Ψ : List (ℕ × ℕ) → List (ℕ × ℕ) × List (ℕ × ℕ) :=
+    fun vs => (vs.take ((firstPassIdx s vs).getD 0),
+      vs.drop ((firstPassIdx s vs).getD 0)) with hΨdef
+  have hΨinj : Function.Injective Ψ := by
+    apply Function.LeftInverse.injective (g := fun q => q.1 ++ q.2)
+    intro vs
+    simp [hΨdef, List.take_append_drop]
+  have hg := summable_firstPass_split_pair s p P
+  have hf : Summable (fun vs : List (ℕ × ℕ) =>
+      if ∃ k, firstPassIdx s vs = some k ∧ vs.length = k + p ∧ P vs
+      then (vs.map (fun v => holdProb v.1 v.2)).prod else 0) :=
+    (hg.comp_injective hΨinj).congr
+      (fun vs => (firstPass_indicator_eq_split_pair s p P vs).symm)
+  refine Summable.tsum_le_tsum_of_inj Ψ hΨinj ?_ ?_ hf hg
+  · intro q _
+    split
+    · exact mul_nonneg (holdProb_prod_nonneg q.1)
+        (holdProb_prod_nonneg q.2)
+    · exact le_rfl
+  · intro vs
+    exact le_of_eq (firstPass_indicator_eq_split_pair s p P vs)
+
+lemma split_pair_tsum_le_firstPass (s p : ℕ)
+    (P : List (ℕ × ℕ) → Prop) :
+    (∑' q : List (ℕ × ℕ) × List (ℕ × ℕ),
+      if firstPassIdx s q.1 = some q.1.length ∧ q.2.length = p ∧
+          P (q.1 ++ q.2)
+      then (q.1.map (fun v => holdProb v.1 v.2)).prod *
+        (q.2.map (fun v => holdProb v.1 v.2)).prod else 0)
+    ≤ ∑' vs : List (ℕ × ℕ),
+      if ∃ k, firstPassIdx s vs = some k ∧ vs.length = k + p ∧ P vs
+      then (vs.map (fun v => holdProb v.1 v.2)).prod else 0 := by
+  set Cpair : Set (List (ℕ × ℕ) × List (ℕ × ℕ)) :=
+    {q | firstPassIdx s q.1 = some q.1.length ∧ q.2.length = p ∧
+      P (q.1 ++ q.2)} with hCdef
+  have hg := summable_firstPass_split_pair s p P
+  have hf : Summable (fun vs : List (ℕ × ℕ) =>
+      if ∃ k, firstPassIdx s vs = some k ∧ vs.length = k + p ∧ P vs
+      then (vs.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+    have hΨinj : Function.Injective
+        (fun vs : List (ℕ × ℕ) =>
+          (vs.take ((firstPassIdx s vs).getD 0),
+            vs.drop ((firstPassIdx s vs).getD 0))) := by
+      apply Function.LeftInverse.injective (g := fun q => q.1 ++ q.2)
+      intro vs
+      simp [List.take_append_drop]
+    exact (hg.comp_injective hΨinj).congr
+      (fun vs => (firstPass_indicator_eq_split_pair s p P vs).symm)
+  have hsupp : Function.support (fun q : List (ℕ × ℕ) × List (ℕ × ℕ) =>
+        if firstPassIdx s q.1 = some q.1.length ∧ q.2.length = p ∧
+            P (q.1 ++ q.2)
+        then (q.1.map (fun v => holdProb v.1 v.2)).prod *
+          (q.2.map (fun v => holdProb v.1 v.2)).prod else 0)
+      ⊆ Cpair := by
+    intro q hq
+    by_contra hcon
+    apply hq
+    simp only [hCdef, Set.mem_setOf_eq] at hcon
+    dsimp only
+    rw [if_neg hcon]
+  rw [← tsum_subtype_eq_of_support_subset hsupp]
+  refine Summable.tsum_le_tsum_of_inj
+    (fun x : Cpair => x.1.1 ++ x.1.2) ?_ ?_ ?_
+    (hg.comp_injective Subtype.coe_injective) hf
+  · rintro ⟨q, hq⟩ ⟨r, hr⟩ happ
+    simp only at happ
+    have hlen : q.1.length = r.1.length := by
+      have h1 := firstPassIdx_append_of_eq_length (ws := q.2) hq.1
+      have h2 := firstPassIdx_append_of_eq_length (ws := r.2) hr.1
+      rw [happ] at h1
+      rw [h1] at h2
+      exact Option.some.inj h2
+    have hus : q.1 = r.1 := by
+      calc q.1 = (q.1 ++ q.2).take q.1.length := (List.take_left).symm
+        _ = (r.1 ++ r.2).take r.1.length := by rw [happ, hlen]
+        _ = r.1 := List.take_left
+    have hws : q.2 = r.2 := by
+      calc q.2 = (q.1 ++ q.2).drop q.1.length := by simp
+        _ = (r.1 ++ r.2).drop r.1.length := by rw [happ, hlen]
+        _ = r.2 := by simp
+    exact Subtype.ext (Prod.ext hus hws)
+  · intro vs _
+    split
+    · exact holdProb_prod_nonneg vs
+    · exact le_rfl
+  · rintro ⟨q, hq⟩
+    simp only [hCdef, Set.mem_setOf_eq] at hq
+    rw [if_pos hq, if_pos]
+    · exact le_of_eq (holdProb_prod_append q.1 q.2).symm
+    · exact ⟨q.1.length, firstPassIdx_append_of_eq_length hq.1,
+        by rw [List.length_append, hq.2.1], hq.2.2⟩
+
+lemma firstPass_tsum_split (s p : ℕ) (P : List (ℕ × ℕ) → Prop) :
+    (∑' vs : List (ℕ × ℕ),
+      if ∃ k, firstPassIdx s vs = some k ∧ vs.length = k + p ∧ P vs
+      then (vs.map (fun v => holdProb v.1 v.2)).prod else 0)
+    = ∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+      if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+          P (us ++ ws)
+      then (us.map (fun v => holdProb v.1 v.2)).prod *
+        (ws.map (fun v => holdProb v.1 v.2)).prod else 0 := by
+  have hpair : (∑' vs : List (ℕ × ℕ),
+        if ∃ k, firstPassIdx s vs = some k ∧ vs.length = k + p ∧ P vs
+        then (vs.map (fun v => holdProb v.1 v.2)).prod else 0)
+      = ∑' q : List (ℕ × ℕ) × List (ℕ × ℕ),
+        if firstPassIdx s q.1 = some q.1.length ∧ q.2.length = p ∧
+            P (q.1 ++ q.2)
+        then (q.1.map (fun v => holdProb v.1 v.2)).prod *
+          (q.2.map (fun v => holdProb v.1 v.2)).prod else 0 :=
+    le_antisymm (firstPass_tsum_le_split_pair s p P)
+      (split_pair_tsum_le_firstPass s p P)
+  rw [hpair]
+  exact (summable_firstPass_split_pair s p P).tsum_prod' (fun us =>
+    (summable_firstPass_split_pair s p P).comp_injective
+      (fun a b h => by injection h))
+
+lemma firstPass_tsum_le_one (s p : ℕ) (P : List (ℕ × ℕ) → Prop) :
+    (∑' vs : List (ℕ × ℕ),
+      if ∃ k, firstPassIdx s vs = some k ∧ vs.length = k + p ∧ P vs
+      then (vs.map (fun v => holdProb v.1 v.2)).prod else 0) ≤ 1 := by
+  rw [firstPass_tsum_split]
+  have hg := summable_firstPass_split_pair s p P
+  have houter : Summable (fun us : List (ℕ × ℕ) =>
+      ∑' ws : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+            P (us ++ ws)
+        then (us.map (fun v => holdProb v.1 v.2)).prod *
+          (ws.map (fun v => holdProb v.1 v.2)).prod else 0) :=
+    (hg.hasSum.prod_fiberwise
+      (fun us => (hg.prod_factor us).hasSum)).summable
+  calc (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+            P (us ++ ws)
+        then (us.map (fun v => holdProb v.1 v.2)).prod *
+          (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+      ≤ ∑' us : List (ℕ × ℕ),
+          if firstPassIdx s us = some us.length
+          then (us.map (fun v => holdProb v.1 v.2)).prod else 0 := by
+        refine Summable.tsum_le_tsum (fun us => ?_) houter
+          (summable_firstPass_indicator s)
+        by_cases hfp : firstPassIdx s us = some us.length
+        · rw [if_pos hfp]
+          conv_rhs => rw [
+            ← mul_one ((us.map (fun v => holdProb v.1 v.2)).prod),
+            ← (holdProb_list_mass p).2, ← tsum_mul_left]
+          refine Summable.tsum_le_tsum (fun ws => ?_)
+            (hg.prod_factor us) ((holdProb_list_mass p).1.mul_left _)
+          by_cases hlen : ws.length = p
+          · rw [if_pos hlen]
+            split_ifs
+            · exact le_rfl
+            · exact mul_nonneg (holdProb_prod_nonneg us)
+                (holdProb_prod_nonneg ws)
+          · rw [if_neg hlen, mul_zero,
+              if_neg (fun h => hlen h.2.1)]
+        · rw [if_neg hfp,
+            tsum_congr (fun ws => if_neg (fun h => hfp h.1)),
+            tsum_zero]
+    _ = firstPassMass s := rfl
+    _ ≤ 1 := firstPassMass_le_one s
+
+/-! ### Step 2 (rebuild): geometry of cornerSet triangles -/
+
+lemma log_two_bounds : 0.69 < Real.log 2 ∧ Real.log 2 < 0.694 :=
+  ⟨lt_trans (by norm_num) Real.log_two_gt_d9,
+   lt_trans Real.log_two_lt_d9 (by norm_num)⟩
+
+lemma log_nine_bounds : 2 < Real.log 9 ∧ Real.log 9 < 2.21 := by
+  have h2 := log_two_bounds
+  have h9 : Real.log 9 = 3 * Real.log 2 + Real.log (9 / 8) := by
+    rw [show (9 : ℝ) = 2 ^ 3 * (9 / 8) by norm_num,
+      Real.log_mul (by norm_num) (by norm_num), Real.log_pow]
+    norm_num
+  have h98 : Real.log (9 / 8 : ℝ) ≤ 1 / 8 := by
+    have := Real.log_le_sub_one_of_pos (show (0:ℝ) < 9 / 8 by norm_num)
+    linarith
+  have h98' : 0 < Real.log (9 / 8 : ℝ) :=
+    Real.log_pos (by norm_num)
+  constructor <;> linarith
+
+lemma mem_triangle_iff {j₀ : ℕ} {l₀ : ℤ} {s : ℝ} {p : ℕ × ℤ} :
+    p ∈ triangle j₀ l₀ s ↔
+      j₀ ≤ p.1 ∧ p.2 ≤ l₀ ∧
+        ((p.1 : ℝ) - j₀) * Real.log 9 +
+          ((l₀ : ℝ) - p.2) * Real.log 2 ≤ s :=
+  Iff.rfl
+
+lemma mem_triangle_bounds {j₀ : ℕ} {l₀ : ℤ} {s : ℝ} {p : ℕ × ℤ}
+    (hp : p ∈ triangle j₀ l₀ s) :
+    j₀ ≤ p.1 ∧ p.2 ≤ l₀ ∧ 0 ≤ s ∧
+      ((p.1 : ℝ) - j₀) * Real.log 9 ≤ s ∧
+      ((l₀ : ℝ) - p.2) * Real.log 2 ≤ s := by
+  obtain ⟨h1, h2, h3⟩ := hp
+  have hl2 : 0 < Real.log 2 := Real.log_pos (by norm_num)
+  have hl9 : 0 < Real.log 9 := Real.log_pos (by norm_num)
+  have ha : 0 ≤ ((p.1 : ℝ) - j₀) * Real.log 9 := by
+    apply mul_nonneg _ hl9.le
+    have : (j₀ : ℝ) ≤ p.1 := by exact_mod_cast h1
+    linarith
+  have hb : 0 ≤ ((l₀ : ℝ) - p.2) * Real.log 2 := by
+    apply mul_nonneg _ hl2.le
+    have : (p.2 : ℝ) ≤ l₀ := by exact_mod_cast h2
+    linarith
+  exact ⟨h1, h2, le_trans ha (by linarith), by linarith, by linarith⟩
+
+lemma corner_height_upper {Δ' : ℕ × ℤ × ℝ} {x : ℕ} {y : ℤ} {T : ℝ}
+    {lΔ : ℤ} (hq : (x, y) ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2)
+    (hy2 : (y : ℝ) < lΔ + T) :
+    Δ'.2.1 - Δ'.2.2 / Real.log 2 ≤ lΔ + T := by
+  have hl2 : 0 < Real.log 2 := Real.log_pos (by norm_num)
+  have hb := (mem_triangle_bounds hq).2.2.2.2
+  have hdiv : (Δ'.2.1 : ℝ) - y ≤ Δ'.2.2 / Real.log 2 :=
+    (le_div_iff₀ hl2).mpr (by linarith)
+  linarith
+
+lemma corner_height_lower {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {Δ Δ' : ℕ × ℤ × ℝ}
+    (hΔ : Δ ∈ cornerSet n ξ) (hΔ' : Δ' ∈ cornerSet n ξ)
+    (hne : Δ ≠ Δ') {x : ℕ} {y : ℤ} {T : ℝ}
+    (hxΔ : (x, Δ.2.1) ∈ triangle Δ.1 Δ.2.1 Δ.2.2)
+    (hroom : (Δ.1 : ℝ) + T ≤ x)
+    (hq : (x, y) ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2)
+    (hy1 : Δ.2.1 < y) (hy2 : (y : ℝ) < Δ.2.1 + T) :
+    (Δ.2.1 : ℝ) ≤ Δ'.2.1 - Δ'.2.2 / Real.log 2 := by
+  by_contra hcon
+  push_neg at hcon
+  have hl2 : 0 < Real.log 2 := Real.log_pos (by norm_num)
+  have hl9 : 0 < Real.log 9 := Real.log_pos (by norm_num)
+  have hσ : ((Δ'.2.1 : ℝ) - Δ.2.1) * Real.log 2 < Δ'.2.2 := by
+    have := (lt_div_iff₀ hl2).mp (by linarith : (Δ'.2.1 : ℝ) - Δ.2.1
+      < Δ'.2.2 / Real.log 2)
+    linarith
+  obtain ⟨hx1, -, hx3⟩ := hxΔ
+  obtain ⟨hq1, hq2, hq3⟩ := hq
+  have hT : 0 < T := by
+    have : (Δ.2.1 : ℝ) < y := by exact_mod_cast hy1
+    linarith
+  set X : ℕ := max Δ.1 Δ'.1 with hXdef
+  have hXx : X ≤ x := max_le hx1 hq1
+  have hXΔ : (X, Δ.2.1) ∈ triangle Δ.1 Δ.2.1 Δ.2.2 := by
+    refine ⟨le_max_left _ _, le_rfl, ?_⟩
+    simp only [Prod.fst, Prod.snd] at hx3 ⊢
+    have hle : ((X : ℝ) - Δ.1) * Real.log 9 ≤
+        ((x : ℝ) - Δ.1) * Real.log 9 := by
+      apply mul_le_mul_of_nonneg_right _ hl9.le
+      have : (X : ℝ) ≤ x := by exact_mod_cast hXx
+      linarith
+    simp at hx3 ⊢
+    linarith
+  have hXΔ' : (X, Δ.2.1) ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2 := by
+    refine ⟨le_max_right _ _, by omega, ?_⟩
+    simp only [Prod.fst, Prod.snd] at hq3 ⊢
+    rcases le_total Δ'.1 Δ.1 with hcase | hcase
+    · have hXeq : X = Δ.1 := max_eq_left hcase
+      rw [hXeq]
+      have e1 : ((y : ℝ) - Δ.2.1) * Real.log 2 < T * Real.log 2 :=
+        mul_lt_mul_of_pos_right (by linarith) hl2
+      have e2 : T * Real.log 2 < T * Real.log 9 :=
+        mul_lt_mul_of_pos_left
+          (Real.log_lt_log (by norm_num) (by norm_num)) hT
+      have e3 : ((Δ.1 : ℝ) - Δ'.1) * Real.log 9 ≤
+          ((x : ℝ) - Δ'.1) * Real.log 9 - T * Real.log 9 := by
+        have h := mul_le_mul_of_nonneg_right
+          (show (Δ.1 : ℝ) - Δ'.1 ≤ (x : ℝ) - T - Δ'.1 by linarith)
+          hl9.le
+        linarith [h]
+      push_cast
+      linarith
+    · have hXeq : X = Δ'.1 := max_eq_right hcase
+      rw [hXeq]
+      push_cast
+      simp
+      linarith
+  exact Set.disjoint_left.mp
+    (cornerSet_disjoint hξ Δ hΔ Δ' hΔ' hne) hXΔ hXΔ'
+
+lemma corner_height_pinning {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {Δ Δ' : ℕ × ℤ × ℝ}
+    (hΔ : Δ ∈ cornerSet n ξ) (hΔ' : Δ' ∈ cornerSet n ξ)
+    (hne : Δ ≠ Δ') {x : ℕ} {y : ℤ} {T : ℝ}
+    (hxΔ : (x, Δ.2.1) ∈ triangle Δ.1 Δ.2.1 Δ.2.2)
+    (hroom : (Δ.1 : ℝ) + T ≤ x)
+    (hq : (x, y) ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2)
+    (hy1 : Δ.2.1 < y) (hy2 : (y : ℝ) < Δ.2.1 + T) :
+    (Δ.2.1 : ℝ) ≤ Δ'.2.1 - Δ'.2.2 / Real.log 2 ∧
+    Δ'.2.1 - Δ'.2.2 / Real.log 2 ≤ Δ.2.1 + T :=
+  ⟨corner_height_lower hξ hΔ hΔ' hne hxΔ hroom hq hy1 hy2,
+   corner_height_upper hq hy2⟩
+
+lemma corner_horizontal_pinning {Δ' : ℕ × ℤ × ℝ} {x : ℕ} {y : ℤ}
+    {T : ℝ} {lΔ : ℤ}
+    (hq : (x, y) ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2)
+    (hlow : (lΔ : ℝ) ≤ Δ'.2.1 - Δ'.2.2 / Real.log 2)
+    (hy1 : lΔ < y) (hy2 : (y : ℝ) < lΔ + T) :
+    Δ'.1 ≤ x ∧ (x : ℝ) - Δ'.1 ≤ T / 3 := by
+  obtain ⟨hq1, hq2, hq3⟩ := hq
+  refine ⟨hq1, ?_⟩
+  have hl2 : 0 < Real.log 2 := Real.log_pos (by norm_num)
+  have hl9 : 0 < Real.log 9 := Real.log_pos (by norm_num)
+  have hσ : Δ'.2.2 ≤ ((Δ'.2.1 : ℝ) - lΔ) * Real.log 2 :=
+    (div_le_iff₀ hl2).mp (by linarith)
+  have hT : 0 < T := by
+    have : (lΔ : ℝ) < y := by exact_mod_cast hy1
+    linarith
+  have hlog : Real.log 2 < Real.log 9 / 3 := by
+    have h8 : Real.log 8 < Real.log 9 :=
+      Real.log_lt_log (by norm_num) (by norm_num)
+    have e : Real.log 8 = 3 * Real.log 2 := by
+      rw [show (8 : ℝ) = 2 ^ 3 by norm_num, Real.log_pow]
+      norm_num
+    linarith
+  simp only [Prod.fst, Prod.snd] at hq3
+  have key : ((x : ℝ) - Δ'.1) * Real.log 9 < T * Real.log 2 := by
+    have e1 : ((y : ℝ) - lΔ) * Real.log 2 < T * Real.log 2 :=
+      mul_lt_mul_of_pos_right (by linarith) hl2
+    push_cast at hq3
+    linarith
+  have h3 : (T / 3) * Real.log 9 > T * Real.log 2 := by
+    have := mul_lt_mul_of_pos_left hlog hT
+    linarith
+  by_contra hcon
+  push_neg at hcon
+  have := mul_lt_mul_of_pos_right hcon hl9
+  linarith
+
+/-- A candidate triangle (pinned height, size `≥ s'`) contains every
+lattice point at height `lΔ + ⌈s'/(2 log 2)⌉` within `s'/10` to the
+right of its corner. -/
+lemma mem_triangle_candidate_height {Δ' : ℕ × ℤ × ℝ} {lΔ : ℤ}
+    {s' T : ℝ} (hs' : 10 ≤ s') (hT : T ≤ s' / 100)
+    (hσ : s' ≤ Δ'.2.2)
+    (hpin : (lΔ : ℝ) ≤ Δ'.2.1 - Δ'.2.2 / Real.log 2 ∧
+      Δ'.2.1 - Δ'.2.2 / Real.log 2 ≤ lΔ + T)
+    {X : ℕ} (hX1 : Δ'.1 ≤ X) (hX2 : (X : ℝ) - Δ'.1 < s' / 10) :
+    (X, lΔ + ⌈s' / (2 * Real.log 2)⌉) ∈
+      triangle Δ'.1 Δ'.2.1 Δ'.2.2 := by
+  have hl2 : 0 < Real.log 2 := Real.log_pos (by norm_num)
+  have hl9 : 0 < Real.log 9 := Real.log_pos (by norm_num)
+  have h2b := log_two_bounds
+  have h9b := log_nine_bounds
+  set Y : ℤ := lΔ + ⌈s' / (2 * Real.log 2)⌉ with hYdef
+  have hYge : (lΔ : ℝ) + s' / (2 * Real.log 2) ≤ Y := by
+    rw [hYdef]
+    push_cast
+    have := Int.le_ceil (s' / (2 * Real.log 2))
+    linarith
+  have hYlt : (Y : ℝ) < lΔ + s' / (2 * Real.log 2) + 1 := by
+    rw [hYdef]
+    push_cast
+    have := Int.ceil_lt_add_one (s' / (2 * Real.log 2))
+    linarith
+  have hhalf : s' / Real.log 2 = 2 * (s' / (2 * Real.log 2)) := by
+    field_simp
+  have hone : 1 ≤ s' / (2 * Real.log 2) := by
+    rw [le_div_iff₀ (by positivity)]
+    nlinarith [hs', h2b.2]
+  have htop : (lΔ : ℝ) + s' / Real.log 2 ≤ Δ'.2.1 := by
+    have h1 : s' / Real.log 2 ≤ Δ'.2.2 / Real.log 2 := by
+      gcongr
+    linarith [hpin.1]
+  refine ⟨hX1, ?_, ?_⟩
+  · have : (Y : ℝ) ≤ Δ'.2.1 := by linarith
+    exact_mod_cast this
+  · simp only [Prod.fst, Prod.snd]
+    have hσlow : ((Δ'.2.1 : ℝ) - lΔ) * Real.log 2 -
+        T * Real.log 2 ≤ Δ'.2.2 := by
+      have h := (le_div_iff₀ hl2).mp (show (Δ'.2.1 : ℝ) - (lΔ + T)
+          ≤ Δ'.2.2 / Real.log 2 by linarith [hpin.2])
+      linarith [h]
+    have e1 : ((X : ℝ) - Δ'.1) * Real.log 9 < (s' / 10) * 2.21 := by
+      apply mul_lt_mul'' hX2 h9b.2
+      · have : (Δ'.1 : ℝ) ≤ X := by exact_mod_cast hX1
+        linarith
+      · linarith [hs']
+    have e2 : s' / 2 ≤ ((Y : ℝ) - lΔ) * Real.log 2 := by
+      have h := mul_le_mul_of_nonneg_right
+        (show s' / (2 * Real.log 2) ≤ (Y : ℝ) - lΔ by linarith)
+        hl2.le
+      have e : s' / (2 * Real.log 2) * Real.log 2 = s' / 2 := by
+        field_simp
+      linarith [h]
+    have e3 : T * Real.log 2 ≤ (s' / 100) * 0.694 := by
+      calc T * Real.log 2 ≤ (s' / 100) * Real.log 2 :=
+            mul_le_mul_of_nonneg_right hT hl2.le
+        _ ≤ (s' / 100) * 0.694 :=
+            mul_le_mul_of_nonneg_left h2b.2.le (by linarith)
+    push_cast
+    linarith
+
+lemma corner_separation {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {Δ Δ₁ Δ₂ : ℕ × ℤ × ℝ}
+    (hΔ₁ : Δ₁ ∈ cornerSet n ξ) (hΔ₂ : Δ₂ ∈ cornerSet n ξ)
+    (hne : Δ₁ ≠ Δ₂) {s' T : ℝ} (hs' : 10 ≤ s') (hT : T ≤ s' / 100)
+    (hσ₁ : s' ≤ Δ₁.2.2) (hσ₂ : s' ≤ Δ₂.2.2)
+    (hpin₁ : (Δ.2.1 : ℝ) ≤ Δ₁.2.1 - Δ₁.2.2 / Real.log 2 ∧
+      Δ₁.2.1 - Δ₁.2.2 / Real.log 2 ≤ Δ.2.1 + T)
+    (hpin₂ : (Δ.2.1 : ℝ) ≤ Δ₂.2.1 - Δ₂.2.2 / Real.log 2 ∧
+      Δ₂.2.1 - Δ₂.2.2 / Real.log 2 ≤ Δ.2.1 + T) :
+    s' / 10 ≤ |(Δ₁.1 : ℝ) - Δ₂.1| := by
+  by_contra hcon
+  push_neg at hcon
+  rcases le_total Δ₁.1 Δ₂.1 with hcase | hcase
+  · have hdiff : (Δ₂.1 : ℝ) - Δ₁.1 < s' / 10 := by
+      rw [abs_lt] at hcon
+      have h1 : (Δ₁.1 : ℝ) ≤ Δ₂.1 := by exact_mod_cast hcase
+      linarith [hcon.1]
+    have hmem₁ := mem_triangle_candidate_height hs' hT hσ₁ hpin₁
+      hcase hdiff
+    have hmem₂ := mem_triangle_candidate_height hs' hT hσ₂ hpin₂
+      (le_refl Δ₂.1) (by simp; linarith)
+    exact Set.disjoint_left.mp
+      (cornerSet_disjoint hξ Δ₁ hΔ₁ Δ₂ hΔ₂ hne) hmem₁ hmem₂
+  · have hdiff : (Δ₁.1 : ℝ) - Δ₂.1 < s' / 10 := by
+      rw [abs_lt] at hcon
+      have h1 : (Δ₂.1 : ℝ) ≤ Δ₁.1 := by exact_mod_cast hcase
+      linarith [hcon.2]
+    have hmem₂ := mem_triangle_candidate_height hs' hT hσ₂ hpin₂
+      hcase hdiff
+    have hmem₁ := mem_triangle_candidate_height hs' hT hσ₁ hpin₁
+      (le_refl Δ₁.1) (by simp; linarith)
+    exact Set.disjoint_left.mp
+      (cornerSet_disjoint hξ Δ₁ hΔ₁ Δ₂ hΔ₂ hne) hmem₁ hmem₂
+
+
+/-! ### Step B1 (rebuild): envelope sums + first-passage tails -/
+
+#check @Summable.tsum_le_tsum_of_inj
+#check @Real.exp_nat_mul
+
+lemma chernoffEnv_nonneg (n y : ℝ) : 0 ≤ chernoffEnv n y :=
+  Real.exp_nonneg _
+
+lemma chernoffEnv_le_exp_neg_abs {n c t : ℝ} (hn : 1 ≤ n) (hc : 0 < c) :
+    chernoffEnv n (c * t) ≤
+      Real.exp (1 / 16) * Real.exp (-(c / (2 * Real.sqrt n)) * |t|) := by
+  have hn0 : (0:ℝ) < n := by linarith
+  have hsqrt : (1:ℝ) ≤ Real.sqrt n := by
+    rw [← Real.sqrt_one]; exact Real.sqrt_le_sqrt hn
+  have hsqrt0 : (0:ℝ) < Real.sqrt n := by linarith
+  set u : ℝ := c * |t| / Real.sqrt n with hu
+  have hu0 : 0 ≤ u := by positivity
+  have hsq : (c * t) ^ 2 / n = u ^ 2 := by
+    have h1 : (c * t) ^ 2 = (c * |t|) ^ 2 := by
+      rw [mul_pow, mul_pow, sq_abs]
+    rw [hu, div_pow, Real.sq_sqrt hn0.le, ← h1]
+  have habs : |c * t| = u * Real.sqrt n := by
+    rw [hu, abs_mul, abs_of_pos hc]
+    field_simp
+  have hmin : u / 2 - 1 / 16 ≤ min ((c * t) ^ 2 / n) |c * t| := by
+    rw [hsq, habs]
+    apply le_min
+    · nlinarith [sq_nonneg (u - 1 / 4)]
+    · nlinarith [mul_nonneg hu0 (sub_nonneg.mpr hsqrt)]
+  unfold chernoffEnv
+  rw [← Real.exp_add]
+  apply Real.exp_le_exp.mpr
+  have hγ : -(c / (2 * Real.sqrt n)) * |t| = -(u / 2) := by
+    rw [hu]; field_simp
+  rw [hγ]
+  linarith
+
+
+lemma summable_pow_natDist {q : ℝ} (hq0 : 0 ≤ q) (hq1 : q < 1) (m : ℕ) :
+    Summable (fun J : ℕ => q ^ (if J ≤ m then m - J else J - m)) := by
+  apply (summable_nat_add_iff m).mp
+  have htail : (fun k : ℕ => q ^ (if k + m ≤ m then m - (k + m)
+      else k + m - m)) = (fun k : ℕ => q ^ k) := by
+    funext k
+    by_cases hk : k = 0
+    · simp [hk]
+    · rw [if_neg (by omega), Nat.add_sub_cancel]
+  rw [htail]
+  exact summable_geometric_of_lt_one hq0 hq1
+
+lemma tsum_pow_natDist_le {q : ℝ} (hq0 : 0 ≤ q) (hq1 : q < 1) (m : ℕ) :
+    (∑' J : ℕ, q ^ (if J ≤ m then m - J else J - m)) ≤ 2 / (1 - q) := by
+  have hf := summable_pow_natDist hq0 hq1 m
+  have hsplit := hf.sum_add_tsum_nat_add m
+  have htail : (∑' k : ℕ, q ^ (if k + m ≤ m then m - (k + m)
+      else k + m - m)) = (1 - q)⁻¹ := by
+    have hfun : (fun k : ℕ => q ^ (if k + m ≤ m then m - (k + m)
+        else k + m - m)) = (fun k : ℕ => q ^ k) := by
+      funext k
+      by_cases hk : k = 0
+      · simp [hk]
+      · rw [if_neg (by omega), Nat.add_sub_cancel]
+    rw [hfun, tsum_geometric_of_lt_one hq0 hq1]
+  have hhead : (∑ J ∈ Finset.range m,
+      q ^ (if J ≤ m then m - J else J - m)) ≤ (1 - q)⁻¹ := by
+    have hreindex : (∑ J ∈ Finset.range m,
+        q ^ (if J ≤ m then m - J else J - m))
+        = ∑ i ∈ Finset.range m, q ^ (i + 1) := by
+      rw [← Finset.sum_range_reflect (fun i => q ^ (i + 1)) m]
+      apply Finset.sum_congr rfl
+      intro J hJ
+      rw [Finset.mem_range] at hJ
+      rw [if_pos (by omega)]
+      congr 1
+      omega
+    rw [hreindex]
+    calc (∑ i ∈ Finset.range m, q ^ (i + 1))
+        ≤ ∑' i : ℕ, q ^ (i + 1) := by
+          have h := summable_geometric_of_lt_one hq0 hq1
+          have hsum : Summable (fun i : ℕ => q ^ (i + 1)) :=
+            (h.mul_left q).congr (fun i => by rw [pow_succ'])
+          exact hsum.sum_le_tsum _ (fun i _ => by positivity)
+      _ = q * (1 - q)⁻¹ := by
+          rw [tsum_congr (fun i => by rw [pow_succ']), tsum_mul_left,
+            tsum_geometric_of_lt_one hq0 hq1]
+      _ ≤ (1 - q)⁻¹ := by
+          have h1 : (0:ℝ) < 1 - q := by linarith
+          have h2 : (0:ℝ) ≤ (1 - q)⁻¹ := by positivity
+          nlinarith [mul_nonneg (sub_nonneg.mpr hq1.le) h2]
+  have hsum : (∑' J : ℕ, q ^ (if J ≤ m then m - J else J - m))
+      ≤ (1 - q)⁻¹ + (1 - q)⁻¹ := by
+    rw [← hsplit, htail]
+    exact add_le_add hhead le_rfl
+  calc (∑' J : ℕ, q ^ (if J ≤ m then m - J else J - m))
+      ≤ (1 - q)⁻¹ + (1 - q)⁻¹ := hsum
+    _ = 2 / (1 - q) := by field_simp; ring
+
+
+
+lemma exp_neg_abs_le_pow {γ : ℝ} (hγ : 0 < γ) (a : ℝ) (J : ℕ) :
+    Real.exp (-γ * |(J : ℝ) - a|)
+      ≤ Real.exp γ * Real.exp (-γ) ^
+          (if J ≤ ⌊a⌋₊ then ⌊a⌋₊ - J else J - ⌊a⌋₊) := by
+  set m : ℕ := ⌊a⌋₊ with hm
+  have hdist : ((if J ≤ m then m - J else J - m : ℕ) : ℝ)
+      ≤ |(J : ℝ) - a| + 1 := by
+    by_cases ha : a < 0
+    · have hm0 : m = 0 := Nat.floor_eq_zero.mpr (by linarith)
+      rw [hm0]
+      by_cases hJ : J = 0
+      · rw [hJ]
+        norm_num
+        linarith [abs_nonneg a]
+      · rw [if_neg (by omega : ¬ J ≤ 0), Nat.sub_zero]
+        have h1 : |(J : ℝ) - a| = J - a := by
+          rw [abs_of_nonneg]
+          have hJ' : (0:ℝ) ≤ J := Nat.cast_nonneg J
+          linarith
+        rw [h1]
+        push_cast
+        linarith
+    · have ha0 : 0 ≤ a := le_of_not_gt ha
+      have hmle : (m : ℝ) ≤ a := Nat.floor_le ha0
+      have hmlt : a < m + 1 := Nat.lt_floor_add_one a
+      by_cases hJ : J ≤ m
+      · rw [if_pos hJ]
+        have h1 : a - J ≤ |(J : ℝ) - a| := by
+          have h2 := neg_le_abs ((J : ℝ) - a)
+          linarith
+        have hcast : ((m - J : ℕ) : ℝ) = m - J := Nat.cast_sub hJ
+        rw [hcast]
+        linarith
+      · rw [if_neg hJ]
+        have h1 : (J : ℝ) - a ≤ |(J : ℝ) - a| := le_abs_self _
+        have hcast : ((J - m : ℕ) : ℝ) = J - m :=
+          Nat.cast_sub (by omega)
+        rw [hcast]
+        push_cast at hmlt
+        linarith
+  have hpow : Real.exp (-γ) ^ (if J ≤ m then m - J else J - m)
+      = Real.exp (-γ * (if J ≤ m then m - J else J - m : ℕ)) := by
+    rw [← Real.exp_nat_mul]
+    congr 1
+    push_cast
+    ring
+  rw [hpow, ← Real.exp_add]
+  apply Real.exp_le_exp.mpr
+  have hmul := mul_le_mul_of_nonneg_left hdist hγ.le
+  push_cast at hmul ⊢
+  linarith
+
+lemma summable_exp_neg_abs {γ : ℝ} (hγ : 0 < γ) (a : ℝ) :
+    Summable (fun J : ℕ => Real.exp (-γ * |(J : ℝ) - a|)) := by
+  have hq0 : (0:ℝ) ≤ Real.exp (-γ) := Real.exp_nonneg _
+  have hq1 : Real.exp (-γ) < 1 := by
+    rw [Real.exp_lt_one_iff]; linarith
+  apply Summable.of_nonneg_of_le _ _
+    ((summable_pow_natDist hq0 hq1 ⌊a⌋₊).mul_left (Real.exp γ))
+  · intro J; exact Real.exp_nonneg _
+  · intro J; exact exp_neg_abs_le_pow hγ a J
+
+lemma tsum_exp_neg_abs_le {γ : ℝ} (hγ0 : 0 < γ) (hγ1 : γ ≤ 1 / 2)
+    (a : ℝ) :
+    (∑' J : ℕ, Real.exp (-γ * |(J : ℝ) - a|)) ≤ 8 / γ := by
+  have hq0 : (0:ℝ) ≤ Real.exp (-γ) := Real.exp_nonneg _
+  have hq1 : Real.exp (-γ) < 1 := by
+    rw [Real.exp_lt_one_iff]; linarith
+  have hexpγ : Real.exp γ ≤ 2 := by
+    have h1 : (1:ℝ) - γ ≤ Real.exp (-γ) := by
+      have h := Real.add_one_le_exp (-γ)
+      linarith
+    have h2 : Real.exp γ * (1 - γ) ≤ 1 := by
+      calc Real.exp γ * (1 - γ)
+          ≤ Real.exp γ * Real.exp (-γ) :=
+            mul_le_mul_of_nonneg_left h1 (Real.exp_nonneg γ)
+        _ = 1 := by rw [← Real.exp_add]; simp
+    nlinarith [Real.exp_nonneg γ]
+  have h1q : γ / 2 ≤ 1 - Real.exp (-γ) := by
+    have h1 : (1:ℝ) + γ ≤ Real.exp γ := by
+      have h := Real.add_one_le_exp γ
+      linarith
+    have h2 : Real.exp (-γ) ≤ 1 / (1 + γ) := by
+      rw [Real.exp_neg, one_div]
+      exact (inv_le_inv₀ (Real.exp_pos γ) (by linarith)).mpr h1
+    have h3 : (0:ℝ) < 1 + γ := by linarith
+    rw [le_div_iff₀ h3] at h2
+    have h6 : (1:ℝ) / 2 ≤ Real.exp (-γ) := by
+      have h := Real.add_one_le_exp (-γ)
+      linarith
+    nlinarith [mul_le_mul_of_nonneg_left h6 hγ0.le]
+  calc (∑' J : ℕ, Real.exp (-γ * |(J : ℝ) - a|))
+      ≤ ∑' J : ℕ, Real.exp γ * Real.exp (-γ) ^
+          (if J ≤ ⌊a⌋₊ then ⌊a⌋₊ - J else J - ⌊a⌋₊) :=
+        Summable.tsum_le_tsum (fun J => exp_neg_abs_le_pow hγ0 a J)
+          (summable_exp_neg_abs hγ0 a)
+          ((summable_pow_natDist hq0 hq1 ⌊a⌋₊).mul_left _)
+    _ = Real.exp γ * ∑' J : ℕ, Real.exp (-γ) ^
+          (if J ≤ ⌊a⌋₊ then ⌊a⌋₊ - J else J - ⌊a⌋₊) := tsum_mul_left
+    _ ≤ 2 * (2 / (1 - Real.exp (-γ))) :=
+        mul_le_mul hexpγ (tsum_pow_natDist_le hq0 hq1 ⌊a⌋₊)
+          (by positivity) (by norm_num)
+    _ ≤ 8 / γ := by
+        have h4 : (0:ℝ) < 1 - Real.exp (-γ) := by linarith
+        have h5 : 2 * (2 / (1 - Real.exp (-γ)))
+            = 4 / (1 - Real.exp (-γ)) := by ring
+        rw [h5, div_le_div_iff₀ h4 hγ0]
+        nlinarith
+
+
+lemma env_sum_le {c : ℝ} (hc0 : 0 < c) (hc1 : c ≤ 1) :
+    ∃ C : ℝ, 0 < C ∧ ∀ n : ℝ, 1 ≤ n → ∀ a : ℝ,
+      (∑' J : ℕ, chernoffEnv n (c * ((J : ℝ) - a))) ≤ C * Real.sqrt n := by
+  refine ⟨16 * Real.exp (1 / 16) / c, by positivity, ?_⟩
+  intro n hn a
+  have hn0 : (0:ℝ) < n := by linarith
+  have hsqrt : (1:ℝ) ≤ Real.sqrt n := by
+    rw [← Real.sqrt_one]; exact Real.sqrt_le_sqrt hn
+  have hsqrt0 : (0:ℝ) < Real.sqrt n := by linarith
+  set γ : ℝ := c / (2 * Real.sqrt n) with hγdef
+  have hγ0 : 0 < γ := by positivity
+  have hγ1 : γ ≤ 1 / 2 := by
+    rw [hγdef, div_le_iff₀ (by positivity : (0:ℝ) < 2 * Real.sqrt n)]
+    nlinarith
+  have hpoint : ∀ J : ℕ, chernoffEnv n (c * ((J : ℝ) - a))
+      ≤ Real.exp (1 / 16) * Real.exp (-γ * |(J : ℝ) - a|) := by
+    intro J
+    have h := chernoffEnv_le_exp_neg_abs (n := n) (c := c)
+      (t := (J : ℝ) - a) hn hc0
+    have hγeq : -(c / (2 * Real.sqrt n)) * |(J : ℝ) - a|
+        = -γ * |(J : ℝ) - a| := by rw [hγdef]
+    rwa [hγeq] at h
+  calc (∑' J : ℕ, chernoffEnv n (c * ((J : ℝ) - a)))
+      ≤ ∑' J : ℕ, Real.exp (1 / 16) * Real.exp (-γ * |(J : ℝ) - a|) :=
+        Summable.tsum_le_tsum hpoint
+          (Summable.of_nonneg_of_le (fun J => chernoffEnv_nonneg _ _)
+            hpoint ((summable_exp_neg_abs hγ0 a).mul_left _))
+          ((summable_exp_neg_abs hγ0 a).mul_left _)
+    _ = Real.exp (1 / 16) *
+          ∑' J : ℕ, Real.exp (-γ * |(J : ℝ) - a|) := tsum_mul_left
+    _ ≤ Real.exp (1 / 16) * (8 / γ) :=
+        mul_le_mul_of_nonneg_left (tsum_exp_neg_abs_le hγ0 hγ1 a)
+          (Real.exp_nonneg _)
+    _ = 16 * Real.exp (1 / 16) / c * Real.sqrt n := by
+        rw [hγdef]
+        field_simp
+        ring
+
+lemma chernoffEnv_le_exp_dev {n c t D : ℝ} (hn : 1 ≤ n) (hc : 0 < c)
+    (hD0 : 0 ≤ D) (hD : D / 2 ≤ |t|) :
+    chernoffEnv n (c * t) ≤ Real.exp (1 / 32) *
+      Real.exp (-(c / (4 * Real.sqrt n)) * |t|) *
+      Real.exp (-min (c ^ 2 * D ^ 2 / (8 * n)) (c * D / 4)) := by
+  have hn0 : (0:ℝ) < n := by linarith
+  have hsqrt : (1:ℝ) ≤ Real.sqrt n := by
+    rw [← Real.sqrt_one]; exact Real.sqrt_le_sqrt hn
+  have hsqrt0 : (0:ℝ) < Real.sqrt n := by linarith
+  set u : ℝ := c * |t| / Real.sqrt n with hu
+  have hu0 : 0 ≤ u := by positivity
+  have hsq : (c * t) ^ 2 / n = u ^ 2 := by
+    have h1 : (c * t) ^ 2 = (c * |t|) ^ 2 := by
+      rw [mul_pow, mul_pow, sq_abs]
+    rw [hu, div_pow, Real.sq_sqrt hn0.le, ← h1]
+  have habs : |c * t| = u * Real.sqrt n := by
+    rw [hu, abs_mul, abs_of_pos hc]
+    field_simp
+  have hmin1 : u / 2 - 1 / 16 ≤ min ((c * t) ^ 2 / n) |c * t| := by
+    rw [hsq, habs]
+    apply le_min
+    · nlinarith [sq_nonneg (u - 1 / 4)]
+    · nlinarith [mul_nonneg hu0 (sub_nonneg.mpr hsqrt)]
+  have hmin2 : min (c ^ 2 * D ^ 2 / (4 * n)) (c * D / 2)
+      ≤ min ((c * t) ^ 2 / n) |c * t| := by
+    apply le_min
+    · apply le_trans (min_le_left _ _)
+      rw [hsq, hu, div_pow, Real.sq_sqrt hn0.le]
+      rw [div_le_div_iff₀ (by positivity) hn0]
+      have ht2 : D ^ 2 / 4 ≤ t ^ 2 := by
+        nlinarith [mul_nonneg (sub_nonneg.mpr hD)
+          (show (0:ℝ) ≤ |t| + D / 2 by linarith [abs_nonneg t]),
+          sq_abs t]
+      have h4 : c ^ 2 * D ^ 2 ≤ 4 * (c * |t|) ^ 2 := by
+        nlinarith [mul_le_mul_of_nonneg_left ht2 (sq_nonneg c),
+          sq_abs t]
+      nlinarith [mul_le_mul_of_nonneg_right h4 hn0.le]
+    · apply le_trans (min_le_right _ _)
+      rw [abs_mul, abs_of_pos hc]
+      linarith [mul_le_mul_of_nonneg_left hD hc.le]
+  unfold chernoffEnv
+  rw [← Real.exp_add, ← Real.exp_add]
+  apply Real.exp_le_exp.mpr
+  have hγ : -(c / (4 * Real.sqrt n)) * |t| = -(u / 4) := by
+    rw [hu]; field_simp
+  rw [hγ]
+  have hminhalf : min (c ^ 2 * D ^ 2 / (8 * n)) (c * D / 4)
+      = min (c ^ 2 * D ^ 2 / (4 * n)) (c * D / 2) / 2 := by
+    have heq1 : c ^ 2 * D ^ 2 / (8 * n)
+        = (c ^ 2 * D ^ 2 / (4 * n)) / 2 := by
+      field_simp
+      ring
+    by_cases hcase : c ^ 2 * D ^ 2 / (4 * n) ≤ c * D / 2
+    · rw [min_eq_left hcase, min_eq_left (by rw [heq1]; linarith :
+          c ^ 2 * D ^ 2 / (8 * n) ≤ c * D / 4)]
+      ring
+    · rw [min_eq_right (le_of_not_ge hcase),
+        min_eq_right (by rw [heq1]; linarith :
+          c * D / 4 ≤ c ^ 2 * D ^ 2 / (8 * n))]
+      ring
+  rw [hminhalf]
+  linarith
+
+lemma env_sum_dev_le {c : ℝ} (hc0 : 0 < c) (hc1 : c ≤ 1) :
+    ∃ C : ℝ, 0 < C ∧ ∀ n : ℝ, 1 ≤ n → ∀ a D : ℝ, 0 ≤ D →
+      (∑' J : ℕ, if D / 2 ≤ |(J : ℝ) - a|
+        then chernoffEnv n (c * ((J : ℝ) - a)) else 0)
+        ≤ C * Real.sqrt n *
+          Real.exp (-min (c ^ 2 * D ^ 2 / (8 * n)) (c * D / 4)) := by
+  refine ⟨32 * Real.exp (1 / 32) / c, by positivity, ?_⟩
+  intro n hn a D hD0
+  have hn0 : (0:ℝ) < n := by linarith
+  have hsqrt : (1:ℝ) ≤ Real.sqrt n := by
+    rw [← Real.sqrt_one]; exact Real.sqrt_le_sqrt hn
+  have hsqrt0 : (0:ℝ) < Real.sqrt n := by linarith
+  set γ : ℝ := c / (4 * Real.sqrt n) with hγdef
+  have hγ0 : 0 < γ := by positivity
+  have hγ1 : γ ≤ 1 / 2 := by
+    rw [hγdef, div_le_iff₀ (by positivity : (0:ℝ) < 4 * Real.sqrt n)]
+    nlinarith
+  set K : ℝ := Real.exp (1 / 32) *
+    Real.exp (-min (c ^ 2 * D ^ 2 / (8 * n)) (c * D / 4)) with hK
+  have hpoint : ∀ J : ℕ, (if D / 2 ≤ |(J : ℝ) - a|
+        then chernoffEnv n (c * ((J : ℝ) - a)) else 0)
+      ≤ K * Real.exp (-γ * |(J : ℝ) - a|) := by
+    intro J
+    by_cases hJ : D / 2 ≤ |(J : ℝ) - a|
+    · rw [if_pos hJ]
+      have h := chernoffEnv_le_exp_dev (n := n) (c := c)
+        (t := (J : ℝ) - a) (D := D) hn hc0 hD0 hJ
+      have hγeq : -(c / (4 * Real.sqrt n)) * |(J : ℝ) - a|
+          = -γ * |(J : ℝ) - a| := by rw [hγdef]
+      rw [hγeq] at h
+      calc chernoffEnv n (c * ((J : ℝ) - a))
+          ≤ Real.exp (1 / 32) * Real.exp (-γ * |(J : ℝ) - a|) *
+              Real.exp (-min (c ^ 2 * D ^ 2 / (8 * n)) (c * D / 4)) := h
+        _ = K * Real.exp (-γ * |(J : ℝ) - a|) := by
+            rw [hK]; ring
+    · rw [if_neg hJ]
+      positivity
+  calc (∑' J : ℕ, if D / 2 ≤ |(J : ℝ) - a|
+          then chernoffEnv n (c * ((J : ℝ) - a)) else 0)
+      ≤ ∑' J : ℕ, K * Real.exp (-γ * |(J : ℝ) - a|) :=
+        Summable.tsum_le_tsum hpoint
+          (Summable.of_nonneg_of_le
+            (fun J => by
+              by_cases hJ : D / 2 ≤ |(J : ℝ) - a|
+              · rw [if_pos hJ]; exact chernoffEnv_nonneg _ _
+              · rw [if_neg hJ])
+            hpoint ((summable_exp_neg_abs hγ0 a).mul_left _))
+          ((summable_exp_neg_abs hγ0 a).mul_left _)
+    _ = K * ∑' J : ℕ, Real.exp (-γ * |(J : ℝ) - a|) := tsum_mul_left
+    _ ≤ K * (8 / γ) :=
+        mul_le_mul_of_nonneg_left (tsum_exp_neg_abs_le hγ0 hγ1 a)
+          (by rw [hK]; positivity)
+    _ = 32 * Real.exp (1 / 32) / c * Real.sqrt n *
+          Real.exp (-min (c ^ 2 * D ^ 2 / (8 * n)) (c * D / 4)) := by
+        rw [hK, hγdef]
+        field_simp
+        ring
+
+
+lemma firstPassProb_eq_zero_of_le {s J L : ℕ} (hL : L ≤ s) :
+    firstPassProb s J L = 0 := by
+  unfold firstPassProb
+  refine tsum_congr (fun w => ?_) |>.trans tsum_zero
+  by_cases hw : firstPassIdx s w = some w.length ∧ w.sum = (J, L)
+  · exfalso
+    have h := (firstPassIdx_eq_some_iff.mp hw.1).2.1
+    rw [List.take_of_length_le le_rfl] at h
+    have h2 : w.sum.2 = L := by rw [hw.2]
+    omega
+  · rw [if_neg hw]
+
+lemma firstPass_event_le (s : ℕ) (cond : ℕ × ℕ → Prop)
+    [DecidablePred cond] :
+    (∑' us : List (ℕ × ℕ),
+      if firstPassIdx s us = some us.length ∧ cond us.sum
+      then (us.map (fun v => holdProb v.1 v.2)).prod else 0)
+    ≤ ∑' p : ℕ × ℕ, if cond p then firstPassProb s p.1 p.2 else 0 := by
+  set g : (ℕ × ℕ) × List (ℕ × ℕ) → ℝ := fun q =>
+    if cond q.1 ∧ firstPassIdx s q.2 = some q.2.length ∧ q.2.sum = q.1
+    then (q.2.map (fun v => holdProb v.1 v.2)).prod else 0 with hgdef
+  have hg_apply : ∀ q : (ℕ × ℕ) × List (ℕ × ℕ), g q =
+      if cond q.1 ∧ firstPassIdx s q.2 = some q.2.length ∧ q.2.sum = q.1
+      then (q.2.map (fun v => holdProb v.1 v.2)).prod else 0 :=
+    fun q => rfl
+  have hgnn : ∀ q, 0 ≤ g q := by
+    intro q
+    rw [hg_apply]
+    split
+    · exact holdProb_prod_nonneg q.2
+    · exact le_rfl
+  have hgsum : Summable g := by
+    apply Summable.of_nonneg_of_le (f := fun q : (ℕ × ℕ) × List (ℕ × ℕ) =>
+      (if firstPassIdx s q.2 = some q.2.length
+        then (q.2.map (fun v => holdProb v.1 v.2)).prod else 0) *
+      (if q.1 = q.2.sum then (1:ℝ) else 0)) hgnn _ _
+    · intro q
+      rw [hg_apply]
+      by_cases hq : cond q.1 ∧ firstPassIdx s q.2 = some q.2.length
+          ∧ q.2.sum = q.1
+      · rw [if_pos hq]
+        have h1 : (if firstPassIdx s q.2 = some q.2.length
+            then (q.2.map (fun v => holdProb v.1 v.2)).prod else 0)
+            = (q.2.map (fun v => holdProb v.1 v.2)).prod := if_pos hq.2.1
+        have h2 : (if q.1 = q.2.sum then (1:ℝ) else 0) = 1 :=
+          if_pos hq.2.2.symm
+        rw [h1, h2, mul_one]
+      · rw [if_neg hq]
+        apply mul_nonneg
+        · split
+          · exact holdProb_prod_nonneg q.2
+          · exact le_rfl
+        · split <;> norm_num
+    · -- dominating function summable via swap
+      have hswap : Summable (fun r : List (ℕ × ℕ) × (ℕ × ℕ) =>
+          (if firstPassIdx s r.1 = some r.1.length
+            then (r.1.map (fun v => holdProb v.1 v.2)).prod else 0) *
+          (if r.2 = r.1.sum then (1:ℝ) else 0)) := by
+        rw [summable_prod_of_nonneg]
+        · constructor
+          · intro us
+            apply summable_of_ne_finset_zero (s := {us.sum})
+            intro p hp
+            simp only [Finset.mem_singleton] at hp
+            rw [if_neg hp, mul_zero]
+          · have hfun : (fun us : List (ℕ × ℕ) =>
+                ∑' p : ℕ × ℕ,
+                  (if firstPassIdx s us = some us.length
+                    then (us.map (fun v => holdProb v.1 v.2)).prod
+                    else 0) *
+                  (if p = us.sum then (1:ℝ) else 0))
+              = (fun us : List (ℕ × ℕ) =>
+                  if firstPassIdx s us = some us.length
+                  then (us.map (fun v => holdProb v.1 v.2)).prod
+                  else 0) := by
+              funext us
+              rw [tsum_mul_left]
+              simp [tsum_ite_eq]
+            rw [hfun]
+            exact summable_firstPass_indicator s
+        · intro r
+          apply mul_nonneg
+          · split
+            · exact holdProb_prod_nonneg r.1
+            · exact le_rfl
+          · split <;> norm_num
+      have hequiv := (Equiv.prodComm (ℕ × ℕ) (List (ℕ × ℕ))).summable_iff
+        (f := fun r : List (ℕ × ℕ) × (ℕ × ℕ) =>
+          (if firstPassIdx s r.1 = some r.1.length
+            then (r.1.map (fun v => holdProb v.1 v.2)).prod else 0) *
+          (if r.2 = r.1.sum then (1:ℝ) else 0))
+      exact (hequiv.mpr hswap).congr (fun q => by
+        simp [Equiv.prodComm])
+  have hinner : ∀ p : ℕ × ℕ, (∑' us : List (ℕ × ℕ), g (p, us))
+      = if cond p then firstPassProb s p.1 p.2 else 0 := by
+    intro p
+    by_cases hp : cond p
+    · rw [if_pos hp]
+      unfold firstPassProb
+      apply tsum_congr
+      intro us
+      rw [hg_apply]
+      by_cases hus : firstPassIdx s us = some us.length ∧
+          us.sum = (p.1, p.2)
+      · rw [if_pos ⟨hp, hus.1, hus.2.trans (Prod.eta p)⟩, if_pos hus]
+      · rw [if_neg (fun h => hus ⟨h.2.1, h.2.2.trans (Prod.eta p).symm⟩),
+          if_neg hus]
+    · rw [if_neg hp]
+      refine tsum_congr (fun us => ?_) |>.trans tsum_zero
+      rw [hg_apply, if_neg (fun h => hp h.1)]
+  have hfsum : Summable (fun us : List (ℕ × ℕ) =>
+      if firstPassIdx s us = some us.length ∧ cond us.sum
+      then (us.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+    apply Summable.of_nonneg_of_le _ _ (summable_firstPass_indicator s)
+    · intro us
+      split
+      · exact holdProb_prod_nonneg us
+      · exact le_rfl
+    · intro us
+      by_cases hus : firstPassIdx s us = some us.length ∧ cond us.sum
+      · rw [if_pos hus, if_pos hus.1]
+      · rw [if_neg hus]
+        split
+        · exact holdProb_prod_nonneg us
+        · exact le_rfl
+  calc (∑' us : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧ cond us.sum
+        then (us.map (fun v => holdProb v.1 v.2)).prod else 0)
+      ≤ ∑' q : (ℕ × ℕ) × List (ℕ × ℕ), g q := by
+        refine Summable.tsum_le_tsum_of_inj
+          (fun us : List (ℕ × ℕ) => (us.sum, us)) ?_ ?_ ?_ hfsum hgsum
+        · intro a b h
+          exact congrArg Prod.snd h
+        · intro q _
+          exact hgnn q
+        · intro us
+          by_cases hus : firstPassIdx s us = some us.length ∧
+              cond us.sum
+          · rw [if_pos hus]
+            have : g (us.sum, us)
+                = (us.map (fun v => holdProb v.1 v.2)).prod := by
+              rw [hg_apply]
+              exact if_pos ⟨hus.2, hus.1, rfl⟩
+            rw [this]
+          · rw [if_neg hus]
+            exact hgnn _
+    _ = ∑' p : ℕ × ℕ, if cond p then firstPassProb s p.1 p.2 else 0 := by
+        rw [hgsum.tsum_prod' (fun p =>
+          hgsum.comp_injective (fun a b h => by injection h))]
+        exact tsum_congr hinner
+
+
+lemma summable_chernoffEnv {c : ℝ} (hc0 : 0 < c) (hc1 : c ≤ 1)
+    {n : ℝ} (hn : 1 ≤ n) (a : ℝ) :
+    Summable (fun J : ℕ => chernoffEnv n (c * ((J : ℝ) - a))) := by
+  have hsqrt : (1:ℝ) ≤ Real.sqrt n := by
+    rw [← Real.sqrt_one]; exact Real.sqrt_le_sqrt hn
+  have hγ0 : 0 < c / (2 * Real.sqrt n) := by positivity
+  apply Summable.of_nonneg_of_le (fun J => chernoffEnv_nonneg _ _)
+    (fun J => chernoffEnv_le_exp_neg_abs hn hc0)
+  exact (summable_exp_neg_abs hγ0 a).mul_left _
+
+lemma firstPassProb_le_env :
+    ∃ C c : ℝ, 0 < C ∧ 0 < c ∧ c ≤ 1 ∧ ∀ s J L : ℕ, s < L →
+      firstPassProb s J L ≤
+        C * Real.exp (-c * ((L : ℝ) - s)) / Real.sqrt (1 + s) *
+          chernoffEnv (1 + s) (c * ((J : ℝ) - s / 4)) := by
+  obtain ⟨C₇, c₇, hC₇, hc₇, h₇⟩ := lemma_7_7
+  refine ⟨C₇, min c₇ 1, hC₇, lt_min hc₇ one_pos, min_le_right _ _, ?_⟩
+  intro s J L hsL
+  have hc0 : 0 < min c₇ 1 := lt_min hc₇ one_pos
+  have hcc : min c₇ 1 ≤ c₇ := min_le_left _ _
+  have hL : (0:ℝ) ≤ (L : ℝ) - s := by
+    have h : (s : ℝ) ≤ L := by exact_mod_cast hsL.le
+    linarith
+  have hexp : Real.exp (-c₇ * ((L : ℝ) - s))
+      ≤ Real.exp (-(min c₇ 1) * ((L : ℝ) - s)) := by
+    apply Real.exp_le_exp.mpr
+    nlinarith [mul_le_mul_of_nonneg_right hcc hL]
+  have henv : chernoffEnv (1 + s) (c₇ * ((J : ℝ) - s / 4))
+      ≤ chernoffEnv (1 + s) ((min c₇ 1) * ((J : ℝ) - s / 4)) :=
+    chernoffEnv_mono_rate (by positivity) hc0.le hcc
+  calc firstPassProb s J L
+      ≤ C₇ * Real.exp (-c₇ * ((L : ℝ) - s)) / Real.sqrt (1 + s) *
+          chernoffEnv (1 + s) (c₇ * ((J : ℝ) - s / 4)) := h₇ s J L hsL
+    _ ≤ C₇ * Real.exp (-(min c₇ 1) * ((L : ℝ) - s)) /
+          Real.sqrt (1 + s) *
+          chernoffEnv (1 + s) ((min c₇ 1) * ((J : ℝ) - s / 4)) := by
+        exact mul_le_mul
+          (div_le_div_of_nonneg_right
+            (mul_le_mul_of_nonneg_left hexp hC₇.le)
+            (Real.sqrt_nonneg _))
+          henv (chernoffEnv_nonneg _ _) (by positivity)
+
+
+lemma firstPass_overshoot_le :
+    ∃ C c : ℝ, 0 < C ∧ 0 < c ∧ ∀ s : ℕ, 1 ≤ s → ∀ T : ℝ, 0 ≤ T →
+      (∑' us : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧
+            (s : ℝ) + T / 2 ≤ us.sum.2
+        then (us.map (fun v => holdProb v.1 v.2)).prod else 0)
+        ≤ C * Real.exp (-c * T) := by
+  obtain ⟨C₇, c, hC₇, hc0, hc1, h₇⟩ := firstPassProb_le_env
+  obtain ⟨Cenv, hCenv, henvsum⟩ := env_sum_le hc0 hc1
+  refine ⟨C₇ * Cenv * 16 / c, c / 4, by positivity, by linarith, ?_⟩
+  intro s hs T hT
+  have hsqrt : (0:ℝ) < Real.sqrt (1 + s) := by positivity
+  set F : ℕ → ℝ := fun L =>
+    if (s : ℝ) + T / 2 ≤ L then Real.exp (-c * ((L : ℝ) - s)) else 0
+    with hFdef
+  have hF_apply : ∀ L : ℕ, F L =
+      if (s : ℝ) + T / 2 ≤ L then Real.exp (-c * ((L : ℝ) - s))
+      else 0 := fun L => rfl
+  have hFnn : ∀ L, 0 ≤ F L := by
+    intro L
+    rw [hF_apply]
+    split
+    · exact Real.exp_nonneg _
+    · exact le_rfl
+  have hFle : ∀ L, F L ≤ Real.exp (-(c / 4) * T) *
+      Real.exp (-(c / 2) * |(L : ℝ) - s|) := by
+    intro L
+    rw [hF_apply]
+    by_cases hL : (s : ℝ) + T / 2 ≤ L
+    · rw [if_pos hL, ← Real.exp_add]
+      apply Real.exp_le_exp.mpr
+      have h1 : |(L : ℝ) - s| = L - s := by
+        rw [abs_of_nonneg]; linarith
+      rw [h1]
+      nlinarith
+    · rw [if_neg hL]
+      positivity
+  have hFsum : Summable F := by
+    have h1 : Real.exp (-(c / 4) * T) ≤ 1 := by
+      rw [← Real.exp_zero]
+      apply Real.exp_le_exp.mpr
+      nlinarith
+    apply Summable.of_nonneg_of_le hFnn (fun L => le_trans (hFle L) ?_)
+      (summable_exp_neg_abs (by linarith : (0:ℝ) < c / 2) s)
+    calc Real.exp (-(c / 4) * T) *
+          Real.exp (-(c / 2) * |(L : ℝ) - s|)
+        ≤ 1 * Real.exp (-(c / 2) * |(L : ℝ) - s|) :=
+          mul_le_mul_of_nonneg_right h1 (Real.exp_nonneg _)
+      _ = Real.exp (-(c / 2) * |(L : ℝ) - s|) := one_mul _
+  have hFtsum : (∑' L : ℕ, F L) ≤ Real.exp (-(c / 4) * T) * (16 / c) := by
+    calc (∑' L : ℕ, F L)
+        ≤ ∑' L : ℕ, Real.exp (-(c / 4) * T) *
+            Real.exp (-(c / 2) * |(L : ℝ) - s|) :=
+          Summable.tsum_le_tsum hFle hFsum
+            ((summable_exp_neg_abs (by linarith : (0:ℝ) < c / 2)
+              s).mul_left _)
+      _ = Real.exp (-(c / 4) * T) *
+            ∑' L : ℕ, Real.exp (-(c / 2) * |(L : ℝ) - s|) :=
+          tsum_mul_left
+      _ ≤ Real.exp (-(c / 4) * T) * (16 / c) := by
+          apply mul_le_mul_of_nonneg_left _ (Real.exp_nonneg _)
+          have h := tsum_exp_neg_abs_le (by linarith : (0:ℝ) < c / 2)
+            (by linarith) (s : ℝ)
+          have h16 : (8:ℝ) / (c / 2) = 16 / c := by field_simp; ring
+          rwa [h16] at h
+  have henvJsum : Summable (fun J : ℕ =>
+      chernoffEnv (1 + s) (c * ((J : ℝ) - s / 4))) :=
+    summable_chernoffEnv hc0 hc1 (by have h : (0:ℝ) ≤ s := Nat.cast_nonneg s; linarith) (s / 4)
+  have hpairsum : Summable (fun p : ℕ × ℕ =>
+      chernoffEnv (1 + s) (c * ((p.1 : ℝ) - s / 4)) * F p.2) :=
+    henvJsum.mul_of_nonneg hFsum
+      (fun J => chernoffEnv_nonneg _ _) hFnn
+  have hpoint : ∀ p : ℕ × ℕ,
+      (if (s : ℝ) + T / 2 ≤ p.2 then firstPassProb s p.1 p.2 else 0)
+      ≤ (C₇ / Real.sqrt (1 + s)) *
+          (chernoffEnv (1 + s) (c * ((p.1 : ℝ) - s / 4)) * F p.2) := by
+    intro p
+    by_cases hp : (s : ℝ) + T / 2 ≤ p.2
+    · rw [if_pos hp]
+      by_cases hsL : s < p.2
+      · have h := h₇ s p.1 p.2 hsL
+        have hF : F p.2 = Real.exp (-c * ((p.2 : ℝ) - s)) := by
+          rw [hF_apply]; exact if_pos hp
+        rw [hF]
+        calc firstPassProb s p.1 p.2
+            ≤ C₇ * Real.exp (-c * ((p.2 : ℝ) - s)) /
+                Real.sqrt (1 + s) *
+                chernoffEnv (1 + s) (c * ((p.1 : ℝ) - s / 4)) := h
+          _ = (C₇ / Real.sqrt (1 + s)) *
+                (chernoffEnv (1 + s) (c * ((p.1 : ℝ) - s / 4)) *
+                  Real.exp (-c * ((p.2 : ℝ) - s))) := by ring
+      · have h0 : firstPassProb s p.1 p.2 = 0 :=
+          firstPassProb_eq_zero_of_le (by omega)
+        rw [h0]
+        exact mul_nonneg (by positivity)
+          (mul_nonneg (chernoffEnv_nonneg _ _) (hFnn p.2))
+    · rw [if_neg hp]
+      have hF : F p.2 = 0 := by
+        rw [hF_apply]; exact if_neg hp
+      rw [hF, mul_zero, mul_zero]
+  calc (∑' us : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧
+            (s : ℝ) + T / 2 ≤ us.sum.2
+        then (us.map (fun v => holdProb v.1 v.2)).prod else 0)
+      ≤ ∑' p : ℕ × ℕ,
+          if (s : ℝ) + T / 2 ≤ p.2 then firstPassProb s p.1 p.2
+          else 0 :=
+        firstPass_event_le s (fun p => (s : ℝ) + T / 2 ≤ p.2)
+    _ ≤ ∑' p : ℕ × ℕ, (C₇ / Real.sqrt (1 + s)) *
+          (chernoffEnv (1 + s) (c * ((p.1 : ℝ) - s / 4)) * F p.2) :=
+        Summable.tsum_le_tsum hpoint
+          (Summable.of_nonneg_of_le
+            (fun p => by
+              by_cases hp : (s : ℝ) + T / 2 ≤ p.2
+              · rw [if_pos hp]
+                unfold firstPassProb
+                exact tsum_nonneg (fun w => by
+                  split
+                  · exact holdProb_prod_nonneg w
+                  · exact le_rfl)
+              · rw [if_neg hp])
+            hpoint (hpairsum.mul_left _))
+          (hpairsum.mul_left _)
+    _ = (C₇ / Real.sqrt (1 + s)) *
+          ((∑' J : ℕ, chernoffEnv (1 + s) (c * ((J : ℝ) - s / 4))) *
+            (∑' L : ℕ, F L)) := by
+        rw [tsum_mul_left,
+          (Summable.tsum_mul_tsum henvJsum hFsum hpairsum).symm]
+    _ ≤ (C₇ / Real.sqrt (1 + s)) *
+          ((Cenv * Real.sqrt (1 + s)) *
+            (Real.exp (-(c / 4) * T) * (16 / c))) := by
+        apply mul_le_mul_of_nonneg_left _ (by positivity)
+        apply mul_le_mul (henvsum (1 + s) (by have h : (0:ℝ) ≤ s := Nat.cast_nonneg s; linarith) (s / 4))
+          hFtsum (tsum_nonneg hFnn)
+        exact mul_nonneg hCenv.le hsqrt.le
+    _ = C₇ * Cenv * 16 / c * Real.exp (-(c / 4) * T) := by
+        field_simp
+
+
+lemma firstPass_dev_le :
+    ∃ C c : ℝ, 0 < C ∧ 0 < c ∧ ∀ s : ℕ, 1 ≤ s → ∀ D : ℝ, 0 ≤ D →
+      (∑' us : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧
+            D / 2 ≤ |(us.sum.1 : ℝ) - s / 4|
+        then (us.map (fun v => holdProb v.1 v.2)).prod else 0)
+        ≤ C * Real.exp (-min (c * D ^ 2 / (s + 1)) (c * D)) := by
+  obtain ⟨C₇, c, hC₇, hc0, hc1, h₇⟩ := firstPassProb_le_env
+  obtain ⟨Cenv, hCenv, henvdev⟩ := env_sum_dev_le hc0 hc1
+  refine ⟨C₇ * Cenv * 16 / c, min (c ^ 2 / 8) (c / 4), by positivity,
+    lt_min (by positivity) (by linarith), ?_⟩
+  intro s hs D hD0
+  have hsqrt : (0:ℝ) < Real.sqrt (1 + s) := by positivity
+  set E : ℕ → ℝ := fun J =>
+    if D / 2 ≤ |(J : ℝ) - s / 4|
+    then chernoffEnv (1 + s) (c * ((J : ℝ) - s / 4)) else 0 with hEdef
+  have hE_apply : ∀ J : ℕ, E J =
+      if D / 2 ≤ |(J : ℝ) - s / 4|
+      then chernoffEnv (1 + s) (c * ((J : ℝ) - s / 4)) else 0 :=
+    fun J => rfl
+  set F : ℕ → ℝ := fun L =>
+    if s < L then Real.exp (-c * ((L : ℝ) - s)) else 0 with hFdef
+  have hF_apply : ∀ L : ℕ, F L =
+      if s < L then Real.exp (-c * ((L : ℝ) - s)) else 0 :=
+    fun L => rfl
+  have hEnn : ∀ J, 0 ≤ E J := by
+    intro J
+    rw [hE_apply]
+    split
+    · exact chernoffEnv_nonneg _ _
+    · exact le_rfl
+  have hFnn : ∀ L, 0 ≤ F L := by
+    intro L
+    rw [hF_apply]
+    split
+    · exact Real.exp_nonneg _
+    · exact le_rfl
+  have hFle : ∀ L, F L ≤ Real.exp (-(c / 2) * |(L : ℝ) - s|) := by
+    intro L
+    rw [hF_apply]
+    by_cases hL : s < L
+    · rw [if_pos hL]
+      apply Real.exp_le_exp.mpr
+      have h1 : |(L : ℝ) - s| = L - s := by
+        rw [abs_of_nonneg]
+        have h2 : (s : ℝ) ≤ L := by exact_mod_cast hL.le
+        linarith
+      rw [h1]
+      have h2 : (0:ℝ) ≤ (L : ℝ) - s := by
+        have h3 : (s : ℝ) ≤ L := by exact_mod_cast hL.le
+        linarith
+      nlinarith
+    · rw [if_neg hL]
+      exact Real.exp_nonneg _
+  have hFsum : Summable F :=
+    Summable.of_nonneg_of_le hFnn hFle
+      (summable_exp_neg_abs (by linarith : (0:ℝ) < c / 2) s)
+  have hFtsum : (∑' L : ℕ, F L) ≤ 16 / c := by
+    calc (∑' L : ℕ, F L)
+        ≤ ∑' L : ℕ, Real.exp (-(c / 2) * |(L : ℝ) - s|) :=
+          Summable.tsum_le_tsum hFle hFsum
+            (summable_exp_neg_abs (by linarith : (0:ℝ) < c / 2) s)
+      _ ≤ 16 / c := by
+          have h := tsum_exp_neg_abs_le (by linarith : (0:ℝ) < c / 2)
+            (by linarith) (s : ℝ)
+          have h16 : (8:ℝ) / (c / 2) = 16 / c := by field_simp; ring
+          rwa [h16] at h
+  have hEsum : Summable E := by
+    apply Summable.of_nonneg_of_le
+      (f := fun J : ℕ =>
+        chernoffEnv (1 + s) (c * ((J : ℝ) - s / 4))) hEnn _ _
+    · intro J
+      rw [hE_apply]
+      split
+      · exact le_rfl
+      · exact chernoffEnv_nonneg _ _
+    · exact summable_chernoffEnv hc0 hc1
+        (by have h : (0:ℝ) ≤ s := Nat.cast_nonneg s; linarith) (s / 4)
+  have hEtsum : (∑' J : ℕ, E J) ≤ Cenv * Real.sqrt (1 + s) *
+      Real.exp (-min (c ^ 2 * D ^ 2 / (8 * (1 + s))) (c * D / 4)) :=
+    henvdev (1 + s)
+      (by have h : (0:ℝ) ≤ s := Nat.cast_nonneg s; linarith)
+      (s / 4) D hD0
+  have hpairsum : Summable (fun p : ℕ × ℕ => E p.1 * F p.2) :=
+    hEsum.mul_of_nonneg hFsum hEnn hFnn
+  have hpoint : ∀ p : ℕ × ℕ,
+      (if D / 2 ≤ |(p.1 : ℝ) - s / 4|
+        then firstPassProb s p.1 p.2 else 0)
+      ≤ (C₇ / Real.sqrt (1 + s)) * (E p.1 * F p.2) := by
+    intro p
+    by_cases hp : D / 2 ≤ |(p.1 : ℝ) - s / 4|
+    · rw [if_pos hp]
+      by_cases hsL : s < p.2
+      · have h := h₇ s p.1 p.2 hsL
+        have hE : E p.1 =
+            chernoffEnv (1 + s) (c * ((p.1 : ℝ) - s / 4)) := by
+          rw [hE_apply]; exact if_pos hp
+        have hF : F p.2 = Real.exp (-c * ((p.2 : ℝ) - s)) := by
+          rw [hF_apply]; exact if_pos hsL
+        rw [hE, hF]
+        calc firstPassProb s p.1 p.2
+            ≤ C₇ * Real.exp (-c * ((p.2 : ℝ) - s)) /
+                Real.sqrt (1 + s) *
+                chernoffEnv (1 + s) (c * ((p.1 : ℝ) - s / 4)) := h
+          _ = (C₇ / Real.sqrt (1 + s)) *
+                (chernoffEnv (1 + s) (c * ((p.1 : ℝ) - s / 4)) *
+                  Real.exp (-c * ((p.2 : ℝ) - s))) := by ring
+      · have h0 : firstPassProb s p.1 p.2 = 0 :=
+          firstPassProb_eq_zero_of_le (by omega)
+        rw [h0]
+        exact mul_nonneg (by positivity)
+          (mul_nonneg (hEnn p.1) (hFnn p.2))
+    · rw [if_neg hp]
+      have hE : E p.1 = 0 := by
+        rw [hE_apply]; exact if_neg hp
+      rw [hE, zero_mul, mul_zero]
+  have hexpmin : Real.exp (-min (c ^ 2 * D ^ 2 / (8 * (1 + s)))
+        (c * D / 4))
+      ≤ Real.exp (-min (min (c ^ 2 / 8) (c / 4) * D ^ 2 / (s + 1))
+          (min (c ^ 2 / 8) (c / 4) * D)) := by
+    apply Real.exp_le_exp.mpr
+    apply neg_le_neg
+    apply le_min
+    · apply le_trans (min_le_left _ _)
+      have h1 : min (c ^ 2 / 8) (c / 4) ≤ c ^ 2 / 8 := min_le_left _ _
+      have h2 : (0:ℝ) < (s : ℝ) + 1 := by positivity
+      calc min (c ^ 2 / 8) (c / 4) * D ^ 2 / ((s : ℝ) + 1)
+          ≤ (c ^ 2 / 8) * D ^ 2 / ((s : ℝ) + 1) := by
+            apply div_le_div_of_nonneg_right _ h2.le
+            exact mul_le_mul_of_nonneg_right h1 (sq_nonneg D)
+        _ = c ^ 2 * D ^ 2 / (8 * (1 + s)) := by
+            field_simp
+            ring
+    · apply le_trans (min_le_right _ _)
+      have h1 : min (c ^ 2 / 8) (c / 4) ≤ c / 4 := min_le_right _ _
+      nlinarith [mul_le_mul_of_nonneg_right h1 hD0]
+  calc (∑' us : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧
+            D / 2 ≤ |(us.sum.1 : ℝ) - s / 4|
+        then (us.map (fun v => holdProb v.1 v.2)).prod else 0)
+      ≤ ∑' p : ℕ × ℕ,
+          if D / 2 ≤ |(p.1 : ℝ) - s / 4|
+          then firstPassProb s p.1 p.2 else 0 :=
+        firstPass_event_le s (fun p => D / 2 ≤ |(p.1 : ℝ) - s / 4|)
+    _ ≤ ∑' p : ℕ × ℕ, (C₇ / Real.sqrt (1 + s)) * (E p.1 * F p.2) :=
+        Summable.tsum_le_tsum hpoint
+          (Summable.of_nonneg_of_le
+            (fun p => by
+              by_cases hp : D / 2 ≤ |(p.1 : ℝ) - s / 4|
+              · rw [if_pos hp]
+                unfold firstPassProb
+                exact tsum_nonneg (fun w => by
+                  split
+                  · exact holdProb_prod_nonneg w
+                  · exact le_rfl)
+              · rw [if_neg hp])
+            hpoint (hpairsum.mul_left _))
+          (hpairsum.mul_left _)
+    _ = (C₇ / Real.sqrt (1 + s)) *
+          ((∑' J : ℕ, E J) * (∑' L : ℕ, F L)) := by
+        rw [tsum_mul_left,
+          (Summable.tsum_mul_tsum hEsum hFsum hpairsum).symm]
+    _ ≤ (C₇ / Real.sqrt (1 + s)) *
+          ((Cenv * Real.sqrt (1 + s) *
+              Real.exp (-min (c ^ 2 * D ^ 2 / (8 * (1 + s)))
+                (c * D / 4))) * (16 / c)) := by
+        apply mul_le_mul_of_nonneg_left _ (by positivity)
+        exact mul_le_mul hEtsum hFtsum (tsum_nonneg hFnn)
+          (by positivity)
+    _ ≤ C₇ * Cenv * 16 / c *
+          Real.exp (-min (min (c ^ 2 / 8) (c / 4) * D ^ 2 / (s + 1))
+            (min (c ^ 2 / 8) (c / 4) * D)) := by
+        have heq : (C₇ / Real.sqrt (1 + s)) *
+            ((Cenv * Real.sqrt (1 + s) *
+                Real.exp (-min (c ^ 2 * D ^ 2 / (8 * (1 + s)))
+                  (c * D / 4))) * (16 / c))
+            = C₇ * Cenv * 16 / c *
+              Real.exp (-min (c ^ 2 * D ^ 2 / (8 * (1 + s)))
+                (c * D / 4)) := by
+          field_simp
+        rw [heq]
+        apply mul_le_mul_of_nonneg_left hexpmin (by positivity)
+
+/-! ### Step B2 (rebuild): Hold tail + exceptional bound -/
+
+/-- Envelope splitting: `chernoffEnv2` is dominated by the product of
+one-dimensional envelopes at half rate. -/
+lemma chernoffEnv2_le_env_mul {p : ℝ} (hp : 0 < p) (a x y : ℝ) :
+    chernoffEnv2 p (a * x) (a * y)
+      ≤ chernoffEnv p ((a / 2) * x) * chernoffEnv p ((a / 2) * y) := by
+  unfold chernoffEnv2 chernoffEnv
+  rw [← Real.exp_add]
+  apply Real.exp_le_exp.mpr
+  have h1 : (a * x) ^ 2 + (a * y) ^ 2 = a ^ 2 * (x ^ 2 + y ^ 2) := by ring
+  have hsqrt : Real.sqrt ((a * x) ^ 2 + (a * y) ^ 2)
+      = |a| * Real.sqrt (x ^ 2 + y ^ 2) := by
+    rw [h1, Real.sqrt_mul (sq_nonneg a), Real.sqrt_sq_eq_abs]
+  rw [hsqrt]
+  have hmin1 : min ((a / 2 * x) ^ 2 / p) |a / 2 * x|
+      ≤ (1 / 2) * min (a ^ 2 * x ^ 2 / p) (|a| * |x|) := by
+    rw [show (a / 2 * x) ^ 2 / p = (1 / 4) * (a ^ 2 * x ^ 2 / p) by ring,
+      show |a / 2 * x| = (1 / 2) * (|a| * |x|) by
+        rw [abs_mul, abs_div]; norm_num; ring]
+    have hu : 0 ≤ a ^ 2 * x ^ 2 / p := by positivity
+    calc min ((1 / 4) * (a ^ 2 * x ^ 2 / p)) ((1 / 2) * (|a| * |x|))
+        ≤ min ((1 / 2) * (a ^ 2 * x ^ 2 / p))
+            ((1 / 2) * (|a| * |x|)) :=
+          min_le_min (by linarith) le_rfl
+      _ = (1 / 2) * min (a ^ 2 * x ^ 2 / p) (|a| * |x|) := by
+          rw [mul_min_of_nonneg _ _ (by norm_num : (0:ℝ) ≤ 1 / 2)]
+  have hmin2 : min ((a / 2 * y) ^ 2 / p) |a / 2 * y|
+      ≤ (1 / 2) * min (a ^ 2 * y ^ 2 / p) (|a| * |y|) := by
+    rw [show (a / 2 * y) ^ 2 / p = (1 / 4) * (a ^ 2 * y ^ 2 / p) by ring,
+      show |a / 2 * y| = (1 / 2) * (|a| * |y|) by
+        rw [abs_mul, abs_div]; norm_num; ring]
+    have hu : 0 ≤ a ^ 2 * y ^ 2 / p := by positivity
+    calc min ((1 / 4) * (a ^ 2 * y ^ 2 / p)) ((1 / 2) * (|a| * |y|))
+        ≤ min ((1 / 2) * (a ^ 2 * y ^ 2 / p))
+            ((1 / 2) * (|a| * |y|)) :=
+          min_le_min (by linarith) le_rfl
+      _ = (1 / 2) * min (a ^ 2 * y ^ 2 / p) (|a| * |y|) := by
+          rw [mul_min_of_nonneg _ _ (by norm_num : (0:ℝ) ≤ 1 / 2)]
+  have hsum : min ((a / 2 * x) ^ 2 / p) |a / 2 * x|
+      + min ((a / 2 * y) ^ 2 / p) |a / 2 * y|
+      ≤ min (((a * x) ^ 2 + (a * y) ^ 2) / p)
+          (|a| * Real.sqrt (x ^ 2 + y ^ 2)) := by
+    apply le_min
+    · have e1 : ((a * x) ^ 2 + (a * y) ^ 2) / p
+          = a ^ 2 * x ^ 2 / p + a ^ 2 * y ^ 2 / p := by ring
+      rw [e1]
+      have hx := min_le_left (a ^ 2 * x ^ 2 / p) (|a| * |x|)
+      have hy := min_le_left (a ^ 2 * y ^ 2 / p) (|a| * |y|)
+      have hux : 0 ≤ a ^ 2 * x ^ 2 / p := by positivity
+      have huy : 0 ≤ a ^ 2 * y ^ 2 / p := by positivity
+      linarith
+    · have hx := min_le_right (a ^ 2 * x ^ 2 / p) (|a| * |x|)
+      have hy := min_le_right (a ^ 2 * y ^ 2 / p) (|a| * |y|)
+      have hxy : |x| + |y| ≤ 2 * Real.sqrt (x ^ 2 + y ^ 2) := by
+        have h1 : |x| ≤ Real.sqrt (x ^ 2 + y ^ 2) := by
+          rw [← Real.sqrt_sq_eq_abs x]
+          exact Real.sqrt_le_sqrt (by nlinarith [sq_nonneg y])
+        have h2 : |y| ≤ Real.sqrt (x ^ 2 + y ^ 2) := by
+          rw [← Real.sqrt_sq_eq_abs y]
+          exact Real.sqrt_le_sqrt (by nlinarith [sq_nonneg x])
+        linarith
+      have ha : 0 ≤ |a| := abs_nonneg a
+      nlinarith [mul_le_mul_of_nonneg_left hxy ha]
+  linarith
+
+/-- Product of a full envelope sum and a tail envelope sum at rate
+`(1/10^7)/2`: `O(p)` times the tail exponential. -/
+lemma env_prod_tail :
+    ∃ C κ : ℝ, 0 < C ∧ 0 < κ ∧ ∀ p : ℕ, 1 ≤ p → ∀ R μ ν : ℝ, 0 ≤ R →
+      (∑' J : ℕ, chernoffEnv (p : ℝ)
+          (((1 / 10 ^ 7 : ℝ) / 2) * ((J : ℝ) - μ))) *
+        (∑' L : ℕ, if R ≤ (L : ℝ) - ν
+          then chernoffEnv (p : ℝ)
+            (((1 / 10 ^ 7 : ℝ) / 2) * ((L : ℝ) - ν)) else 0)
+        ≤ C * p * Real.exp (-min (κ * R ^ 2 / p) (κ * R)) := by
+  obtain ⟨Ca, hCa, hsum⟩ := env_sum_le
+    (c := (1 / 10 ^ 7 : ℝ) / 2) (by norm_num) (by norm_num)
+  obtain ⟨Cb, hCb, hdev⟩ := env_sum_dev_le
+    (c := (1 / 10 ^ 7 : ℝ) / 2) (by norm_num) (by norm_num)
+  refine ⟨Ca * Cb, (1 / 10 ^ 7 : ℝ) ^ 2 / 8, by positivity,
+    by positivity, ?_⟩
+  intro p hp R μ ν hR
+  have hpR : (1:ℝ) ≤ p := by exact_mod_cast hp
+  have hsqrt : (0:ℝ) < Real.sqrt p := by positivity
+  have hJ : (∑' J : ℕ, chernoffEnv (p : ℝ)
+        (((1 / 10 ^ 7 : ℝ) / 2) * ((J : ℝ) - μ)))
+      ≤ Ca * Real.sqrt p := hsum (p : ℝ) hpR μ
+  have hLnn : ∀ L : ℕ, 0 ≤ (if R ≤ (L : ℝ) - ν
+      then chernoffEnv (p : ℝ)
+        (((1 / 10 ^ 7 : ℝ) / 2) * ((L : ℝ) - ν)) else 0) := by
+    intro L
+    split
+    · exact chernoffEnv_nonneg _ _
+    · exact le_rfl
+  have hLsum : Summable (fun L : ℕ => if R ≤ (L : ℝ) - ν
+      then chernoffEnv (p : ℝ)
+        (((1 / 10 ^ 7 : ℝ) / 2) * ((L : ℝ) - ν)) else 0) := by
+    apply Summable.of_nonneg_of_le hLnn _ (summable_chernoffEnv
+      (by norm_num : (0:ℝ) < (1 / 10 ^ 7 : ℝ) / 2)
+      (by norm_num) hpR ν)
+    intro L
+    split
+    · exact le_rfl
+    · exact chernoffEnv_nonneg _ _
+  have hL : (∑' L : ℕ, if R ≤ (L : ℝ) - ν
+        then chernoffEnv (p : ℝ)
+          (((1 / 10 ^ 7 : ℝ) / 2) * ((L : ℝ) - ν)) else 0)
+      ≤ Cb * Real.sqrt p *
+        Real.exp (-min ((1 / 10 ^ 7 : ℝ) ^ 2 / 8 * R ^ 2 / p)
+          ((1 / 10 ^ 7 : ℝ) ^ 2 / 8 * R)) := by
+    have hpoint : ∀ L : ℕ, (if R ≤ (L : ℝ) - ν
+          then chernoffEnv (p : ℝ)
+            (((1 / 10 ^ 7 : ℝ) / 2) * ((L : ℝ) - ν)) else 0)
+        ≤ if (2 * R) / 2 ≤ |(L : ℝ) - ν|
+          then chernoffEnv (p : ℝ)
+            (((1 / 10 ^ 7 : ℝ) / 2) * ((L : ℝ) - ν)) else 0 := by
+      intro L
+      by_cases hL : R ≤ (L : ℝ) - ν
+      · rw [if_pos hL, if_pos (by
+          have : R ≤ |(L : ℝ) - ν| := le_trans hL (le_abs_self _)
+          linarith)]
+      · rw [if_neg hL]
+        split
+        · exact chernoffEnv_nonneg _ _
+        · exact le_rfl
+    have hdevsum : Summable (fun L : ℕ =>
+        if (2 * R) / 2 ≤ |(L : ℝ) - ν|
+        then chernoffEnv (p : ℝ)
+          (((1 / 10 ^ 7 : ℝ) / 2) * ((L : ℝ) - ν)) else 0) := by
+      apply Summable.of_nonneg_of_le _ _ (summable_chernoffEnv
+        (by norm_num : (0:ℝ) < (1 / 10 ^ 7 : ℝ) / 2)
+        (by norm_num) hpR ν)
+      · intro L
+        split
+        · exact chernoffEnv_nonneg _ _
+        · exact le_rfl
+      · intro L
+        split
+        · exact le_rfl
+        · exact chernoffEnv_nonneg _ _
+    calc (∑' L : ℕ, if R ≤ (L : ℝ) - ν
+          then chernoffEnv (p : ℝ)
+            (((1 / 10 ^ 7 : ℝ) / 2) * ((L : ℝ) - ν)) else 0)
+        ≤ ∑' L : ℕ, if (2 * R) / 2 ≤ |(L : ℝ) - ν|
+            then chernoffEnv (p : ℝ)
+              (((1 / 10 ^ 7 : ℝ) / 2) * ((L : ℝ) - ν)) else 0 :=
+          Summable.tsum_le_tsum hpoint hLsum hdevsum
+      _ ≤ Cb * Real.sqrt p *
+            Real.exp (-min (((1 / 10 ^ 7 : ℝ) / 2) ^ 2 * (2 * R) ^ 2
+                / (8 * p)) (((1 / 10 ^ 7 : ℝ) / 2) * (2 * R) / 4)) :=
+          hdev (p : ℝ) hpR ν (2 * R) (by linarith)
+      _ ≤ Cb * Real.sqrt p *
+            Real.exp (-min ((1 / 10 ^ 7 : ℝ) ^ 2 / 8 * R ^ 2 / p)
+              ((1 / 10 ^ 7 : ℝ) ^ 2 / 8 * R)) := by
+          apply mul_le_mul_of_nonneg_left _ (by positivity)
+          apply Real.exp_le_exp.mpr
+          have ha : (0:ℝ) < 1 / 10 ^ 7 := by norm_num
+          have e1 : ((1 / 10 ^ 7 : ℝ) / 2) ^ 2 * (2 * R) ^ 2 / (8 * p)
+              = (1 / 10 ^ 7 : ℝ) ^ 2 / 8 * R ^ 2 / p := by
+            have hp0 : (p : ℝ) ≠ 0 := by positivity
+            field_simp
+          have e2 : (1 / 10 ^ 7 : ℝ) ^ 2 / 8 * R
+              ≤ ((1 / 10 ^ 7 : ℝ) / 2) * (2 * R) / 4 := by
+            have h1 : (1 / 10 ^ 7 : ℝ) ^ 2 / 8 ≤ (1 / 10 ^ 7 : ℝ) / 4 := by
+              nlinarith [ha]
+            nlinarith [mul_le_mul_of_nonneg_right h1 hR]
+          rw [e1]
+          have hmin : min ((1 / 10 ^ 7 : ℝ) ^ 2 / 8 * R ^ 2 / p)
+                ((1 / 10 ^ 7 : ℝ) ^ 2 / 8 * R)
+              ≤ min ((1 / 10 ^ 7 : ℝ) ^ 2 / 8 * R ^ 2 / p)
+                (((1 / 10 ^ 7 : ℝ) / 2) * (2 * R) / 4) :=
+            min_le_min le_rfl e2
+          linarith
+  have hJnn : 0 ≤ ∑' J : ℕ, chernoffEnv (p : ℝ)
+      (((1 / 10 ^ 7 : ℝ) / 2) * ((J : ℝ) - μ)) :=
+    tsum_nonneg (fun J => chernoffEnv_nonneg _ _)
+  calc (∑' J : ℕ, chernoffEnv (p : ℝ)
+          (((1 / 10 ^ 7 : ℝ) / 2) * ((J : ℝ) - μ))) *
+        (∑' L : ℕ, if R ≤ (L : ℝ) - ν
+          then chernoffEnv (p : ℝ)
+            (((1 / 10 ^ 7 : ℝ) / 2) * ((L : ℝ) - ν)) else 0)
+      ≤ (Ca * Real.sqrt p) * (Cb * Real.sqrt p *
+          Real.exp (-min ((1 / 10 ^ 7 : ℝ) ^ 2 / 8 * R ^ 2 / p)
+            ((1 / 10 ^ 7 : ℝ) ^ 2 / 8 * R))) :=
+        mul_le_mul hJ hL (tsum_nonneg hLnn)
+          (mul_nonneg hCa.le hsqrt.le)
+    _ = Ca * Cb * p *
+          Real.exp (-min ((1 / 10 ^ 7 : ℝ) ^ 2 / 8 * R ^ 2 / p)
+            ((1 / 10 ^ 7 : ℝ) ^ 2 / 8 * R)) := by
+        have hsq : Real.sqrt (p : ℝ) * Real.sqrt p = p :=
+          Real.mul_self_sqrt (by positivity)
+        linear_combination
+          (Ca * Cb * Real.exp (-min ((1 / 10 ^ 7 : ℝ) ^ 2 / 8 * R ^ 2 / p)
+            ((1 / 10 ^ 7 : ℝ) ^ 2 / 8 * R))) * hsq
+
+/-- Fiber partition for length-`p` Hold paths by their sum. -/
+lemma hold_event_le (p : ℕ) (cond : ℕ × ℕ → Prop) [DecidablePred cond] :
+    (∑' ws : List (ℕ × ℕ),
+      if ws.length = p ∧ cond ws.sum
+      then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+    ≤ ∑' q : ℕ × ℕ, if cond q then
+        (∑' ws : List (ℕ × ℕ),
+          if ws.length = p ∧ ws.sum = q
+          then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+        else 0 := by
+  set g : (ℕ × ℕ) × List (ℕ × ℕ) → ℝ := fun r =>
+    if cond r.1 ∧ r.2.length = p ∧ r.2.sum = r.1
+    then (r.2.map (fun v => holdProb v.1 v.2)).prod else 0 with hgdef
+  have hg_apply : ∀ r : (ℕ × ℕ) × List (ℕ × ℕ), g r =
+      if cond r.1 ∧ r.2.length = p ∧ r.2.sum = r.1
+      then (r.2.map (fun v => holdProb v.1 v.2)).prod else 0 :=
+    fun r => rfl
+  have hgnn : ∀ r, 0 ≤ g r := by
+    intro r
+    rw [hg_apply]
+    split
+    · exact holdProb_prod_nonneg r.2
+    · exact le_rfl
+  have hgsum : Summable g := by
+    apply Summable.of_nonneg_of_le (f := fun r : (ℕ × ℕ) × List (ℕ × ℕ) =>
+      (if r.2.length = p
+        then (r.2.map (fun v => holdProb v.1 v.2)).prod else 0) *
+      (if r.1 = r.2.sum then (1:ℝ) else 0)) hgnn _ _
+    · intro r
+      rw [hg_apply]
+      by_cases hr : cond r.1 ∧ r.2.length = p ∧ r.2.sum = r.1
+      · rw [if_pos hr, if_pos hr.2.1, if_pos hr.2.2.symm, mul_one]
+      · rw [if_neg hr]
+        apply mul_nonneg
+        · split
+          · exact holdProb_prod_nonneg r.2
+          · exact le_rfl
+        · split <;> norm_num
+    · have hswap : Summable (fun r : List (ℕ × ℕ) × (ℕ × ℕ) =>
+          (if r.1.length = p
+            then (r.1.map (fun v => holdProb v.1 v.2)).prod else 0) *
+          (if r.2 = r.1.sum then (1:ℝ) else 0)) := by
+        rw [summable_prod_of_nonneg]
+        · constructor
+          · intro ws
+            apply summable_of_ne_finset_zero (s := {ws.sum})
+            intro q hq
+            simp only [Finset.mem_singleton] at hq
+            rw [if_neg hq, mul_zero]
+          · have hfun : (fun ws : List (ℕ × ℕ) =>
+                ∑' q : ℕ × ℕ,
+                  (if ws.length = p
+                    then (ws.map (fun v => holdProb v.1 v.2)).prod
+                    else 0) *
+                  (if q = ws.sum then (1:ℝ) else 0))
+              = (fun ws : List (ℕ × ℕ) =>
+                  if ws.length = p
+                  then (ws.map (fun v => holdProb v.1 v.2)).prod
+                  else 0) := by
+              funext ws
+              rw [tsum_mul_left]
+              simp [tsum_ite_eq]
+            rw [hfun]
+            exact holdProb_list_summable p
+        · intro r
+          apply mul_nonneg
+          · split
+            · exact holdProb_prod_nonneg r.1
+            · exact le_rfl
+          · split <;> norm_num
+      have hequiv := (Equiv.prodComm (ℕ × ℕ) (List (ℕ × ℕ))).summable_iff
+        (f := fun r : List (ℕ × ℕ) × (ℕ × ℕ) =>
+          (if r.1.length = p
+            then (r.1.map (fun v => holdProb v.1 v.2)).prod else 0) *
+          (if r.2 = r.1.sum then (1:ℝ) else 0))
+      exact (hequiv.mpr hswap).congr (fun r => by
+        simp [Equiv.prodComm])
+  have hinner : ∀ q : ℕ × ℕ, (∑' ws : List (ℕ × ℕ), g (q, ws))
+      = if cond q then
+          (∑' ws : List (ℕ × ℕ),
+            if ws.length = p ∧ ws.sum = q
+            then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+          else 0 := by
+    intro q
+    by_cases hq : cond q
+    · rw [if_pos hq]
+      apply tsum_congr
+      intro ws
+      rw [hg_apply]
+      by_cases hws : ws.length = p ∧ ws.sum = q
+      · rw [if_pos ⟨hq, hws.1, hws.2⟩, if_pos hws]
+      · rw [if_neg (fun h => hws ⟨h.2.1, h.2.2⟩), if_neg hws]
+    · rw [if_neg hq]
+      refine tsum_congr (fun ws => ?_) |>.trans tsum_zero
+      rw [hg_apply, if_neg (fun h => hq h.1)]
+  have hfsum : Summable (fun ws : List (ℕ × ℕ) =>
+      if ws.length = p ∧ cond ws.sum
+      then (ws.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+    apply Summable.of_nonneg_of_le _ _ (holdProb_list_summable p)
+    · intro ws
+      split
+      · exact holdProb_prod_nonneg ws
+      · exact le_rfl
+    · intro ws
+      by_cases hws : ws.length = p ∧ cond ws.sum
+      · rw [if_pos hws, if_pos hws.1]
+      · rw [if_neg hws]
+        split
+        · exact holdProb_prod_nonneg ws
+        · exact le_rfl
+  calc (∑' ws : List (ℕ × ℕ),
+        if ws.length = p ∧ cond ws.sum
+        then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+      ≤ ∑' r : (ℕ × ℕ) × List (ℕ × ℕ), g r := by
+        refine Summable.tsum_le_tsum_of_inj
+          (fun ws : List (ℕ × ℕ) => (ws.sum, ws)) ?_ ?_ ?_ hfsum hgsum
+        · intro a b h
+          exact congrArg Prod.snd h
+        · intro r _
+          exact hgnn r
+        · intro ws
+          by_cases hws : ws.length = p ∧ cond ws.sum
+          · rw [if_pos hws]
+            have : g (ws.sum, ws)
+                = (ws.map (fun v => holdProb v.1 v.2)).prod := by
+              rw [hg_apply]
+              exact if_pos ⟨hws.2, hws.1, rfl⟩
+            rw [this]
+          · rw [if_neg hws]
+            exact hgnn _
+    _ = ∑' q : ℕ × ℕ, if cond q then
+          (∑' ws : List (ℕ × ℕ),
+            if ws.length = p ∧ ws.sum = q
+            then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+          else 0 := by
+        rw [hgsum.tsum_prod' (fun q =>
+          hgsum.comp_injective (fun a b h => by injection h))]
+        exact tsum_congr hinner
+
+set_option maxHeartbeats 3200000 in
+/-- Hold-sum rectangle tails (means `(4p, 16p)`): one-sided deviations
+of either coordinate of the sum of `p` iid `Hold` steps. -/
+lemma hold_tail_le :
+    ∃ C κ : ℝ, 0 < C ∧ 0 < κ ∧ ∀ p : ℕ, 1 ≤ p → ∀ R : ℝ, 0 ≤ R →
+      (∑' ws : List (ℕ × ℕ),
+        if ws.length = p ∧ 16 * (p : ℝ) + R ≤ ((ws.map Prod.snd).sum : ℝ)
+        then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+        ≤ C * Real.exp (-min (κ * R ^ 2 / p) (κ * R)) ∧
+      (∑' ws : List (ℕ × ℕ),
+        if ws.length = p ∧ 4 * (p : ℝ) + R ≤ ((ws.map Prod.fst).sum : ℝ)
+        then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+        ≤ C * Real.exp (-min (κ * R ^ 2 / p) (κ * R)) := by
+  obtain ⟨Cprod, κ, hCprod, hκ, hprod⟩ := env_prod_tail
+  refine ⟨10 ^ 11 * Cprod, κ, by positivity, hκ, ?_⟩
+  intro p hp R hR
+  have hpR : (1:ℝ) ≤ p := by exact_mod_cast hp
+  have hp0 : (0:ℝ) < p := by linarith
+  -- fiber bound from holdChernoff_explicit + envelope splitting
+  have hfiber : ∀ q : ℕ × ℕ,
+      (∑' ws : List (ℕ × ℕ),
+        if ws.length = p ∧ ws.sum = q
+        then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+      ≤ 10 ^ 11 / (p + 1) *
+        (chernoffEnv (p : ℝ)
+            (((1 / 10 ^ 7 : ℝ) / 2) * ((q.1 : ℝ) - 4 * p)) *
+          chernoffEnv (p : ℝ)
+            (((1 / 10 ^ 7 : ℝ) / 2) * ((q.2 : ℝ) - 16 * p))) := by
+    intro q
+    have h := holdChernoff_explicit p hp q.1 q.2
+    have hcong : (∑' ws : List (ℕ × ℕ),
+          if ws.length = p ∧ ws.sum = q
+          then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+        = ∑' ws : List (ℕ × ℕ),
+          if ws.length = p ∧ ws.sum = (q.1, q.2)
+          then (ws.map (fun v => holdProb v.1 v.2)).prod else 0 := by
+      apply tsum_congr
+      intro ws
+      by_cases h1 : ws.length = p ∧ ws.sum = q <;>
+        by_cases h2 : ws.length = p ∧ ws.sum = (q.1, q.2) <;>
+        simp_all [Prod.ext_iff]
+    rw [hcong]
+    calc (∑' ws : List (ℕ × ℕ),
+          if ws.length = p ∧ ws.sum = (q.1, q.2)
+          then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+        ≤ 10 ^ 11 * chernoffEnv2 (p : ℝ)
+            ((1 / 10 ^ 7 : ℝ) * ((q.1 : ℝ) - 4 * p))
+            ((1 / 10 ^ 7 : ℝ) * ((q.2 : ℝ) - 16 * p)) / (p + 1) := h
+      _ ≤ 10 ^ 11 / (p + 1) *
+            (chernoffEnv (p : ℝ)
+                (((1 / 10 ^ 7 : ℝ) / 2) * ((q.1 : ℝ) - 4 * p)) *
+              chernoffEnv (p : ℝ)
+                (((1 / 10 ^ 7 : ℝ) / 2) * ((q.2 : ℝ) - 16 * p))) := by
+          have hsplit := chernoffEnv2_le_env_mul hp0
+            (1 / 10 ^ 7 : ℝ) ((q.1 : ℝ) - 4 * p) ((q.2 : ℝ) - 16 * p)
+          have hcoeff : (0:ℝ) ≤ 10 ^ 11 / (p + 1) := by positivity
+          calc 10 ^ 11 * chernoffEnv2 (p : ℝ)
+                ((1 / 10 ^ 7 : ℝ) * ((q.1 : ℝ) - 4 * p))
+                ((1 / 10 ^ 7 : ℝ) * ((q.2 : ℝ) - 16 * p)) / (p + 1)
+              = 10 ^ 11 / (p + 1) * chernoffEnv2 (p : ℝ)
+                  ((1 / 10 ^ 7 : ℝ) * ((q.1 : ℝ) - 4 * p))
+                  ((1 / 10 ^ 7 : ℝ) * ((q.2 : ℝ) - 16 * p)) := by ring
+            _ ≤ 10 ^ 11 / (p + 1) *
+                  (chernoffEnv (p : ℝ)
+                      (((1 / 10 ^ 7 : ℝ) / 2) * ((q.1 : ℝ) - 4 * p)) *
+                    chernoffEnv (p : ℝ)
+                      (((1 / 10 ^ 7 : ℝ) / 2) * ((q.2 : ℝ) - 16 * p))) :=
+                mul_le_mul_of_nonneg_left hsplit hcoeff
+  have henvsum : ∀ μ : ℝ, Summable (fun J : ℕ =>
+      chernoffEnv (p : ℝ) (((1 / 10 ^ 7 : ℝ) / 2) * ((J : ℝ) - μ))) :=
+    fun μ => summable_chernoffEnv (by norm_num) (by norm_num) hpR μ
+  have htailnn : ∀ ν : ℝ, ∀ L : ℕ, 0 ≤ (if R ≤ (L : ℝ) - ν
+      then chernoffEnv (p : ℝ)
+        (((1 / 10 ^ 7 : ℝ) / 2) * ((L : ℝ) - ν)) else 0) := by
+    intro ν L
+    split
+    · exact chernoffEnv_nonneg _ _
+    · exact le_rfl
+  have htailsum : ∀ ν : ℝ, Summable (fun L : ℕ =>
+      if R ≤ (L : ℝ) - ν
+      then chernoffEnv (p : ℝ)
+        (((1 / 10 ^ 7 : ℝ) / 2) * ((L : ℝ) - ν)) else 0) := by
+    intro ν
+    apply Summable.of_nonneg_of_le (htailnn ν) _ (henvsum ν)
+    intro L
+    split
+    · exact le_rfl
+    · exact chernoffEnv_nonneg _ _
+  have hple : (p : ℝ) / (p + 1) ≤ 1 := by
+    rw [div_le_one (by positivity)]
+    linarith
+  constructor
+  · -- second-coordinate tail
+    have hpoint : ∀ q : ℕ × ℕ,
+        (if 16 * (p : ℝ) + R ≤ (q.2 : ℝ) then
+          (∑' ws : List (ℕ × ℕ),
+            if ws.length = p ∧ ws.sum = q
+            then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+          else 0)
+        ≤ (10 ^ 11 / (p + 1)) *
+          (chernoffEnv (p : ℝ)
+              (((1 / 10 ^ 7 : ℝ) / 2) * ((q.1 : ℝ) - 4 * p)) *
+            (if R ≤ (q.2 : ℝ) - 16 * p
+              then chernoffEnv (p : ℝ)
+                (((1 / 10 ^ 7 : ℝ) / 2) * ((q.2 : ℝ) - 16 * p))
+              else 0)) := by
+      intro q
+      by_cases hq : 16 * (p : ℝ) + R ≤ (q.2 : ℝ)
+      · rw [if_pos hq, if_pos (by linarith : R ≤ (q.2 : ℝ) - 16 * p)]
+        exact hfiber q
+      · rw [if_neg hq]
+        apply mul_nonneg (by positivity)
+        apply mul_nonneg (chernoffEnv_nonneg _ _) (htailnn _ q.2)
+    have hpairsum : Summable (fun q : ℕ × ℕ =>
+        chernoffEnv (p : ℝ)
+            (((1 / 10 ^ 7 : ℝ) / 2) * ((q.1 : ℝ) - 4 * p)) *
+          (if R ≤ (q.2 : ℝ) - 16 * p
+            then chernoffEnv (p : ℝ)
+              (((1 / 10 ^ 7 : ℝ) / 2) * ((q.2 : ℝ) - 16 * p))
+            else 0)) :=
+      (henvsum (4 * p)).mul_of_nonneg (htailsum (16 * p))
+        (fun J => chernoffEnv_nonneg _ _) (htailnn _)
+    have hleftsum : Summable (fun q : ℕ × ℕ =>
+        if 16 * (p : ℝ) + R ≤ (q.2 : ℝ) then
+          (∑' ws : List (ℕ × ℕ),
+            if ws.length = p ∧ ws.sum = q
+            then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+          else 0) := by
+      apply Summable.of_nonneg_of_le _ hpoint
+        (hpairsum.mul_left _)
+      intro q
+      split
+      · exact tsum_nonneg (fun ws => by
+          split
+          · exact holdProb_prod_nonneg ws
+          · exact le_rfl)
+      · exact le_rfl
+    calc (∑' ws : List (ℕ × ℕ),
+          if ws.length = p ∧
+              16 * (p : ℝ) + R ≤ ((ws.map Prod.snd).sum : ℝ)
+          then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+        = ∑' ws : List (ℕ × ℕ),
+            if ws.length = p ∧
+                (fun q : ℕ × ℕ => 16 * (p : ℝ) + R ≤ (q.2 : ℝ)) ws.sum
+            then (ws.map (fun v => holdProb v.1 v.2)).prod else 0 := by
+          apply tsum_congr
+          intro ws
+          by_cases h1 : ws.length = p ∧
+              16 * (p : ℝ) + R ≤ ((ws.map Prod.snd).sum : ℝ)
+          · rw [if_pos h1, if_pos ⟨h1.1, by
+              show 16 * (p : ℝ) + R ≤ (ws.sum.2 : ℝ)
+              rw [list_sum_snd]; exact h1.2⟩]
+          · rw [if_neg h1, if_neg (fun h => h1 ⟨h.1, by
+              have hh : 16 * (p : ℝ) + R ≤ (ws.sum.2 : ℝ) := h.2
+              rw [list_sum_snd] at hh; exact hh⟩)]
+      _ ≤ ∑' q : ℕ × ℕ, if 16 * (p : ℝ) + R ≤ (q.2 : ℝ) then
+            (∑' ws : List (ℕ × ℕ),
+              if ws.length = p ∧ ws.sum = q
+              then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+            else 0 :=
+          hold_event_le p (fun q : ℕ × ℕ => 16 * (p : ℝ) + R ≤ (q.2 : ℝ))
+      _ ≤ ∑' q : ℕ × ℕ, (10 ^ 11 / (p + 1)) *
+            (chernoffEnv (p : ℝ)
+                (((1 / 10 ^ 7 : ℝ) / 2) * ((q.1 : ℝ) - 4 * p)) *
+              (if R ≤ (q.2 : ℝ) - 16 * p
+                then chernoffEnv (p : ℝ)
+                  (((1 / 10 ^ 7 : ℝ) / 2) * ((q.2 : ℝ) - 16 * p))
+                else 0)) :=
+          Summable.tsum_le_tsum hpoint hleftsum (hpairsum.mul_left _)
+      _ = (10 ^ 11 / (p + 1)) *
+            ((∑' J : ℕ, chernoffEnv (p : ℝ)
+                (((1 / 10 ^ 7 : ℝ) / 2) * ((J : ℝ) - 4 * p))) *
+              (∑' L : ℕ, if R ≤ (L : ℝ) - 16 * p
+                then chernoffEnv (p : ℝ)
+                  (((1 / 10 ^ 7 : ℝ) / 2) * ((L : ℝ) - 16 * p))
+                else 0)) := by
+          rw [tsum_mul_left,
+            (Summable.tsum_mul_tsum (henvsum (4 * p))
+              (htailsum (16 * p)) hpairsum).symm]
+      _ ≤ (10 ^ 11 / (p + 1)) *
+            (Cprod * p * Real.exp (-min (κ * R ^ 2 / p) (κ * R))) :=
+          mul_le_mul_of_nonneg_left
+            (hprod p hp R (4 * p) (16 * p) hR) (by positivity)
+      _ ≤ 10 ^ 11 * Cprod *
+            Real.exp (-min (κ * R ^ 2 / p) (κ * R)) := by
+          have hexp : (0:ℝ) ≤ Real.exp (-min (κ * R ^ 2 / p) (κ * R)) :=
+            Real.exp_nonneg _
+          have h1 : (10 ^ 11 / (p + 1)) *
+                (Cprod * p * Real.exp (-min (κ * R ^ 2 / p) (κ * R)))
+              = (10 ^ 11 * Cprod *
+                  Real.exp (-min (κ * R ^ 2 / p) (κ * R))) *
+                ((p : ℝ) / (p + 1)) := by
+            field_simp
+          rw [h1]
+          have hnn : (0:ℝ) ≤ 10 ^ 11 * Cprod *
+              Real.exp (-min (κ * R ^ 2 / p) (κ * R)) := by positivity
+          calc (10 ^ 11 * Cprod *
+                Real.exp (-min (κ * R ^ 2 / p) (κ * R))) *
+                ((p : ℝ) / (p + 1))
+              ≤ (10 ^ 11 * Cprod *
+                  Real.exp (-min (κ * R ^ 2 / p) (κ * R))) * 1 :=
+                mul_le_mul_of_nonneg_left hple hnn
+            _ = 10 ^ 11 * Cprod *
+                  Real.exp (-min (κ * R ^ 2 / p) (κ * R)) := mul_one _
+  · -- first-coordinate tail
+    have hpoint : ∀ q : ℕ × ℕ,
+        (if 4 * (p : ℝ) + R ≤ (q.1 : ℝ) then
+          (∑' ws : List (ℕ × ℕ),
+            if ws.length = p ∧ ws.sum = q
+            then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+          else 0)
+        ≤ (10 ^ 11 / (p + 1)) *
+          ((if R ≤ (q.1 : ℝ) - 4 * p
+              then chernoffEnv (p : ℝ)
+                (((1 / 10 ^ 7 : ℝ) / 2) * ((q.1 : ℝ) - 4 * p))
+              else 0) *
+            chernoffEnv (p : ℝ)
+              (((1 / 10 ^ 7 : ℝ) / 2) * ((q.2 : ℝ) - 16 * p))) := by
+      intro q
+      by_cases hq : 4 * (p : ℝ) + R ≤ (q.1 : ℝ)
+      · rw [if_pos hq, if_pos (by linarith : R ≤ (q.1 : ℝ) - 4 * p)]
+        exact hfiber q
+      · rw [if_neg hq]
+        apply mul_nonneg (by positivity)
+        apply mul_nonneg (htailnn _ q.1) (chernoffEnv_nonneg _ _)
+    have hpairsum : Summable (fun q : ℕ × ℕ =>
+        (if R ≤ (q.1 : ℝ) - 4 * p
+            then chernoffEnv (p : ℝ)
+              (((1 / 10 ^ 7 : ℝ) / 2) * ((q.1 : ℝ) - 4 * p))
+            else 0) *
+          chernoffEnv (p : ℝ)
+            (((1 / 10 ^ 7 : ℝ) / 2) * ((q.2 : ℝ) - 16 * p))) :=
+      (htailsum (4 * p)).mul_of_nonneg (henvsum (16 * p))
+        (htailnn _) (fun L => chernoffEnv_nonneg _ _)
+    have hleftsum : Summable (fun q : ℕ × ℕ =>
+        if 4 * (p : ℝ) + R ≤ (q.1 : ℝ) then
+          (∑' ws : List (ℕ × ℕ),
+            if ws.length = p ∧ ws.sum = q
+            then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+          else 0) := by
+      apply Summable.of_nonneg_of_le _ hpoint
+        (hpairsum.mul_left _)
+      intro q
+      split
+      · exact tsum_nonneg (fun ws => by
+          split
+          · exact holdProb_prod_nonneg ws
+          · exact le_rfl)
+      · exact le_rfl
+    calc (∑' ws : List (ℕ × ℕ),
+          if ws.length = p ∧
+              4 * (p : ℝ) + R ≤ ((ws.map Prod.fst).sum : ℝ)
+          then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+        = ∑' ws : List (ℕ × ℕ),
+            if ws.length = p ∧
+                (fun q : ℕ × ℕ => 4 * (p : ℝ) + R ≤ (q.1 : ℝ)) ws.sum
+            then (ws.map (fun v => holdProb v.1 v.2)).prod else 0 := by
+          apply tsum_congr
+          intro ws
+          by_cases h1 : ws.length = p ∧
+              4 * (p : ℝ) + R ≤ ((ws.map Prod.fst).sum : ℝ)
+          · rw [if_pos h1, if_pos ⟨h1.1, by
+              show 4 * (p : ℝ) + R ≤ (ws.sum.1 : ℝ)
+              rw [list_sum_fst]; exact h1.2⟩]
+          · rw [if_neg h1, if_neg (fun h => h1 ⟨h.1, by
+              have hh : 4 * (p : ℝ) + R ≤ (ws.sum.1 : ℝ) := h.2
+              rw [list_sum_fst] at hh; exact hh⟩)]
+      _ ≤ ∑' q : ℕ × ℕ, if 4 * (p : ℝ) + R ≤ (q.1 : ℝ) then
+            (∑' ws : List (ℕ × ℕ),
+              if ws.length = p ∧ ws.sum = q
+              then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+            else 0 :=
+          hold_event_le p (fun q : ℕ × ℕ => 4 * (p : ℝ) + R ≤ (q.1 : ℝ))
+      _ ≤ ∑' q : ℕ × ℕ, (10 ^ 11 / (p + 1)) *
+            ((if R ≤ (q.1 : ℝ) - 4 * p
+                then chernoffEnv (p : ℝ)
+                  (((1 / 10 ^ 7 : ℝ) / 2) * ((q.1 : ℝ) - 4 * p))
+                else 0) *
+              chernoffEnv (p : ℝ)
+                (((1 / 10 ^ 7 : ℝ) / 2) * ((q.2 : ℝ) - 16 * p))) :=
+          Summable.tsum_le_tsum hpoint hleftsum (hpairsum.mul_left _)
+      _ = (10 ^ 11 / (p + 1)) *
+            ((∑' J : ℕ, if R ≤ (J : ℝ) - 4 * p
+                then chernoffEnv (p : ℝ)
+                  (((1 / 10 ^ 7 : ℝ) / 2) * ((J : ℝ) - 4 * p))
+                else 0) *
+              (∑' L : ℕ, chernoffEnv (p : ℝ)
+                (((1 / 10 ^ 7 : ℝ) / 2) * ((L : ℝ) - 16 * p)))) := by
+          rw [tsum_mul_left,
+            (Summable.tsum_mul_tsum (htailsum (4 * p))
+              (henvsum (16 * p)) hpairsum).symm]
+      _ ≤ (10 ^ 11 / (p + 1)) *
+            (Cprod * p * Real.exp (-min (κ * R ^ 2 / p) (κ * R))) := by
+          apply mul_le_mul_of_nonneg_left _ (by positivity)
+          have h := hprod p hp R (16 * p) (4 * p) hR
+          exact (mul_comm _ _).le.trans h
+      _ ≤ 10 ^ 11 * Cprod *
+            Real.exp (-min (κ * R ^ 2 / p) (κ * R)) := by
+          have h1 : (10 ^ 11 / (p + 1)) *
+                (Cprod * p * Real.exp (-min (κ * R ^ 2 / p) (κ * R)))
+              = (10 ^ 11 * Cprod *
+                  Real.exp (-min (κ * R ^ 2 / p) (κ * R))) *
+                ((p : ℝ) / (p + 1)) := by
+            field_simp
+          rw [h1]
+          have hnn : (0:ℝ) ≤ 10 ^ 11 * Cprod *
+              Real.exp (-min (κ * R ^ 2 / p) (κ * R)) := by positivity
+          calc (10 ^ 11 * Cprod *
+                Real.exp (-min (κ * R ^ 2 / p) (κ * R))) *
+                ((p : ℝ) / (p + 1))
+              ≤ (10 ^ 11 * Cprod *
+                  Real.exp (-min (κ * R ^ 2 / p) (κ * R))) * 1 :=
+                mul_le_mul_of_nonneg_left hple hnn
+            _ = 10 ^ 11 * Cprod *
+                  Real.exp (-min (κ * R ^ 2 / p) (κ * R)) := mul_one _
+
+/-- Summability of a split-event summand over path pairs. -/
+lemma summable_split_event (s p : ℕ)
+    (P : List (ℕ × ℕ) → List (ℕ × ℕ) → Prop)
+    [∀ us ws, Decidable (P us ws)] :
+    Summable (fun q : List (ℕ × ℕ) × List (ℕ × ℕ) =>
+      if firstPassIdx s q.1 = some q.1.length ∧ q.2.length = p ∧
+          P q.1 q.2
+      then (q.1.map (fun v => holdProb v.1 v.2)).prod *
+        (q.2.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+  apply Summable.of_nonneg_of_le _ _
+    (summable_firstPass_split_pair s p (fun _ => True))
+  · intro q
+    split
+    · exact mul_nonneg (holdProb_prod_nonneg q.1)
+        (holdProb_prod_nonneg q.2)
+    · exact le_rfl
+  · intro q
+    by_cases hq : firstPassIdx s q.1 = some q.1.length ∧
+        q.2.length = p ∧ P q.1 q.2
+    · rw [if_pos hq, if_pos ⟨hq.1, hq.2.1, trivial⟩]
+    · rw [if_neg hq]
+      split
+      · exact mul_nonneg (holdProb_prod_nonneg q.1)
+          (holdProb_prod_nonneg q.2)
+      · exact le_rfl
+
+/-- Nested split tsum equals pair split tsum. -/
+lemma split_tsum_eq_pair (s p : ℕ)
+    (P : List (ℕ × ℕ) → List (ℕ × ℕ) → Prop)
+    [∀ us ws, Decidable (P us ws)] :
+    (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+      if firstPassIdx s us = some us.length ∧ ws.length = p ∧ P us ws
+      then (us.map (fun v => holdProb v.1 v.2)).prod *
+        (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+    = ∑' q : List (ℕ × ℕ) × List (ℕ × ℕ),
+      if firstPassIdx s q.1 = some q.1.length ∧ q.2.length = p ∧
+          P q.1 q.2
+      then (q.1.map (fun v => holdProb v.1 v.2)).prod *
+        (q.2.map (fun v => holdProb v.1 v.2)).prod else 0 :=
+  ((summable_split_event s p P).tsum_prod' (fun us =>
+    (summable_split_event s p P).comp_injective
+      (fun a b h => by injection h))).symm
+
+set_option maxHeartbeats 1600000 in
+/-- Union bound over the `(us, ws)` split. -/
+lemma split_event_le (s p : ℕ)
+    (P Q : List (ℕ × ℕ) → List (ℕ × ℕ) → Prop)
+    [∀ us ws, Decidable (P us ws)] [∀ us ws, Decidable (Q us ws)] :
+    (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+      if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+          (P us ws ∨ Q us ws)
+      then (us.map (fun v => holdProb v.1 v.2)).prod *
+        (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+    ≤ (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧ ws.length = p ∧ P us ws
+        then (us.map (fun v => holdProb v.1 v.2)).prod *
+          (ws.map (fun v => holdProb v.1 v.2)).prod else 0) +
+      (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧ ws.length = p ∧ Q us ws
+        then (us.map (fun v => holdProb v.1 v.2)).prod *
+          (ws.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+  rw [split_tsum_eq_pair, split_tsum_eq_pair, split_tsum_eq_pair,
+    ← Summable.tsum_add (summable_split_event s p P)
+      (summable_split_event s p Q)]
+  refine Summable.tsum_le_tsum (fun q => ?_)
+    (summable_split_event s p (fun us ws => P us ws ∨ Q us ws))
+    ((summable_split_event s p P).add (summable_split_event s p Q))
+  by_cases hq : firstPassIdx s q.1 = some q.1.length ∧
+      q.2.length = p ∧ (P q.1 q.2 ∨ Q q.1 q.2)
+  · rw [if_pos hq]
+    have hnn : 0 ≤ (q.1.map (fun v => holdProb v.1 v.2)).prod *
+        (q.2.map (fun v => holdProb v.1 v.2)).prod :=
+      mul_nonneg (holdProb_prod_nonneg q.1) (holdProb_prod_nonneg q.2)
+    rcases hq.2.2 with hP | hQ
+    · rw [if_pos (show firstPassIdx s q.1 = some q.1.length ∧
+            q.2.length = p ∧ P q.1 q.2 from ⟨hq.1, hq.2.1, hP⟩)]
+      have h2 : 0 ≤ (if firstPassIdx s q.1 = some q.1.length ∧
+            q.2.length = p ∧ Q q.1 q.2
+          then (q.1.map (fun v => holdProb v.1 v.2)).prod *
+            (q.2.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+        split
+        · exact hnn
+        · exact le_rfl
+      linarith
+    · rw [if_pos (show firstPassIdx s q.1 = some q.1.length ∧
+            q.2.length = p ∧ Q q.1 q.2 from ⟨hq.1, hq.2.1, hQ⟩)]
+      have h2 : 0 ≤ (if firstPassIdx s q.1 = some q.1.length ∧
+            q.2.length = p ∧ P q.1 q.2
+          then (q.1.map (fun v => holdProb v.1 v.2)).prod *
+            (q.2.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+        split
+        · exact hnn
+        · exact le_rfl
+      linarith
+  · rw [if_neg hq]
+    have hnn : ∀ (R : List (ℕ × ℕ) → List (ℕ × ℕ) → Prop)
+        [∀ us ws, Decidable (R us ws)], 0 ≤
+        (if firstPassIdx s q.1 = some q.1.length ∧
+            q.2.length = p ∧ R q.1 q.2
+          then (q.1.map (fun v => holdProb v.1 v.2)).prod *
+            (q.2.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+      intro R _
+      split
+      · exact mul_nonneg (holdProb_prod_nonneg q.1)
+          (holdProb_prod_nonneg q.2)
+      · exact le_rfl
+    have h1 := hnn P
+    have h2 := hnn Q
+    linarith
+
+/-- Monotonicity of the split tsum in the event predicate. -/
+lemma split_event_mono (s p : ℕ)
+    (P Q : List (ℕ × ℕ) → List (ℕ × ℕ) → Prop)
+    [∀ us ws, Decidable (P us ws)] [∀ us ws, Decidable (Q us ws)]
+    (h : ∀ us ws, P us ws → Q us ws) :
+    (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+      if firstPassIdx s us = some us.length ∧ ws.length = p ∧ P us ws
+      then (us.map (fun v => holdProb v.1 v.2)).prod *
+        (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+    ≤ ∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+      if firstPassIdx s us = some us.length ∧ ws.length = p ∧ Q us ws
+      then (us.map (fun v => holdProb v.1 v.2)).prod *
+        (ws.map (fun v => holdProb v.1 v.2)).prod else 0 := by
+  rw [split_tsum_eq_pair, split_tsum_eq_pair]
+  refine Summable.tsum_le_tsum (fun q => ?_)
+    (summable_split_event s p P) (summable_split_event s p Q)
+  by_cases hq : firstPassIdx s q.1 = some q.1.length ∧
+      q.2.length = p ∧ P q.1 q.2
+  · rw [if_pos hq, if_pos ⟨hq.1, hq.2.1, h q.1 q.2 hq.2.2⟩]
+  · rw [if_neg hq]
+    split
+    · exact mul_nonneg (holdProb_prod_nonneg q.1)
+        (holdProb_prod_nonneg q.2)
+    · exact le_rfl
+
+/-- Split event depending only on `us` is bounded by the `us`
+marginal (the `ws` mass at length `p` is `1`). -/
+lemma split_tsum_us_le (s p : ℕ) (P : List (ℕ × ℕ) → Prop)
+    [DecidablePred P] :
+    (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+      if firstPassIdx s us = some us.length ∧ ws.length = p ∧ P us
+      then (us.map (fun v => holdProb v.1 v.2)).prod *
+        (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+    ≤ ∑' us : List (ℕ × ℕ),
+      if firstPassIdx s us = some us.length ∧ P us
+      then (us.map (fun v => holdProb v.1 v.2)).prod else 0 := by
+  apply le_of_eq
+  apply tsum_congr
+  intro us
+  by_cases hus : firstPassIdx s us = some us.length ∧ P us
+  · rw [if_pos hus]
+    have hcong : (∑' ws : List (ℕ × ℕ),
+          if firstPassIdx s us = some us.length ∧ ws.length = p ∧ P us
+          then (us.map (fun v => holdProb v.1 v.2)).prod *
+            (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+        = (us.map (fun v => holdProb v.1 v.2)).prod *
+          ∑' ws : List (ℕ × ℕ),
+            if ws.length = p
+            then (ws.map (fun v => holdProb v.1 v.2)).prod else 0 := by
+      rw [← tsum_mul_left]
+      apply tsum_congr
+      intro ws
+      by_cases hlen : ws.length = p
+      · rw [if_pos ⟨hus.1, hlen, hus.2⟩, if_pos hlen]
+      · rw [if_neg (fun hh => hlen hh.2.1), if_neg hlen, mul_zero]
+    rw [hcong, (holdProb_list_mass p).2, mul_one]
+  · rw [if_neg hus]
+    refine tsum_congr (fun ws => ?_) |>.trans tsum_zero
+    rw [if_neg (fun hh => hus ⟨hh.1, hh.2.2⟩)]
+
+/-- Split event depending only on `ws` is bounded by the `ws`
+marginal (the `us` first-passage mass is `≤ 1`). -/
+lemma split_tsum_ws_le (s p : ℕ) (Q : List (ℕ × ℕ) → Prop)
+    [DecidablePred Q] :
+    (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+      if firstPassIdx s us = some us.length ∧ ws.length = p ∧ Q ws
+      then (us.map (fun v => holdProb v.1 v.2)).prod *
+        (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+    ≤ ∑' ws : List (ℕ × ℕ),
+      if ws.length = p ∧ Q ws
+      then (ws.map (fun v => holdProb v.1 v.2)).prod else 0 := by
+  have hinner : ∀ us : List (ℕ × ℕ),
+      (∑' ws : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧ ws.length = p ∧ Q ws
+        then (us.map (fun v => holdProb v.1 v.2)).prod *
+          (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+      = (if firstPassIdx s us = some us.length
+          then (us.map (fun v => holdProb v.1 v.2)).prod else 0) *
+        (∑' ws : List (ℕ × ℕ),
+          if ws.length = p ∧ Q ws
+          then (ws.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+    intro us
+    by_cases hus : firstPassIdx s us = some us.length
+    · rw [if_pos hus, ← tsum_mul_left]
+      apply tsum_congr
+      intro ws
+      by_cases hws : ws.length = p ∧ Q ws
+      · rw [if_pos ⟨hus, hws.1, hws.2⟩, if_pos hws]
+      · rw [if_neg (fun hh => hws ⟨hh.2.1, hh.2.2⟩), if_neg hws,
+          mul_zero]
+    · rw [if_neg hus, zero_mul]
+      refine tsum_congr (fun ws => ?_) |>.trans tsum_zero
+      rw [if_neg (fun hh => hus hh.1)]
+  rw [tsum_congr hinner, tsum_mul_right]
+  have hmass : (∑' us : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length
+        then (us.map (fun v => holdProb v.1 v.2)).prod else 0)
+      ≤ 1 := firstPassMass_le_one s
+  have hwsnn : 0 ≤ ∑' ws : List (ℕ × ℕ),
+      if ws.length = p ∧ Q ws
+      then (ws.map (fun v => holdProb v.1 v.2)).prod else 0 :=
+    tsum_nonneg (fun ws => by
+      split
+      · exact holdProb_prod_nonneg ws
+      · exact le_rfl)
+  calc (∑' us : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length
+        then (us.map (fun v => holdProb v.1 v.2)).prod else 0) *
+        (∑' ws : List (ℕ × ℕ),
+          if ws.length = p ∧ Q ws
+          then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+      ≤ 1 * (∑' ws : List (ℕ × ℕ),
+          if ws.length = p ∧ Q ws
+          then (ws.map (fun v => holdProb v.1 v.2)).prod else 0) :=
+        mul_le_mul_of_nonneg_right hmass hwsnn
+    _ = ∑' ws : List (ℕ × ℕ),
+          if ws.length = p ∧ Q ws
+          then (ws.map (fun v => holdProb v.1 v.2)).prod else 0 :=
+        one_mul _
+
+set_option maxHeartbeats 3200000 in
+/-- Exceptional-event bound: overshoot `L ≥ s + B·A²(1+p)` or
+deviation `|J − s/4| ≥ D = s/log²(s+2)` is exponentially unlikely in
+the split coordinates. -/
+lemma exceptional_bound :
+    ∃ C₁ c₁ C₂ c₂ : ℝ, 0 < C₁ ∧ 0 < c₁ ∧ 0 < C₂ ∧ 0 < c₂ ∧
+    ∀ s : ℕ, 1 ≤ s → ∀ p : ℕ, ∀ A B : ℝ, 1 ≤ A → 64 ≤ B →
+      4 * (p : ℝ) ≤ ((s : ℝ) / (Real.log ((s : ℝ) + 2)) ^ 2) / 4 →
+      (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+            ((s : ℝ) + B * A ^ 2 * (1 + p) ≤
+                (us.sum.2 : ℝ) + (ws.sum.2 : ℝ) ∨
+              (s : ℝ) / (Real.log ((s : ℝ) + 2)) ^ 2 ≤
+                |(us.sum.1 : ℝ) + (ws.sum.1 : ℝ) - s / 4|)
+        then (us.map (fun v => holdProb v.1 v.2)).prod *
+          (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+      ≤ C₁ * Real.exp (-c₁ * B * A ^ 2 * (1 + p)) +
+        C₂ * Real.exp (-c₂ * (s : ℝ) /
+          (Real.log ((s : ℝ) + 2)) ^ 4) := by
+  obtain ⟨Co, co, hCo, hco, hover⟩ := firstPass_overshoot_le
+  obtain ⟨Cd, cd, hCd, hcd, hdev⟩ := firstPass_dev_le
+  obtain ⟨Ch, κ, hCh, hκ, hhold⟩ := hold_tail_le
+  refine ⟨Co + Ch, min co (κ / 4), Cd + Ch, min (cd / 2) (κ / 4),
+    by linarith, lt_min hco (by linarith), by linarith,
+    lt_min (by linarith) (by linarith), ?_⟩
+  intro s hs p A B hA hB hpD
+  have hsR : (1:ℝ) ≤ s := by exact_mod_cast hs
+  set T : ℝ := B * A ^ 2 * (1 + p) with hTdef
+  set D : ℝ := (s : ℝ) / (Real.log ((s : ℝ) + 2)) ^ 2 with hDdef
+  have hlog : 1 ≤ Real.log ((s : ℝ) + 2) := by
+    have h1 : (1:ℝ) < Real.log ((s : ℝ) + 2) := by
+      rw [Real.lt_log_iff_exp_lt (by positivity)]
+      have h2 := Real.exp_one_lt_d9
+      linarith
+    linarith
+  have hDpos : 0 < D := by
+    rw [hDdef]
+    positivity
+  have hA2 : (1:ℝ) ≤ A ^ 2 := by nlinarith
+  have hTge : 64 * (1 + (p : ℝ)) ≤ T := by
+    rw [hTdef]
+    have hBA : (64:ℝ) ≤ B * A ^ 2 := by
+      calc (64:ℝ) = 64 * 1 := by ring
+        _ ≤ B * A ^ 2 :=
+            mul_le_mul hB hA2 (by norm_num) (by linarith)
+    calc 64 * (1 + (p : ℝ)) ≤ (B * A ^ 2) * (1 + (p : ℝ)) :=
+          mul_le_mul_of_nonneg_right hBA (by positivity)
+      _ = B * A ^ 2 * (1 + p) := by ring
+  have hTpos : 0 < T := by
+    have : (0:ℝ) < 1 + p := by positivity
+    linarith
+  -- overshoot bound
+  have hover_bound :
+      (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+            (s : ℝ) + T ≤ (us.sum.2 : ℝ) + (ws.sum.2 : ℝ)
+        then (us.map (fun v => holdProb v.1 v.2)).prod *
+          (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+      ≤ Co * Real.exp (-min co (κ / 4) * T) +
+        Ch * Real.exp (-min co (κ / 4) * T) := by
+    have hus : (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+          if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+              (s : ℝ) + T / 2 ≤ (us.sum.2 : ℝ)
+          then (us.map (fun v => holdProb v.1 v.2)).prod *
+            (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+        ≤ Co * Real.exp (-min co (κ / 4) * T) := by
+      calc _ ≤ ∑' us : List (ℕ × ℕ),
+              if firstPassIdx s us = some us.length ∧
+                  (s : ℝ) + T / 2 ≤ (us.sum.2 : ℝ)
+              then (us.map (fun v => holdProb v.1 v.2)).prod else 0 :=
+            split_tsum_us_le s p _
+        _ ≤ Co * Real.exp (-co * T) := hover s hs T hTpos.le
+        _ ≤ Co * Real.exp (-min co (κ / 4) * T) := by
+            apply mul_le_mul_of_nonneg_left _ hCo.le
+            apply Real.exp_le_exp.mpr
+            have h1 : min co (κ / 4) ≤ co := min_le_left _ _
+            nlinarith [mul_le_mul_of_nonneg_right h1 hTpos.le]
+    have hws : (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+          if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+              16 * (p : ℝ) + T / 4 ≤ (ws.sum.2 : ℝ)
+          then (us.map (fun v => holdProb v.1 v.2)).prod *
+            (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+        ≤ Ch * Real.exp (-min co (κ / 4) * T) := by
+      have hmarg : (∑' ws : List (ℕ × ℕ),
+            if ws.length = p ∧ 16 * (p : ℝ) + T / 4 ≤ (ws.sum.2 : ℝ)
+            then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+          = ∑' ws : List (ℕ × ℕ),
+            if ws.length = p ∧
+                16 * (p : ℝ) + T / 4 ≤ ((ws.map Prod.snd).sum : ℝ)
+            then (ws.map (fun v => holdProb v.1 v.2)).prod else 0 := by
+        apply tsum_congr
+        intro ws
+        by_cases h1 : ws.length = p ∧
+            16 * (p : ℝ) + T / 4 ≤ (ws.sum.2 : ℝ)
+        · rw [if_pos h1, if_pos ⟨h1.1, by
+            rw [← list_sum_snd]; exact h1.2⟩]
+        · rw [if_neg h1, if_neg (fun h => h1 ⟨h.1, by
+            rw [list_sum_snd]; exact h.2⟩)]
+      calc _ ≤ ∑' ws : List (ℕ × ℕ),
+              if ws.length = p ∧ 16 * (p : ℝ) + T / 4 ≤ (ws.sum.2 : ℝ)
+              then (ws.map (fun v => holdProb v.1 v.2)).prod else 0 :=
+            split_tsum_ws_le s p _
+        _ = ∑' ws : List (ℕ × ℕ),
+              if ws.length = p ∧
+                  16 * (p : ℝ) + T / 4 ≤ ((ws.map Prod.snd).sum : ℝ)
+              then (ws.map (fun v => holdProb v.1 v.2)).prod else 0 :=
+            hmarg
+        _ ≤ Ch * Real.exp (-min co (κ / 4) * T) := by
+            by_cases hp0 : p = 0
+            · subst hp0
+              have hzero : (∑' ws : List (ℕ × ℕ),
+                    if ws.length = 0 ∧
+                        16 * ((0 : ℕ) : ℝ) + T / 4 ≤
+                          ((ws.map Prod.snd).sum : ℝ)
+                    then (ws.map (fun v => holdProb v.1 v.2)).prod
+                    else 0) ≤ 0 := by
+                calc _ ≤ ∑' _ws : List (ℕ × ℕ), (0 : ℝ) := by
+                      refine Summable.tsum_le_tsum (fun ws => ?_)
+                        ?_ summable_zero
+                      · by_cases hws : ws.length = 0 ∧
+                            16 * ((0 : ℕ) : ℝ) + T / 4 ≤
+                              ((ws.map Prod.snd).sum : ℝ)
+                        · exfalso
+                          have hnil : ws = [] :=
+                            List.eq_nil_of_length_eq_zero hws.1
+                          subst hnil
+                          simp at hws
+                          linarith
+                        · rw [if_neg hws]
+                      · apply Summable.of_nonneg_of_le _ _
+                          (holdProb_list_summable 0)
+                        · intro ws
+                          split
+                          · exact holdProb_prod_nonneg ws
+                          · exact le_rfl
+                        · intro ws
+                          by_cases hws : ws.length = 0 ∧
+                              16 * ((0 : ℕ) : ℝ) + T / 4 ≤
+                                ((ws.map Prod.snd).sum : ℝ)
+                          · rw [if_pos hws, if_pos hws.1]
+                          · rw [if_neg hws]
+                            split
+                            · exact holdProb_prod_nonneg ws
+                            · exact le_rfl
+                  _ = 0 := tsum_zero
+              refine le_trans hzero ?_
+              positivity
+            · have hp : 1 ≤ p := Nat.one_le_iff_ne_zero.mpr hp0
+              have h := (hhold p hp (T / 4) (by linarith)).1
+              refine le_trans h ?_
+              apply mul_le_mul_of_nonneg_left _ hCh.le
+              apply Real.exp_le_exp.mpr
+              have hmin : κ * T / 4 ≤ min (κ * (T / 4) ^ 2 / p)
+                  (κ * (T / 4)) := by
+                apply le_min
+                · have hTp : (p : ℝ) ≤ T / 4 := by
+                    have : (0:ℝ) ≤ p := Nat.cast_nonneg p
+                    linarith
+                  have hp0' : (0:ℝ) < p := by exact_mod_cast hp
+                  rw [le_div_iff₀ hp0']
+                  have hle : κ * T / 4 * (p : ℝ) ≤ κ * T / 4 * (T / 4) :=
+                    mul_le_mul_of_nonneg_left hTp (by positivity)
+                  nlinarith [hle]
+                · linarith
+              have hc1 : min co (κ / 4) ≤ κ / 4 := min_le_right _ _
+              nlinarith [mul_le_mul_of_nonneg_right hc1 hTpos.le]
+    calc _ ≤ (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+            if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+                ((s : ℝ) + T / 2 ≤ (us.sum.2 : ℝ) ∨
+                  16 * (p : ℝ) + T / 4 ≤ (ws.sum.2 : ℝ))
+            then (us.map (fun v => holdProb v.1 v.2)).prod *
+              (ws.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+          refine split_event_mono s p _ _ (fun us ws h => ?_)
+          by_contra hcon
+          push_neg at hcon
+          have hpnn : (0:ℝ) ≤ p := Nat.cast_nonneg p
+          linarith [hTge]
+      _ ≤ (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+            if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+                (s : ℝ) + T / 2 ≤ (us.sum.2 : ℝ)
+            then (us.map (fun v => holdProb v.1 v.2)).prod *
+              (ws.map (fun v => holdProb v.1 v.2)).prod else 0) +
+          (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+            if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+                16 * (p : ℝ) + T / 4 ≤ (ws.sum.2 : ℝ)
+            then (us.map (fun v => holdProb v.1 v.2)).prod *
+              (ws.map (fun v => holdProb v.1 v.2)).prod else 0) :=
+          split_event_le s p _ _
+      _ ≤ Co * Real.exp (-min co (κ / 4) * T) +
+            Ch * Real.exp (-min co (κ / 4) * T) :=
+          add_le_add hus hws
+  -- deviation bound
+  have hdev_bound :
+      (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+            D ≤ |(us.sum.1 : ℝ) + (ws.sum.1 : ℝ) - s / 4|
+        then (us.map (fun v => holdProb v.1 v.2)).prod *
+          (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+      ≤ Cd * Real.exp (-min (cd / 2) (κ / 4) * (s : ℝ) /
+            (Real.log ((s : ℝ) + 2)) ^ 4) +
+        Ch * Real.exp (-min (cd / 2) (κ / 4) * (s : ℝ) /
+            (Real.log ((s : ℝ) + 2)) ^ 4) := by
+    have hL2 : (1:ℝ) ≤ (Real.log ((s : ℝ) + 2)) ^ 2 := by
+      nlinarith [hlog]
+    have hL24 : (Real.log ((s : ℝ) + 2)) ^ 2
+        ≤ (Real.log ((s : ℝ) + 2)) ^ 4 := by
+      have h := pow_le_pow_right₀ hlog (by norm_num : 2 ≤ 4)
+      simpa using h
+    have hsL : (0:ℝ) ≤ (s : ℝ) / (Real.log ((s : ℝ) + 2)) ^ 4 := by
+      positivity
+    have hus : (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+          if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+              D / 2 ≤ |(us.sum.1 : ℝ) - s / 4|
+          then (us.map (fun v => holdProb v.1 v.2)).prod *
+            (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+        ≤ Cd * Real.exp (-min (cd / 2) (κ / 4) * (s : ℝ) /
+            (Real.log ((s : ℝ) + 2)) ^ 4) := by
+      calc _ ≤ ∑' us : List (ℕ × ℕ),
+              if firstPassIdx s us = some us.length ∧
+                  D / 2 ≤ |(us.sum.1 : ℝ) - s / 4|
+              then (us.map (fun v => holdProb v.1 v.2)).prod else 0 :=
+            split_tsum_us_le s p _
+        _ ≤ Cd * Real.exp (-min (cd * D ^ 2 / (s + 1)) (cd * D)) :=
+            hdev s hs D hDpos.le
+        _ ≤ Cd * Real.exp (-min (cd / 2) (κ / 4) * (s : ℝ) /
+              (Real.log ((s : ℝ) + 2)) ^ 4) := by
+            apply mul_le_mul_of_nonneg_left _ hCd.le
+            apply Real.exp_le_exp.mpr
+            have hc2 : min (cd / 2) (κ / 4) ≤ cd / 2 := min_le_left _ _
+            have hD2 : (s : ℝ) / (2 * (Real.log ((s : ℝ) + 2)) ^ 4)
+                ≤ D ^ 2 / (s + 1) := by
+              rw [hDdef, div_le_div_iff₀ (by positivity)
+                (by positivity : (0:ℝ) < (s : ℝ) + 1)]
+              have hLpos : (0:ℝ) < Real.log ((s : ℝ) + 2) := by linarith
+              have e1 : ((s : ℝ) / (Real.log ((s : ℝ) + 2)) ^ 2) ^ 2 *
+                    (2 * (Real.log ((s : ℝ) + 2)) ^ 4)
+                  = 2 * (s : ℝ) ^ 2 := by
+                field_simp
+              have hss : (s : ℝ) * ((s : ℝ) + 1) ≤ 2 * (s : ℝ) ^ 2 := by
+                nlinarith [mul_nonneg (by linarith : (0:ℝ) ≤ s)
+                  (by linarith : (0:ℝ) ≤ (s : ℝ) - 1)]
+              linarith [e1, hss]
+            have hD1 : (s : ℝ) / (Real.log ((s : ℝ) + 2)) ^ 4 ≤ D := by
+              rw [hDdef]
+              exact div_le_div_of_nonneg_left (by positivity)
+                (by positivity) hL24
+            have hmin : min (cd / 2) (κ / 4) * (s : ℝ) /
+                  (Real.log ((s : ℝ) + 2)) ^ 4
+                ≤ min (cd * D ^ 2 / (s + 1)) (cd * D) := by
+              apply le_min
+              · have h1 : min (cd / 2) (κ / 4) * (s : ℝ) /
+                      (Real.log ((s : ℝ) + 2)) ^ 4
+                    ≤ (cd / 2) * ((s : ℝ) /
+                      (Real.log ((s : ℝ) + 2)) ^ 4) := by
+                  rw [mul_div_assoc]
+                  exact mul_le_mul_of_nonneg_right hc2 hsL
+                have h2 : (cd / 2) * ((s : ℝ) /
+                      (Real.log ((s : ℝ) + 2)) ^ 4)
+                    ≤ cd * (D ^ 2 / (s + 1)) := by
+                  have h3 : (s : ℝ) / (Real.log ((s : ℝ) + 2)) ^ 4
+                      ≤ 2 * (D ^ 2 / (s + 1)) := by
+                    have heq : (s : ℝ) / (Real.log ((s : ℝ) + 2)) ^ 4
+                        = 2 * ((s : ℝ) /
+                          (2 * (Real.log ((s : ℝ) + 2)) ^ 4)) := by ring
+                    linarith [hD2]
+                  nlinarith [mul_le_mul_of_nonneg_left h3
+                    (by linarith : (0:ℝ) ≤ cd / 2)]
+                have h4 : cd * (D ^ 2 / (s + 1))
+                    = cd * D ^ 2 / (s + 1) := by ring
+                linarith
+              · have h1 : min (cd / 2) (κ / 4) * (s : ℝ) /
+                      (Real.log ((s : ℝ) + 2)) ^ 4
+                    ≤ (cd / 2) * ((s : ℝ) /
+                      (Real.log ((s : ℝ) + 2)) ^ 4) := by
+                  rw [mul_div_assoc]
+                  exact mul_le_mul_of_nonneg_right hc2 hsL
+                have h5 : (cd / 2) * ((s : ℝ) /
+                      (Real.log ((s : ℝ) + 2)) ^ 4)
+                    ≤ cd * ((s : ℝ) /
+                      (Real.log ((s : ℝ) + 2)) ^ 4) :=
+                  mul_le_mul_of_nonneg_right (by linarith) hsL
+                linarith [h1, h5,
+                  mul_le_mul_of_nonneg_left hD1 hcd.le]
+            have heq : -min (cd / 2) (κ / 4) * (s : ℝ) /
+                  (Real.log ((s : ℝ) + 2)) ^ 4
+                = -(min (cd / 2) (κ / 4) * (s : ℝ) /
+                  (Real.log ((s : ℝ) + 2)) ^ 4) := by ring
+            rw [heq]
+            linarith [hmin]
+    have hws : (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+          if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+              4 * (p : ℝ) + D / 4 ≤ (ws.sum.1 : ℝ)
+          then (us.map (fun v => holdProb v.1 v.2)).prod *
+            (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+        ≤ Ch * Real.exp (-min (cd / 2) (κ / 4) * (s : ℝ) /
+            (Real.log ((s : ℝ) + 2)) ^ 4) := by
+      have hmarg : (∑' ws : List (ℕ × ℕ),
+            if ws.length = p ∧ 4 * (p : ℝ) + D / 4 ≤ (ws.sum.1 : ℝ)
+            then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+          = ∑' ws : List (ℕ × ℕ),
+            if ws.length = p ∧
+                4 * (p : ℝ) + D / 4 ≤ ((ws.map Prod.fst).sum : ℝ)
+            then (ws.map (fun v => holdProb v.1 v.2)).prod else 0 := by
+        apply tsum_congr
+        intro ws
+        by_cases h1 : ws.length = p ∧
+            4 * (p : ℝ) + D / 4 ≤ (ws.sum.1 : ℝ)
+        · rw [if_pos h1, if_pos ⟨h1.1, by
+            rw [← list_sum_fst]; exact h1.2⟩]
+        · rw [if_neg h1, if_neg (fun h => h1 ⟨h.1, by
+            rw [list_sum_fst]; exact h.2⟩)]
+      calc _ ≤ ∑' ws : List (ℕ × ℕ),
+              if ws.length = p ∧ 4 * (p : ℝ) + D / 4 ≤ (ws.sum.1 : ℝ)
+              then (ws.map (fun v => holdProb v.1 v.2)).prod else 0 :=
+            split_tsum_ws_le s p _
+        _ = ∑' ws : List (ℕ × ℕ),
+              if ws.length = p ∧
+                  4 * (p : ℝ) + D / 4 ≤ ((ws.map Prod.fst).sum : ℝ)
+              then (ws.map (fun v => holdProb v.1 v.2)).prod else 0 :=
+            hmarg
+        _ ≤ Ch * Real.exp (-min (cd / 2) (κ / 4) * (s : ℝ) /
+              (Real.log ((s : ℝ) + 2)) ^ 4) := by
+            by_cases hp0 : p = 0
+            · subst hp0
+              have hzero : (∑' ws : List (ℕ × ℕ),
+                    if ws.length = 0 ∧
+                        4 * ((0 : ℕ) : ℝ) + D / 4 ≤
+                          ((ws.map Prod.fst).sum : ℝ)
+                    then (ws.map (fun v => holdProb v.1 v.2)).prod
+                    else 0) ≤ 0 := by
+                calc _ ≤ ∑' _ws : List (ℕ × ℕ), (0 : ℝ) := by
+                      refine Summable.tsum_le_tsum (fun ws => ?_)
+                        ?_ summable_zero
+                      · by_cases hws : ws.length = 0 ∧
+                            4 * ((0 : ℕ) : ℝ) + D / 4 ≤
+                              ((ws.map Prod.fst).sum : ℝ)
+                        · exfalso
+                          have hnil : ws = [] :=
+                            List.eq_nil_of_length_eq_zero hws.1
+                          subst hnil
+                          simp at hws
+                          linarith
+                        · rw [if_neg hws]
+                      · apply Summable.of_nonneg_of_le _ _
+                          (holdProb_list_summable 0)
+                        · intro ws
+                          split
+                          · exact holdProb_prod_nonneg ws
+                          · exact le_rfl
+                        · intro ws
+                          by_cases hws : ws.length = 0 ∧
+                              4 * ((0 : ℕ) : ℝ) + D / 4 ≤
+                                ((ws.map Prod.fst).sum : ℝ)
+                          · rw [if_pos hws, if_pos hws.1]
+                          · rw [if_neg hws]
+                            split
+                            · exact holdProb_prod_nonneg ws
+                            · exact le_rfl
+                  _ = 0 := tsum_zero
+              refine le_trans hzero ?_
+              positivity
+            · have hp : 1 ≤ p := Nat.one_le_iff_ne_zero.mpr hp0
+              have h := (hhold p hp (D / 4) (by linarith)).2
+              refine le_trans h ?_
+              apply mul_le_mul_of_nonneg_left _ hCh.le
+              apply Real.exp_le_exp.mpr
+              have hpD' : 4 * (p : ℝ) ≤ D / 4 := hpD
+              have hmin : κ * D / 4 ≤ min (κ * (D / 4) ^ 2 / p)
+                  (κ * (D / 4)) := by
+                apply le_min
+                · have hp0' : (0:ℝ) < p := by exact_mod_cast hp
+                  rw [le_div_iff₀ hp0']
+                  have hle : κ * D / 4 * (p : ℝ)
+                      ≤ κ * D / 4 * (D / 16) :=
+                    mul_le_mul_of_nonneg_left (by linarith)
+                      (by positivity)
+                  nlinarith [hle, hκ.le, hDpos.le, sq_nonneg D]
+                · linarith
+              have hc2 : min (cd / 2) (κ / 4) ≤ κ / 4 := min_le_right _ _
+              have hκD : min (cd / 2) (κ / 4) * (s : ℝ) /
+                    (Real.log ((s : ℝ) + 2)) ^ 4
+                  ≤ κ * D / 4 := by
+                have h1 : min (cd / 2) (κ / 4) * (s : ℝ) /
+                      (Real.log ((s : ℝ) + 2)) ^ 4
+                    ≤ (κ / 4) * ((s : ℝ) /
+                      (Real.log ((s : ℝ) + 2)) ^ 4) := by
+                  rw [mul_div_assoc]
+                  exact mul_le_mul_of_nonneg_right hc2 hsL
+                have h2 : (s : ℝ) / (Real.log ((s : ℝ) + 2)) ^ 4 ≤ D := by
+                  rw [hDdef]
+                  exact div_le_div_of_nonneg_left (by positivity)
+                    (by positivity) hL24
+                have h3 := mul_le_mul_of_nonneg_left h2
+                  (by linarith : (0:ℝ) ≤ κ / 4)
+                linarith [h1, h3]
+              have heq : -min (cd / 2) (κ / 4) * (s : ℝ) /
+                    (Real.log ((s : ℝ) + 2)) ^ 4
+                  = -(min (cd / 2) (κ / 4) * (s : ℝ) /
+                    (Real.log ((s : ℝ) + 2)) ^ 4) := by ring
+              rw [heq]
+              linarith [hmin, hκD]
+    calc _ ≤ (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+            if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+                (D / 2 ≤ |(us.sum.1 : ℝ) - s / 4| ∨
+                  4 * (p : ℝ) + D / 4 ≤ (ws.sum.1 : ℝ))
+            then (us.map (fun v => holdProb v.1 v.2)).prod *
+              (ws.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+          refine split_event_mono s p _ _ (fun us ws h => ?_)
+          by_contra hcon
+          push_neg at hcon
+          have h1 : |(us.sum.1 : ℝ) - s / 4| < D / 2 := hcon.1
+          have h2 : (ws.sum.1 : ℝ) < 4 * (p : ℝ) + D / 4 := hcon.2
+          have h3 : (ws.sum.1 : ℝ) ≥ 0 := by positivity
+          rw [abs_lt] at h1
+          have habs : |(us.sum.1 : ℝ) + (ws.sum.1 : ℝ) - s / 4| < D := by
+            rw [abs_lt]
+            constructor <;> linarith [hpD]
+          linarith
+      _ ≤ (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+            if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+                D / 2 ≤ |(us.sum.1 : ℝ) - s / 4|
+            then (us.map (fun v => holdProb v.1 v.2)).prod *
+              (ws.map (fun v => holdProb v.1 v.2)).prod else 0) +
+          (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+            if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+                4 * (p : ℝ) + D / 4 ≤ (ws.sum.1 : ℝ)
+            then (us.map (fun v => holdProb v.1 v.2)).prod *
+              (ws.map (fun v => holdProb v.1 v.2)).prod else 0) :=
+          split_event_le s p _ _
+      _ ≤ Cd * Real.exp (-min (cd / 2) (κ / 4) * (s : ℝ) /
+              (Real.log ((s : ℝ) + 2)) ^ 4) +
+            Ch * Real.exp (-min (cd / 2) (κ / 4) * (s : ℝ) /
+              (Real.log ((s : ℝ) + 2)) ^ 4) :=
+          add_le_add hus hws
+  calc (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+            ((s : ℝ) + T ≤ (us.sum.2 : ℝ) + (ws.sum.2 : ℝ) ∨
+              D ≤ |(us.sum.1 : ℝ) + (ws.sum.1 : ℝ) - s / 4|)
+        then (us.map (fun v => holdProb v.1 v.2)).prod *
+          (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+      ≤ (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+            if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+                (s : ℝ) + T ≤ (us.sum.2 : ℝ) + (ws.sum.2 : ℝ)
+            then (us.map (fun v => holdProb v.1 v.2)).prod *
+              (ws.map (fun v => holdProb v.1 v.2)).prod else 0) +
+          (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+            if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+                D ≤ |(us.sum.1 : ℝ) + (ws.sum.1 : ℝ) - s / 4|
+            then (us.map (fun v => holdProb v.1 v.2)).prod *
+              (ws.map (fun v => holdProb v.1 v.2)).prod else 0) :=
+        split_event_le s p _ _
+    _ ≤ (Co * Real.exp (-min co (κ / 4) * T) +
+            Ch * Real.exp (-min co (κ / 4) * T)) +
+          (Cd * Real.exp (-min (cd / 2) (κ / 4) * (s : ℝ) /
+              (Real.log ((s : ℝ) + 2)) ^ 4) +
+            Ch * Real.exp (-min (cd / 2) (κ / 4) * (s : ℝ) /
+              (Real.log ((s : ℝ) + 2)) ^ 4)) :=
+        add_le_add hover_bound hdev_bound
+    _ = (Co + Ch) * Real.exp (-min co (κ / 4) * B * A ^ 2 * (1 + p)) +
+          (Cd + Ch) * Real.exp (-min (cd / 2) (κ / 4) * (s : ℝ) /
+            (Real.log ((s : ℝ) + 2)) ^ 4) := by
+        rw [hTdef]
+        ring
+
+/-! ### Step C1 (rebuild): glue + separated envelope sum -/
+
+lemma dev_le_of_large {s : ℝ} (hs : 1000 ≤ s) :
+    s / (Real.log (s + 2)) ^ 2 ≤ s / 36 ∧
+      s / (Real.log (s + 2)) ^ 2 < 0.065 * s := by
+  have hexp : Real.exp 6 < s + 2 := by
+    have h1 : Real.exp 1 < 2.7182818286 := Real.exp_one_lt_d9
+    have h6 : Real.exp 6 = (Real.exp 1) ^ 6 := by
+      rw [show (6 : ℝ) = ((6 : ℕ) : ℝ) * 1 by norm_num, Real.exp_nat_mul]
+    have hpos : 0 < Real.exp 1 := Real.exp_pos 1
+    have hlt : (Real.exp 1) ^ 6 < (2.7182818286 : ℝ) ^ 6 :=
+      pow_lt_pow_left₀ h1 hpos.le (by norm_num)
+    rw [h6]
+    norm_num at hlt ⊢
+    linarith
+  have hlog : 6 < Real.log (s + 2) := by
+    have h := Real.log_lt_log (Real.exp_pos 6) hexp
+    rwa [Real.log_exp] at h
+  have hs0 : 0 < s := by linarith
+  have hden : (36 : ℝ) ≤ (Real.log (s + 2)) ^ 2 := by nlinarith
+  constructor
+  · exact div_le_div_of_nonneg_left hs0.le (by norm_num) hden
+  · have h := div_le_div_of_nonneg_left hs0.le (by norm_num) hden
+    linarith
+
+/-- Glue for Claim A: a point at the typical first-passage horizontal
+position lies in `Δ`'s top row, with room `T` to its right.  The
+hypotheses `D ≤ s/20` and `T ≤ s/8` are what assembly discharges from
+`dev_le_of_large` and the trivial-regime complement. -/
+lemma glue_top_row {Δ : ℕ × ℤ × ℝ} {j x : ℕ} {l : ℤ} {s T D : ℝ}
+    (hmem : (j, l) ∈ triangle Δ.1 Δ.2.1 Δ.2.2)
+    (hs : s = (Δ.2.1 : ℝ) - l) (hs0 : 0 ≤ s)
+    (hD : D ≤ s / 20) (hT : T ≤ s / 8)
+    (hx : |(x : ℝ) - ((j : ℝ) + s / 4)| < D) :
+    (x, Δ.2.1) ∈ triangle Δ.1 Δ.2.1 Δ.2.2 ∧
+      (Δ.1 : ℝ) + T ≤ x := by
+  obtain ⟨hj1, hl1, htri⟩ := hmem
+  have h2 := log_two_bounds
+  have h9 := log_nine_bounds
+  have hxlo : (j : ℝ) + s / 4 - D < x := by
+    have := neg_lt_of_abs_lt hx
+    linarith
+  have hxhi : (x : ℝ) < j + s / 4 + D := by
+    have := lt_of_abs_lt hx
+    linarith
+  have hxj : (j : ℝ) ≤ x := by linarith
+  have hxΔ : Δ.1 ≤ x := le_trans hj1 (by exact_mod_cast hxj)
+  refine ⟨⟨hxΔ, le_rfl, ?_⟩, ?_⟩
+  · simp only [Prod.fst, Prod.snd]
+    push_cast
+    have hmain : ((x : ℝ) - j) * Real.log 9 ≤ s * Real.log 2 := by
+      have h1 : (x : ℝ) - j < 0.30 * s := by linarith
+      have hlog9 : 0 < Real.log 9 := by linarith
+      calc ((x : ℝ) - j) * Real.log 9
+          ≤ (0.30 * s) * Real.log 9 :=
+            mul_le_mul_of_nonneg_right h1.le hlog9.le
+        _ ≤ s * Real.log 2 := by nlinarith [hs0, h2.1, h9.2]
+    push_cast at htri
+    rw [← hs] at htri
+    have hexpand : ((x : ℝ) - Δ.1) * Real.log 9 =
+        ((j : ℝ) - Δ.1) * Real.log 9 + ((x : ℝ) - j) * Real.log 9 := by
+      ring
+    rw [hexpand]
+    have hzero : ((Δ.2.1 : ℝ) - Δ.2.1) * Real.log 2 = 0 := by ring
+    rw [hzero, add_zero]
+    linarith
+  · have hjΔ : (Δ.1 : ℝ) ≤ j := by exact_mod_cast hj1
+    linarith
+
+/-- Summing Lemma 7.7 over the overshoot coordinate `L`: the total
+first-passage mass at horizontal position `J` is envelope-shaped. -/
+lemma firstPassProb_sum_L_le :
+    ∃ C c : ℝ, 0 < C ∧ 0 < c ∧ c ≤ 1 ∧ ∀ s J : ℕ,
+      (∑' L : ℕ, if s < L then firstPassProb s J L else 0) ≤
+        C / Real.sqrt (1 + s) *
+          chernoffEnv (1 + s) (c * ((J : ℝ) - s / 4)) := by
+  obtain ⟨C₇, c, hC₇, hc0, hc1, h₇⟩ := firstPassProb_le_env
+  refine ⟨16 * C₇ / c, c, by positivity, hc0, hc1, ?_⟩
+  intro s J
+  set A : ℝ := C₇ / Real.sqrt (1 + s) *
+    chernoffEnv (1 + s) (c * ((J : ℝ) - s / 4)) with hAdef
+  have hA : 0 ≤ A := by
+    rw [hAdef]
+    exact mul_nonneg (div_nonneg hC₇.le (Real.sqrt_nonneg _))
+      (chernoffEnv_nonneg _ _)
+  have hpoint : ∀ L : ℕ,
+      (if s < L then firstPassProb s J L else 0) ≤
+        A * Real.exp (-(c / 2) * |(L : ℝ) - s|) := by
+    intro L
+    by_cases hL : s < L
+    · rw [if_pos hL]
+      have hdiff : (0:ℝ) ≤ (L : ℝ) - s := by
+        have h : (s : ℝ) ≤ L := by exact_mod_cast hL.le
+        linarith
+      have hexp : Real.exp (-c * ((L : ℝ) - s)) ≤
+          Real.exp (-(c / 2) * |(L : ℝ) - s|) := by
+        apply Real.exp_le_exp.mpr
+        rw [abs_of_nonneg hdiff]
+        nlinarith
+      calc firstPassProb s J L
+          ≤ C₇ * Real.exp (-c * ((L : ℝ) - s)) / Real.sqrt (1 + s) *
+              chernoffEnv (1 + s) (c * ((J : ℝ) - s / 4)) := h₇ s J L hL
+        _ = A * Real.exp (-c * ((L : ℝ) - s)) := by
+            rw [hAdef]; ring
+        _ ≤ A * Real.exp (-(c / 2) * |(L : ℝ) - s|) :=
+            mul_le_mul_of_nonneg_left hexp hA
+    · rw [if_neg hL]
+      positivity
+  have hsumg : Summable
+      (fun L : ℕ => A * Real.exp (-(c / 2) * |(L : ℝ) - s|)) :=
+    (summable_exp_neg_abs (by linarith) (s : ℝ)).mul_left A
+  have hsumf : Summable
+      (fun L : ℕ => if s < L then firstPassProb s J L else 0) := by
+    apply Summable.of_nonneg_of_le _ hpoint hsumg
+    intro L
+    by_cases hL : s < L
+    · rw [if_pos hL]
+      apply tsum_nonneg
+      intro w
+      split_ifs
+      · exact holdProb_prod_nonneg w
+      · exact le_rfl
+    · rw [if_neg hL]
+  calc (∑' L : ℕ, if s < L then firstPassProb s J L else 0)
+      ≤ ∑' L : ℕ, A * Real.exp (-(c / 2) * |(L : ℝ) - s|) :=
+        Summable.tsum_le_tsum hpoint hsumf hsumg
+    _ = A * ∑' L : ℕ, Real.exp (-(c / 2) * |(L : ℝ) - s|) :=
+        tsum_mul_left
+    _ ≤ A * (8 / (c / 2)) :=
+        mul_le_mul_of_nonneg_left
+          (tsum_exp_neg_abs_le (by linarith) (by linarith) (s : ℝ)) hA
+    _ = 16 * C₇ / c / Real.sqrt (1 + s) *
+          chernoffEnv (1 + s) (c * ((J : ℝ) - s / 4)) := by
+        rw [hAdef]; field_simp; ring
+
+/-- Named envelope summand (avoids lambda-heavy `tsum` elaboration). -/
+noncomputable def envTerm (n c a : ℝ) (x : ℕ) : ℝ :=
+  chernoffEnv n (c * ((x : ℝ) - a))
+
+/-- Named exponential block summand for the separated sum. -/
+noncomputable def expBlockTerm (K δ b : ℝ) (m : ℕ) : ℝ :=
+  K * Real.exp (-δ * |(m : ℝ) - b|)
+
+lemma envTerm_nonneg (n c a : ℝ) (x : ℕ) : 0 ≤ envTerm n c a x :=
+  chernoffEnv_nonneg _ _
+
+lemma expBlockTerm_nonneg {K : ℝ} (hK : 0 ≤ K) (δ b : ℝ) (m : ℕ) :
+    0 ≤ expBlockTerm K δ b m :=
+  mul_nonneg hK (Real.exp_nonneg _)
+
+lemma envTerm_summable_subtype {c : ℝ} (hc0 : 0 < c) (hc1 : c ≤ 1)
+    {n : ℝ} (hn : 1 ≤ n) (a : ℝ) (S : Set ℕ) :
+    Summable (fun r : S => envTerm n c a r) :=
+  (summable_chernoffEnv hc0 hc1 hn a).comp_injective
+    Subtype.coe_injective
+
+lemma expBlockTerm_summable {K δ : ℝ} (hδ : 0 < δ) (b : ℝ) :
+    Summable (expBlockTerm K δ b) :=
+  (summable_exp_neg_abs hδ b).mul_left K
+
+/-- Separated points lie in distinct blocks of width `sep`. -/
+lemma separated_floor_injective {S : Set ℕ} {sep : ℝ} (hsep : 0 < sep)
+    (hS : ∀ r ∈ S, ∀ r' ∈ S, r ≠ r' → sep ≤ |(r : ℝ) - r'|) :
+    Function.Injective (fun r : S => ⌊(r : ℝ) / sep⌋₊) := by
+  intro r r' hfloor
+  by_contra hne
+  have hne' : (r : ℕ) ≠ r' := fun h => hne (Subtype.ext h)
+  have hdist := hS r r.2 r' r'.2 hne'
+  have hr0 : (0:ℝ) ≤ (r : ℝ) / sep := by positivity
+  have hr'0 : (0:ℝ) ≤ (r' : ℝ) / sep := by positivity
+  have h1 : (⌊(r : ℝ) / sep⌋₊ : ℝ) ≤ (r : ℝ) / sep :=
+    Nat.floor_le hr0
+  have h2 : (r : ℝ) / sep < ⌊(r : ℝ) / sep⌋₊ + 1 :=
+    Nat.lt_floor_add_one _
+  have h3 : (⌊(r' : ℝ) / sep⌋₊ : ℝ) ≤ (r' : ℝ) / sep :=
+    Nat.floor_le hr'0
+  have h4 : (r' : ℝ) / sep < ⌊(r' : ℝ) / sep⌋₊ + 1 :=
+    Nat.lt_floor_add_one _
+  dsimp only at hfloor
+  rw [hfloor] at h1 h2
+  have hlt : |(r : ℝ) / sep - (r' : ℝ) / sep| < 1 := by
+    rw [abs_lt]
+    constructor <;> linarith
+  have hlt2 : |(r : ℝ) - r'| < sep := by
+    rw [abs_lt] at hlt ⊢
+    constructor
+    · have h := mul_lt_mul_of_pos_right hlt.1 hsep
+      rw [neg_one_mul, div_sub_div_same,
+        div_mul_cancel₀ _ (ne_of_gt hsep)] at h
+      linarith
+    · have h := mul_lt_mul_of_pos_right hlt.2 hsep
+      rw [one_mul, div_sub_div_same,
+        div_mul_cancel₀ _ (ne_of_gt hsep)] at h
+      linarith
+  linarith
+
+/-- Pointwise comparison of an envelope term with its block term. -/
+lemma envTerm_le_expBlock {c n a sep : ℝ} (hc0 : 0 < c) (hc1 : c ≤ 1)
+    (hn : 1 ≤ n) (hsep : 0 < sep) (hsep_le : sep ≤ Real.sqrt n)
+    (r : ℕ) :
+    envTerm n c a r ≤
+      expBlockTerm (Real.exp (9 / 16)) (c / (2 * Real.sqrt n) * sep)
+        (a / sep) ⌊(r : ℝ) / sep⌋₊ := by
+  set γ : ℝ := c / (2 * Real.sqrt n) with hγdef
+  have hsqrt0 : 0 < Real.sqrt n := by
+    rw [Real.sqrt_pos]; linarith
+  have hγ0 : 0 < γ := by rw [hγdef]; positivity
+  have hδ : γ * sep ≤ 1 / 2 := by
+    rw [hγdef, div_mul_eq_mul_div, div_le_iff₀ (by positivity)]
+    nlinarith [mul_le_mul hc1 hsep_le hsep.le (by norm_num : (0:ℝ) ≤ 1)]
+  have hfloor_le : (⌊(r : ℝ) / sep⌋₊ : ℝ) ≤ (r : ℝ) / sep :=
+    Nat.floor_le (by positivity)
+  have hfloor_gt : (r : ℝ) / sep < ⌊(r : ℝ) / sep⌋₊ + 1 :=
+    Nat.lt_floor_add_one _
+  have habs : |(⌊(r : ℝ) / sep⌋₊ : ℝ) - a / sep| ≤
+      |(r : ℝ) - a| / sep + 1 := by
+    have hsplit : (⌊(r : ℝ) / sep⌋₊ : ℝ) - a / sep =
+        ((⌊(r : ℝ) / sep⌋₊ : ℝ) - (r : ℝ) / sep) +
+          ((r : ℝ) / sep - a / sep) := by ring
+    calc |(⌊(r : ℝ) / sep⌋₊ : ℝ) - a / sep|
+        ≤ |(⌊(r : ℝ) / sep⌋₊ : ℝ) - (r : ℝ) / sep| +
+            |(r : ℝ) / sep - a / sep| := by
+          rw [hsplit]; exact abs_add_le _ _
+      _ ≤ 1 + |(r : ℝ) - a| / sep := by
+          have h1 : |(⌊(r : ℝ) / sep⌋₊ : ℝ) - (r : ℝ) / sep| ≤ 1 := by
+            rw [abs_le]; constructor <;> linarith
+          have h2 : |(r : ℝ) / sep - a / sep| = |(r : ℝ) - a| / sep := by
+            rw [← sub_div, abs_div, abs_of_pos hsep]
+          rw [h2]; linarith
+      _ = |(r : ℝ) - a| / sep + 1 := by ring
+  have hexp : Real.exp (-γ * |(r : ℝ) - a|) ≤
+      Real.exp (1 / 2) *
+        Real.exp (-(γ * sep) * |(⌊(r : ℝ) / sep⌋₊ : ℝ) - a / sep|) := by
+    rw [← Real.exp_add]
+    apply Real.exp_le_exp.mpr
+    have hmul := mul_le_mul_of_nonneg_left habs
+      (mul_nonneg hγ0.le hsep.le)
+    have hγsep : γ * sep * (|(r : ℝ) - a| / sep + 1) =
+        γ * |(r : ℝ) - a| + γ * sep := by field_simp
+    rw [hγsep] at hmul
+    linarith
+  calc envTerm n c a r
+      ≤ Real.exp (1 / 16) * Real.exp (-γ * |(r : ℝ) - a|) :=
+        chernoffEnv_le_exp_neg_abs hn hc0
+    _ ≤ Real.exp (1 / 16) * (Real.exp (1 / 2) *
+          Real.exp (-(γ * sep) *
+            |(⌊(r : ℝ) / sep⌋₊ : ℝ) - a / sep|)) :=
+        mul_le_mul_of_nonneg_left hexp (Real.exp_nonneg _)
+    _ = (Real.exp (1 / 16) * Real.exp (1 / 2)) *
+          Real.exp (-(γ * sep) *
+            |(⌊(r : ℝ) / sep⌋₊ : ℝ) - a / sep|) := by ring
+    _ = expBlockTerm (Real.exp (9 / 16)) (γ * sep) (a / sep)
+          ⌊(r : ℝ) / sep⌋₊ := by
+        unfold expBlockTerm
+        rw [← Real.exp_add]
+        norm_num
+
+/-- Separated envelope point sum (plan Lemma E4, block-injection
+route): separation `sep ≤ √(1+s)` buys a factor `1/sep`. -/
+lemma env_separated_point_sum {c : ℝ} (hc0 : 0 < c) (hc1 : c ≤ 1) :
+    ∃ C : ℝ, 0 < C ∧ ∀ (n a sep : ℝ) (S : Set ℕ),
+      1 ≤ n → 1 ≤ sep → sep ≤ Real.sqrt n →
+      (∀ r ∈ S, ∀ r' ∈ S, r ≠ r' → sep ≤ |(r : ℝ) - r'|) →
+      (∑' r : S, envTerm n c a r) ≤ C * Real.sqrt n / sep := by
+  refine ⟨16 * Real.exp (9 / 16) / c, by positivity, ?_⟩
+  intro n a sep S hn hsep1 hsep_le hS
+  have hsep : 0 < sep := by linarith
+  have hsqrt0 : 0 < Real.sqrt n := by
+    rw [Real.sqrt_pos]; linarith
+  set δ : ℝ := c / (2 * Real.sqrt n) * sep with hδdef
+  have hδ0 : 0 < δ := by rw [hδdef]; positivity
+  have hδ1 : δ ≤ 1 / 2 := by
+    rw [hδdef, div_mul_eq_mul_div, div_le_iff₀ (by positivity)]
+    nlinarith [mul_le_mul hc1 hsep_le hsep.le (by norm_num : (0:ℝ) ≤ 1)]
+  have hf : Summable (fun r : S => envTerm n c a r) :=
+    envTerm_summable_subtype hc0 hc1 hn a S
+  have hg : Summable (expBlockTerm (Real.exp (9 / 16)) δ (a / sep)) :=
+    expBlockTerm_summable hδ0 _
+  calc (∑' r : S, envTerm n c a r)
+      ≤ ∑' m : ℕ, expBlockTerm (Real.exp (9 / 16)) δ (a / sep) m := by
+        refine Summable.tsum_le_tsum_of_inj
+          (fun r : S => ⌊(r : ℝ) / sep⌋₊)
+          (separated_floor_injective hsep hS) ?_ ?_ hf hg
+        · intro m _
+          exact expBlockTerm_nonneg (Real.exp_nonneg _) _ _ _
+        · intro r
+          exact envTerm_le_expBlock hc0 hc1 hn hsep hsep_le r
+    _ = Real.exp (9 / 16) *
+          ∑' m : ℕ, Real.exp (-δ * |(m : ℝ) - a / sep|) := by
+        rw [← tsum_mul_left]
+        exact tsum_congr fun m => rfl
+    _ ≤ Real.exp (9 / 16) * (8 / δ) :=
+        mul_le_mul_of_nonneg_left
+          (tsum_exp_neg_abs_le hδ0 hδ1 (a / sep)) (Real.exp_nonneg _)
+    _ = 16 * Real.exp (9 / 16) / c * Real.sqrt n / sep := by
+        rw [hδdef]
+        field_simp
+        ring
+
+lemma sum_Icc_shift (f : ℕ → ℝ) (r k : ℕ) :
+    (∑ x ∈ Finset.Icc r (r + k), f x) =
+      ∑ t ∈ Finset.range (k + 1), f (r + t) := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+      rw [show r + (k + 1) = (r + k) + 1 by ring,
+        Finset.sum_Icc_succ_top (by omega) f, ih,
+        Finset.sum_range_succ (fun t => f (r + t)) (k + 1)]
+      congr 2
+
+/-- Separated envelope interval sum: intervals of length `W` over
+`sep`-separated starting points.  With `sep = s'/10`, `W = T/3` this
+is the main-term bound `≪ (T+1)/s' · √(1+s)`. -/
+lemma env_separated_sum {c : ℝ} (hc0 : 0 < c) (hc1 : c ≤ 1) :
+    ∃ C : ℝ, 0 < C ∧ ∀ (n a sep W : ℝ) (S : Set ℕ),
+      1 ≤ n → 1 ≤ sep → sep ≤ Real.sqrt n → 0 ≤ W →
+      (∀ r ∈ S, ∀ r' ∈ S, r ≠ r' → sep ≤ |(r : ℝ) - r'|) →
+      (∑' r : S, ∑ x ∈ Finset.Icc (r : ℕ) ((r : ℕ) + ⌊W⌋₊),
+          envTerm n c a x) ≤
+        C * (W + 1) / sep * Real.sqrt n := by
+  obtain ⟨C, hC, hpoint⟩ := env_separated_point_sum hc0 hc1
+  refine ⟨C, hC, ?_⟩
+  intro n a sep W S hn hsep1 hsep_le hW hS
+  have hsep : 0 < sep := by linarith
+  have hbound_nonneg : 0 ≤ C * Real.sqrt n / sep := by positivity
+  calc (∑' r : S, ∑ x ∈ Finset.Icc (r : ℕ) ((r : ℕ) + ⌊W⌋₊),
+          envTerm n c a x)
+      = ∑' r : S, ∑ t ∈ Finset.range (⌊W⌋₊ + 1),
+          envTerm n c a ((r : ℕ) + t) :=
+        tsum_congr fun r => sum_Icc_shift (envTerm n c a) r ⌊W⌋₊
+    _ = ∑ t ∈ Finset.range (⌊W⌋₊ + 1),
+          ∑' r : S, envTerm n c a ((r : ℕ) + t) := by
+        refine Summable.tsum_finsetSum (s := Finset.range (⌊W⌋₊ + 1))
+          (f := fun t (r : S) => envTerm n c a ((r : ℕ) + t)) ?_
+        intro t _
+        refine (envTerm_summable_subtype hc0 hc1 hn (a - t) S).congr ?_
+        intro r
+        unfold envTerm
+        congr 2
+        push_cast
+        ring
+    _ ≤ ∑ _t ∈ Finset.range (⌊W⌋₊ + 1), C * Real.sqrt n / sep := by
+        refine Finset.sum_le_sum fun t _ => ?_
+        have h := hpoint n (a - t) sep S hn hsep1 hsep_le hS
+        refine h.trans_eq' ?_
+        exact tsum_congr fun r => by
+          unfold envTerm
+          congr 2
+          push_cast
+          ring
+    _ = (⌊W⌋₊ + 1 : ℝ) * (C * Real.sqrt n / sep) := by
+        rw [Finset.sum_const, Finset.card_range, nsmul_eq_mul]
+        push_cast
+        ring
+    _ ≤ C * (W + 1) / sep * Real.sqrt n := by
+        have hfloor : (⌊W⌋₊ : ℝ) ≤ W := Nat.floor_le hW
+        have hmul := mul_le_mul_of_nonneg_right
+          (by linarith : (⌊W⌋₊ : ℝ) + 1 ≤ W + 1) hbound_nonneg
+        refine hmul.trans_eq ?_
+        field_simp
+
+/-! ### Step C2 (rebuild): candidate bound + main term -/
+
+/-- Candidate big triangles for the main term: cornerSet triangles of
+size `≥ s'` whose pinned height `l' − σ'/log 2` lies in
+`[l_Δ, l_Δ + T]`.  Note `Δ ∉ Cand` is automatic in applications:
+`q ∈ triangle Δ` forces `q.2 ≤ l_Δ`, while the main-term event has
+`q.2 > l_Δ`. -/
+def Cand (n : ℕ) (ξ : ZMod (3 ^ n)) (Δ : ℕ × ℤ × ℝ) (s' T : ℝ) :
+    Set (ℕ × ℤ × ℝ) :=
+  {Δ' | Δ' ∈ cornerSet n ξ ∧ s' ≤ Δ'.2.2 ∧
+    (Δ.2.1 : ℝ) ≤ Δ'.2.1 - Δ'.2.2 / Real.log 2 ∧
+    Δ'.2.1 - Δ'.2.2 / Real.log 2 ≤ Δ.2.1 + T}
+
+/-- Pointwise candidate bound: a point `q = (x, y)` just above `Δ`'s
+top row, at the typical horizontal position, lying in a big triangle
+`Δ'`, forces `Δ' ∈ Cand` and `Δ'.1 ≤ x ≤ Δ'.1 + T/3`. -/
+lemma mem_cand_of_mem_triangle {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {Δ Δ' : ℕ × ℤ × ℝ} {j x : ℕ} {l : ℤ}
+    {y : ℤ} {s T D s' : ℝ}
+    (hΔ : Δ ∈ cornerSet n ξ) (hΔ' : Δ' ∈ cornerSet n ξ)
+    (hmem : (j, l) ∈ triangle Δ.1 Δ.2.1 Δ.2.2)
+    (hs : s = (Δ.2.1 : ℝ) - l) (hs0 : 0 ≤ s)
+    (hD : D ≤ s / 20) (hT : T ≤ s / 8)
+    (hx : |(x : ℝ) - ((j : ℝ) + s / 4)| < D)
+    (hq : (x, y) ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2)
+    (hσ' : s' ≤ Δ'.2.2)
+    (hy1 : Δ.2.1 < y) (hy2 : (y : ℝ) < Δ.2.1 + T) :
+    Δ' ∈ Cand n ξ Δ s' T ∧ Δ'.1 ≤ x ∧ (x : ℝ) - Δ'.1 ≤ T / 3 := by
+  obtain ⟨hxΔ, hroom⟩ := glue_top_row hmem hs hs0 hD hT hx
+  have hne : Δ ≠ Δ' := by
+    intro h
+    subst h
+    exact absurd hq.2.1 (not_le.mpr hy1)
+  obtain ⟨hlow, hhigh⟩ :=
+    corner_height_pinning hξ hΔ hΔ' hne hxΔ hroom hq hy1 hy2
+  obtain ⟨h1, h2⟩ := corner_horizontal_pinning hq hlow hy1 hy2
+  exact ⟨⟨hΔ', hσ', hlow, hhigh⟩, h1, h2⟩
+
+/-- Candidate first coordinates are `s'/10`-separated. -/
+lemma cand_separation {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {Δ : ℕ × ℤ × ℝ} {s' T : ℝ}
+    (hs' : 10 ≤ s') (hT : T ≤ s' / 100)
+    {Δ₁ Δ₂ : ℕ × ℤ × ℝ}
+    (h₁ : Δ₁ ∈ Cand n ξ Δ s' T) (h₂ : Δ₂ ∈ Cand n ξ Δ s' T)
+    (hne : Δ₁ ≠ Δ₂) :
+    s' / 10 ≤ |(Δ₁.1 : ℝ) - Δ₂.1| :=
+  corner_separation hξ h₁.1 h₂.1 hne hs' hT h₁.2.1 h₂.2.1
+    ⟨h₁.2.2.1, h₁.2.2.2⟩ ⟨h₂.2.2.1, h₂.2.2.2⟩
+
+/-- Main-term event in split coordinates: total point
+`q = (j + J₀ + J₁, l + L₀ + L₁)` lies in a big cornerSet triangle,
+with `L₀ + L₁ < s + T` (not overshoot-exceptional) and
+`|J₀ + J₁ − s/4| < D` (not deviation-exceptional).  Here
+`(s : ℝ) = l_Δ − l` in applications, so `q.2 ∈ (l_Δ, l_Δ + T)`
+using `L₀ > s` from first passage. -/
+def mainEvent (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (s : ℕ) (s' T D : ℝ) (us ws : List (ℕ × ℕ)) : Prop :=
+  ∃ Δ' ∈ cornerSet n ξ, s' ≤ Δ'.2.2 ∧
+    (j + us.sum.1 + ws.sum.1,
+      l + ((us.sum.2 + ws.sum.2 : ℕ) : ℤ)) ∈
+        triangle Δ'.1 Δ'.2.1 Δ'.2.2 ∧
+    (us.sum.2 : ℝ) + ws.sum.2 < s + T ∧
+    |(us.sum.1 : ℝ) + ws.sum.1 - s / 4| < D
+
+lemma firstPassProb_nonneg (s J L : ℕ) : 0 ≤ firstPassProb s J L := by
+  unfold firstPassProb
+  apply tsum_nonneg
+  intro w
+  split
+  · exact holdProb_prod_nonneg w
+  · exact le_rfl
+
+set_option maxHeartbeats 1600000 in
+/-- `firstPassProb` is summable over locations (envelope domination). -/
+lemma summable_firstPassProb_pair (s : ℕ) :
+    Summable (fun p : ℕ × ℕ => firstPassProb s p.1 p.2) := by
+  obtain ⟨C, c, hC, hc0, hc1, hle⟩ := firstPassProb_le_env
+  have h1s : (1 : ℝ) ≤ 1 + s := by
+    have h : (0 : ℝ) ≤ s := by positivity
+    linarith
+  have hgsum : Summable (fun p : ℕ × ℕ =>
+      (C / Real.sqrt (1 + s) *
+        chernoffEnv (1 + s) (c * ((p.1 : ℝ) - s / 4))) *
+      Real.exp (-c * |(p.2 : ℝ) - s|)) :=
+    ((summable_chernoffEnv hc0 hc1 h1s (s / 4)).mul_left
+      (C / Real.sqrt (1 + s))).mul_of_nonneg
+      (summable_exp_neg_abs hc0 (s : ℝ))
+      (fun J => mul_nonneg (by positivity) (chernoffEnv_nonneg _ _))
+      (fun L => Real.exp_nonneg _)
+  refine Summable.of_nonneg_of_le
+    (fun p => firstPassProb_nonneg s p.1 p.2) ?_ hgsum
+  intro p
+  by_cases hL : s < p.2
+  · calc firstPassProb s p.1 p.2
+        ≤ C * Real.exp (-c * ((p.2 : ℝ) - s)) /
+            Real.sqrt (1 + s) *
+            chernoffEnv (1 + s) (c * ((p.1 : ℝ) - s / 4)) :=
+          hle s p.1 p.2 hL
+      _ = (C / Real.sqrt (1 + s) *
+            chernoffEnv (1 + s) (c * ((p.1 : ℝ) - s / 4))) *
+          Real.exp (-c * |(p.2 : ℝ) - s|) := by
+          have hdiff : (0 : ℝ) ≤ (p.2 : ℝ) - s := by
+            have h : (s : ℝ) ≤ p.2 := by exact_mod_cast hL.le
+            linarith
+          rw [abs_of_nonneg hdiff]
+          ring
+  · rw [firstPassProb_eq_zero_of_le (by omega)]
+    exact mul_nonneg (mul_nonneg (by positivity)
+      (chernoffEnv_nonneg _ _)) (Real.exp_nonneg _)
+
+lemma summable_sum_finset_range {α : Type*} {f : ℕ → α → ℝ}
+    (hf : ∀ t, Summable (f t)) (K : ℕ) :
+    Summable (fun a => ∑ t ∈ Finset.range K, f t a) := by
+  induction K with
+  | zero => simpa using summable_zero
+  | succ K ih =>
+      simpa [Finset.sum_range_succ] using ih.add (hf K)
+
+/-- Fixed-`ws` main-term bound: conditioning on the `p` extra steps,
+the first-passage location must land in a candidate interval, and
+the separated envelope sum bounds the total by `≪ (T+1)/s'`. -/
+lemma main_fixed_ws_le :
+    ∃ C₃ : ℝ, 0 < C₃ ∧
+    ∀ (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+      (Δ : ℕ × ℤ × ℝ) (s : ℕ) (s' T : ℝ) (ws : List (ℕ × ℕ)),
+      ξ.val % 3 ≠ 0 → Δ ∈ cornerSet n ξ →
+      (j, l) ∈ triangle Δ.1 Δ.2.1 Δ.2.2 →
+      (s : ℝ) = (Δ.2.1 : ℝ) - l → 1000 ≤ s →
+      10 ≤ s' → T ≤ s' / 100 → T ≤ s / 8 → 0 ≤ T →
+      s' / 10 ≤ Real.sqrt (1 + s) →
+      (∑' us : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧
+            mainEvent n ξ j l s s' T
+              ((s : ℝ) / (Real.log ((s : ℝ) + 2)) ^ 2) us ws
+        then (us.map (fun v => holdProb v.1 v.2)).prod else 0)
+      ≤ C₃ * (T + 1) / s' := by
+  obtain ⟨C, c, hC, hc0, hc1, hsumL⟩ := firstPassProb_sum_L_le
+  obtain ⟨Csep, hCsep, hsep_sum⟩ := env_separated_sum hc0 hc1
+  refine ⟨10 * C * Csep, by positivity, ?_⟩
+  intro n ξ j l Δ s s' T ws hξ hΔ hmem hs_eq hs1000 hs' hT100 hTs
+    hT0 hsep_sqrt
+  set D : ℝ := (s : ℝ) / (Real.log ((s : ℝ) + 2)) ^ 2 with hDdef
+  set J₁ : ℕ := ws.sum.1 with hJ₁def
+  set L₁ : ℕ := ws.sum.2 with hL₁def
+  -- condition on us.sum
+  set cond : ℕ × ℕ → Prop := fun p =>
+    ∃ Δ' ∈ cornerSet n ξ, s' ≤ Δ'.2.2 ∧
+      (j + p.1 + J₁, l + ((p.2 + L₁ : ℕ) : ℤ)) ∈
+        triangle Δ'.1 Δ'.2.1 Δ'.2.2 ∧
+      (p.2 : ℝ) + L₁ < s + T ∧
+      |(p.1 : ℝ) + J₁ - s / 4| < D with hconddef
+  have hcond_apply : ∀ p, cond p ↔
+      ∃ Δ' ∈ cornerSet n ξ, s' ≤ Δ'.2.2 ∧
+        (j + p.1 + J₁, l + ((p.2 + L₁ : ℕ) : ℤ)) ∈
+          triangle Δ'.1 Δ'.2.1 Δ'.2.2 ∧
+        (p.2 : ℝ) + L₁ < s + T ∧
+        |(p.1 : ℝ) + J₁ - s / 4| < D := fun p => Iff.rfl
+  have hmain_iff : ∀ us : List (ℕ × ℕ),
+      mainEvent n ξ j l s s' T D us ws ↔ cond us.sum := by
+    intro us
+    unfold mainEvent
+    rw [hcond_apply]
+  -- candidate first-coordinate set
+  set S : Set ℕ := {r | ∃ Δ' ∈ Cand n ξ Δ s' T, Δ'.1 = r} with hSdef
+  have hSsep : ∀ r ∈ S, ∀ r' ∈ S, r ≠ r' →
+      s' / 10 ≤ |(r : ℝ) - r'| := by
+    intro r hr r' hr' hne
+    obtain ⟨Δ₁, h₁, rfl⟩ := hr
+    obtain ⟨Δ₂, h₂, rfl⟩ := hr'
+    exact cand_separation hξ hs' hT100 h₁ h₂
+      (fun h => hne (by rw [h]))
+  -- good J₀: lands in a candidate interval
+  set good : ℕ → Prop := fun J₀ =>
+    ∃ Δ' ∈ Cand n ξ Δ s' T,
+      Δ'.1 ≤ j + J₀ + J₁ ∧ (j + J₀ + J₁ : ℝ) - Δ'.1 ≤ T / 3
+    with hgooddef
+  have hcond_good : ∀ p : ℕ × ℕ, cond p → s < p.2 → good p.1 := by
+    intro p hp hpL
+    obtain ⟨Δ', hΔ', hσ', hq, hL, hdev⟩ := (hcond_apply p).mp hp
+    have hsR : (1000 : ℝ) ≤ s := by exact_mod_cast hs1000
+    have hDle : D ≤ (s : ℝ) / 20 := by
+      have h := (dev_le_of_large hsR).1
+      rw [hDdef]
+      linarith
+    have hx : |(j + p.1 + J₁ : ℕ) - ((j : ℝ) + s / 4)| < D := by
+      have e : ((j + p.1 + J₁ : ℕ) : ℝ) - ((j : ℝ) + s / 4) =
+          ((p.1 : ℝ) + J₁ - s / 4) := by push_cast; ring
+      rw [e]; exact hdev
+    have hy1 : Δ.2.1 < l + ((p.2 + L₁ : ℕ) : ℤ) := by
+      have h1 : (s : ℝ) < p.2 + L₁ := by
+        have h2 : (s : ℝ) < p.2 := by exact_mod_cast hpL
+        have h3 : (0 : ℝ) ≤ L₁ := by positivity
+        linarith
+      have h4 : ((Δ.2.1 : ℝ)) < l + ((p.2 + L₁ : ℕ) : ℝ) := by
+        push_cast
+        linarith [hs_eq, h1]
+      exact_mod_cast h4
+    have hy2 : (((l + ((p.2 + L₁ : ℕ) : ℤ)) : ℤ) : ℝ) < Δ.2.1 + T := by
+      have e : (((l + ((p.2 + L₁ : ℕ) : ℤ)) : ℤ) : ℝ) =
+          (l : ℝ) + p.2 + L₁ := by push_cast; ring
+      rw [e]
+      linarith [hs_eq, hL]
+    obtain ⟨hcand, h1, h2⟩ := mem_cand_of_mem_triangle hξ hΔ hΔ'
+      hmem hs_eq (by positivity) hDle hTs hx hq
+      hσ' hy1 hy2
+    refine ⟨Δ', hcand, h1, ?_⟩
+    push_cast
+    push_cast at h2
+    linarith [h2]
+  classical
+  have h1s : (1 : ℝ) ≤ 1 + s := by
+    have h : (0 : ℝ) ≤ s := by positivity
+    linarith
+  have hsqrt : (0 : ℝ) < Real.sqrt (1 + s) := by
+    rw [Real.sqrt_pos]; positivity
+  -- summability of cond-indicator over locations
+  have hfcond_sum : Summable (fun p : ℕ × ℕ =>
+      if cond p then firstPassProb s p.1 p.2 else 0) := by
+    refine Summable.of_nonneg_of_le (fun p => ?_) (fun p => ?_)
+      (summable_firstPassProb_pair s)
+    · split_ifs
+      · exact firstPassProb_nonneg _ _ _
+      · exact le_rfl
+    · split_ifs
+      · exact le_rfl
+      · exact firstPassProb_nonneg _ _ _
+  -- inner L₀ bound for each J₀
+  have hinner : ∀ J₀ : ℕ,
+      (∑' L₀ : ℕ, if cond (J₀, L₀) then firstPassProb s J₀ L₀ else 0)
+      ≤ if good J₀ then
+          C / Real.sqrt (1 + s) * envTerm (1 + s) c (s / 4) J₀
+        else 0 := by
+    intro J₀
+    by_cases hg : good J₀
+    · rw [if_pos hg]
+      calc (∑' L₀ : ℕ,
+            if cond (J₀, L₀) then firstPassProb s J₀ L₀ else 0)
+          ≤ ∑' L₀ : ℕ,
+              if s < L₀ then firstPassProb s J₀ L₀ else 0 := by
+            refine Summable.tsum_le_tsum (fun L₀ => ?_)
+              (hfcond_sum.comp_injective
+                (i := fun L₀ : ℕ => (J₀, L₀))
+                (fun a b h => by simpa using congrArg Prod.snd h))
+              ?_
+            · by_cases hc : cond (J₀, L₀)
+              · rw [if_pos hc]
+                by_cases hL : s < L₀
+                · rw [if_pos hL]
+                · rw [if_neg hL,
+                    firstPassProb_eq_zero_of_le (by omega)]
+              · rw [if_neg hc]
+                split_ifs
+                · exact firstPassProb_nonneg _ _ _
+                · exact le_rfl
+            · refine Summable.of_nonneg_of_le (fun L₀ => ?_)
+                (fun L₀ => ?_) ((summable_firstPassProb_pair s).comp_injective
+                  (i := fun L₀ : ℕ => (J₀, L₀))
+                  (fun a b h => by simpa using congrArg Prod.snd h))
+              · split_ifs
+                · exact firstPassProb_nonneg _ _ _
+                · exact le_rfl
+              · split_ifs
+                · exact le_rfl
+                · exact firstPassProb_nonneg _ _ _
+        _ ≤ C / Real.sqrt (1 + s) *
+              chernoffEnv (1 + s) (c * ((J₀ : ℝ) - s / 4)) :=
+            hsumL s J₀
+        _ = C / Real.sqrt (1 + s) * envTerm (1 + s) c (s / 4) J₀ := rfl
+    · rw [if_neg hg]
+      refine le_of_eq ?_
+      refine tsum_congr (fun L₀ => ?_) |>.trans tsum_zero
+      by_cases hc : cond (J₀, L₀)
+      · rw [if_pos hc]
+        by_cases hL : s < L₀
+        · exact absurd (hcond_good (J₀, L₀) hc hL) hg
+        · exact firstPassProb_eq_zero_of_le (by omega)
+      · rw [if_neg hc]
+  -- separated target summability and bound
+  set a' : ℝ := (j : ℝ) + J₁ + s / 4 with ha'def
+  have htarget_sum : Summable (fun q : S × ℕ =>
+      if q.2 ≤ ⌊T / 3⌋₊ then envTerm (1 + s) c a' (q.1.1 + q.2)
+      else 0) := by
+    rw [summable_prod_of_nonneg (fun q => by
+      split_ifs
+      · exact envTerm_nonneg _ _ _ _
+      · exact le_rfl)]
+    constructor
+    · intro r
+      refine summable_of_ne_finset_zero
+        (s := Finset.range (⌊T / 3⌋₊ + 1)) ?_
+      intro t ht
+      simp only [Finset.mem_range, not_lt] at ht
+      rw [if_neg (by omega)]
+    · have houter : ∀ t : ℕ, Summable (fun r : S =>
+          envTerm (1 + s) c (a' - t) r) :=
+        fun t => envTerm_summable_subtype hc0 hc1 h1s (a' - t) S
+      have heq : (fun r : S => ∑' t : ℕ,
+            if t ≤ ⌊T / 3⌋₊ then envTerm (1 + s) c a' (r.1 + t)
+            else 0)
+          = fun r : S => ∑ t ∈ Finset.range (⌊T / 3⌋₊ + 1),
+              envTerm (1 + s) c (a' - t) r := by
+        funext r
+        rw [tsum_eq_sum (s := Finset.range (⌊T / 3⌋₊ + 1))
+          (fun t ht => by
+            rw [Finset.mem_range, not_lt] at ht
+            exact if_neg (not_le.mpr ht))]
+        refine Finset.sum_congr rfl (fun t ht => ?_)
+        simp only [Finset.mem_range] at ht
+        rw [if_pos (by omega)]
+        unfold envTerm
+        congr 2
+        push_cast
+        ring
+      rw [heq]
+      exact summable_sum_finset_range (fun t => houter t) _
+  have htarget_le : (∑' q : S × ℕ,
+        if q.2 ≤ ⌊T / 3⌋₊ then envTerm (1 + s) c a' (q.1.1 + q.2)
+        else 0)
+      ≤ Csep * (T / 3 + 1) / (s' / 10) * Real.sqrt (1 + s) := by
+    calc (∑' q : S × ℕ,
+          if q.2 ≤ ⌊T / 3⌋₊ then envTerm (1 + s) c a' (q.1.1 + q.2)
+          else 0)
+        = ∑' r : S, ∑' t : ℕ,
+            if t ≤ ⌊T / 3⌋₊ then envTerm (1 + s) c a' (r.1 + t)
+            else 0 :=
+          htarget_sum.tsum_prod' (fun r =>
+            htarget_sum.comp_injective (fun a b h => by injection h))
+      _ = ∑' r : S, ∑ x ∈ Finset.Icc (r : ℕ) ((r : ℕ) + ⌊T / 3⌋₊),
+            envTerm (1 + s) c a' x := by
+          refine tsum_congr (fun r => ?_)
+          rw [sum_Icc_shift (envTerm (1 + s) c a') r ⌊T / 3⌋₊,
+            tsum_eq_sum (s := Finset.range (⌊T / 3⌋₊ + 1))
+              (fun t ht => by
+                rw [Finset.mem_range, not_lt] at ht
+                exact if_neg (not_le.mpr ht))]
+          refine Finset.sum_congr rfl (fun t ht => ?_)
+          simp only [Finset.mem_range] at ht
+          rw [if_pos (by omega)]
+      _ ≤ Csep * (T / 3 + 1) / (s' / 10) * Real.sqrt (1 + s) :=
+          hsep_sum (1 + s) a' (s' / 10) (T / 3) S h1s
+            (by linarith) hsep_sqrt (by linarith) hSsep
+  -- J₀-sum bound via candidate intervals
+  have hgJ_sum : Summable (fun J₀ : ℕ =>
+      if good J₀ then
+        C / Real.sqrt (1 + s) * envTerm (1 + s) c (s / 4) J₀
+      else 0) := by
+    refine Summable.of_nonneg_of_le (fun J₀ => ?_) (fun J₀ => ?_)
+      ((summable_chernoffEnv hc0 hc1 h1s (s / 4)).mul_left
+        (C / Real.sqrt (1 + s)))
+    · split_ifs
+      · exact mul_nonneg (by positivity) (envTerm_nonneg _ _ _ _)
+      · exact le_rfl
+    · split_ifs
+      · exact le_rfl
+      · exact mul_nonneg (by positivity) (envTerm_nonneg _ _ _ _)
+  have hJ_le : (∑' J₀ : ℕ,
+        if good J₀ then
+          C / Real.sqrt (1 + s) * envTerm (1 + s) c (s / 4) J₀
+        else 0)
+      ≤ C / Real.sqrt (1 + s) *
+          (Csep * (T / 3 + 1) / (s' / 10) * Real.sqrt (1 + s)) := by
+    have hsub : (∑' J₀ : ℕ,
+          if good J₀ then
+            C / Real.sqrt (1 + s) * envTerm (1 + s) c (s / 4) J₀
+          else 0)
+        = C / Real.sqrt (1 + s) *
+            ∑' J₀ : {J₀ : ℕ // good J₀},
+              envTerm (1 + s) c (s / 4) J₀ := by
+      rw [← tsum_mul_left]
+      refine Eq.trans (tsum_subtype_eq_of_support_subset
+        (s := {J₀ : ℕ | good J₀})
+        (f := fun J₀ : ℕ => if good J₀ then
+          C / Real.sqrt (1 + s) * envTerm (1 + s) c (s / 4) J₀
+          else 0) ?_).symm ?_
+      · intro J₀ hJ₀
+        by_contra hg
+        exact hJ₀ (if_neg hg)
+      · exact tsum_congr (fun x => if_pos x.2)
+    rw [hsub]
+    refine mul_le_mul_of_nonneg_left ?_ (by positivity)
+    refine le_trans ?_ htarget_le
+    -- injection into candidate intervals
+    set φ : {J₀ : ℕ // good J₀} → S × ℕ := fun J₀ =>
+      (⟨(Classical.choose J₀.2).1,
+        ⟨Classical.choose J₀.2,
+          (Classical.choose_spec J₀.2).1, rfl⟩⟩,
+       (j + J₀.1 + J₁) - (Classical.choose J₀.2).1) with hφdef
+    have hφ_spec : ∀ J₀ : {J₀ : ℕ // good J₀},
+        (Classical.choose J₀.2) ∈ Cand n ξ Δ s' T ∧
+        (Classical.choose J₀.2).1 ≤ j + J₀.1 + J₁ ∧
+        ((j + J₀.1 + J₁ : ℕ) : ℝ) - (Classical.choose J₀.2).1
+          ≤ T / 3 := by
+      intro J₀
+      obtain ⟨hcand, h1, h2⟩ := Classical.choose_spec J₀.2
+      refine ⟨hcand, h1, ?_⟩
+      push_cast
+      push_cast at h2
+      linarith [h2]
+    refine Summable.tsum_le_tsum_of_inj φ ?_ ?_ ?_ ?_ htarget_sum
+    · intro a b h
+      obtain ⟨-, ha1, -⟩ := hφ_spec a
+      obtain ⟨-, hb1, -⟩ := hφ_spec b
+      have hrt : (φ a).1.1 + (φ a).2 = (φ b).1.1 + (φ b).2 := by
+        rw [h]
+      simp only [hφdef] at hrt
+      have ea : (Classical.choose a.2).1 +
+          ((j + a.1 + J₁) - (Classical.choose a.2).1)
+          = j + a.1 + J₁ := Nat.add_sub_cancel' ha1
+      have eb : (Classical.choose b.2).1 +
+          ((j + b.1 + J₁) - (Classical.choose b.2).1)
+          = j + b.1 + J₁ := Nat.add_sub_cancel' hb1
+      rw [ea, eb] at hrt
+      exact Subtype.ext (by omega)
+    · intro q _
+      split_ifs
+      · exact envTerm_nonneg _ _ _ _
+      · exact le_rfl
+    · intro J₀
+      obtain ⟨-, h1, h2⟩ := hφ_spec J₀
+      have ht : (j + J₀.1 + J₁) - (Classical.choose J₀.2).1
+          ≤ ⌊T / 3⌋₊ := by
+        apply Nat.le_floor
+        have e : (((j + J₀.1 + J₁) -
+            (Classical.choose J₀.2).1 : ℕ) : ℝ)
+            = ((j + J₀.1 + J₁ : ℕ) : ℝ) -
+              (Classical.choose J₀.2).1 := by
+          rw [Nat.cast_sub h1]
+        rw [e]
+        exact h2
+      show envTerm (1 + s) c (s / 4) J₀.1 ≤
+        if (φ J₀).2 ≤ ⌊T / 3⌋₊ then
+          envTerm (1 + s) c a' ((φ J₀).1.1 + (φ J₀).2) else 0
+      simp only [hφdef]
+      rw [if_pos ht]
+      unfold envTerm
+      congr 2
+      have ea : (Classical.choose J₀.2).1 +
+          ((j + J₀.1 + J₁) - (Classical.choose J₀.2).1)
+          = j + J₀.1 + J₁ := Nat.add_sub_cancel' h1
+      rw [ea]
+      have e : c * ((j + J₀.1 + J₁ : ℕ) - a') =
+          c * ((J₀.1 : ℝ) - s / 4) := by
+        rw [ha'def]
+        push_cast
+        ring
+      rw [e]
+    · exact (envTerm_summable_subtype hc0 hc1 h1s (s / 4)
+        {J₀ : ℕ | good J₀})
+  -- assemble
+  calc (∑' us : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧
+            mainEvent n ξ j l s s' T D us ws
+        then (us.map (fun v => holdProb v.1 v.2)).prod else 0)
+      = ∑' us : List (ℕ × ℕ),
+          if firstPassIdx s us = some us.length ∧ cond us.sum
+          then (us.map (fun v => holdProb v.1 v.2)).prod else 0 :=
+        tsum_congr (fun us => by rw [hmain_iff us])
+    _ ≤ ∑' p : ℕ × ℕ,
+          if cond p then firstPassProb s p.1 p.2 else 0 :=
+        firstPass_event_le s cond
+    _ = ∑' J₀ : ℕ, ∑' L₀ : ℕ,
+          if cond (J₀, L₀) then firstPassProb s J₀ L₀ else 0 :=
+        hfcond_sum.tsum_prod' (fun J₀ =>
+          hfcond_sum.comp_injective
+            (i := fun L₀ : ℕ => (J₀, L₀))
+            (fun a b h => by simpa using congrArg Prod.snd h))
+    _ ≤ ∑' J₀ : ℕ,
+          if good J₀ then
+            C / Real.sqrt (1 + s) * envTerm (1 + s) c (s / 4) J₀
+          else 0 :=
+        Summable.tsum_le_tsum hinner
+          (hfcond_sum.hasSum.prod_fiberwise
+            (fun J₀ => (hfcond_sum.prod_factor J₀).hasSum)).summable
+          hgJ_sum
+    _ ≤ C / Real.sqrt (1 + s) *
+          (Csep * (T / 3 + 1) / (s' / 10) * Real.sqrt (1 + s)) :=
+        hJ_le
+    _ = 10 * C * Csep * (T / 3 + 1) / s' := by
+        field_simp
+    _ ≤ 10 * C * Csep * (T + 1) / s' := by
+        have hs'0 : (0 : ℝ) < s' := by linarith
+        have hCC : (0 : ℝ) ≤ 10 * C * Csep := by positivity
+        have hmul := mul_le_mul_of_nonneg_left
+          (show T / 3 + 1 ≤ T + 1 by linarith) hCC
+        exact div_le_div_of_nonneg_right hmul hs'0.le
+
+/-- Main-term bound: split-tsum of the main event is `≪ (T+1)/s'`,
+uniformly in `p` (condition on `ws`, apply `main_fixed_ws_le`,
+`ws` mass at length `p` is `1`). -/
+lemma main_term_bound :
+    ∃ C₃ : ℝ, 0 < C₃ ∧
+    ∀ (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+      (Δ : ℕ × ℤ × ℝ) (s p : ℕ) (s' T : ℝ),
+      ξ.val % 3 ≠ 0 → Δ ∈ cornerSet n ξ →
+      (j, l) ∈ triangle Δ.1 Δ.2.1 Δ.2.2 →
+      (s : ℝ) = (Δ.2.1 : ℝ) - l → 1000 ≤ s →
+      10 ≤ s' → T ≤ s' / 100 → T ≤ s / 8 → 0 ≤ T →
+      s' / 10 ≤ Real.sqrt (1 + s) →
+      (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+            mainEvent n ξ j l s s' T
+              ((s : ℝ) / (Real.log ((s : ℝ) + 2)) ^ 2) us ws
+        then (us.map (fun v => holdProb v.1 v.2)).prod *
+          (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+      ≤ C₃ * (T + 1) / s' := by
+  obtain ⟨C₃, hC₃, hfixed⟩ := main_fixed_ws_le
+  refine ⟨C₃, hC₃, ?_⟩
+  intro n ξ j l Δ s p s' T hξ hΔ hmem hs_eq hs1000 hs' hT100 hTs
+    hT0 hsep_sqrt
+  classical
+  set D : ℝ := (s : ℝ) / (Real.log ((s : ℝ) + 2)) ^ 2 with hDdef
+  set f : List (ℕ × ℕ) × List (ℕ × ℕ) → ℝ := fun q =>
+    if firstPassIdx s q.1 = some q.1.length ∧ q.2.length = p ∧
+        mainEvent n ξ j l s s' T D q.1 q.2
+    then (q.1.map (fun v => holdProb v.1 v.2)).prod *
+      (q.2.map (fun v => holdProb v.1 v.2)).prod else 0 with hfdef
+  have hf_apply : ∀ q, f q =
+      if firstPassIdx s q.1 = some q.1.length ∧ q.2.length = p ∧
+          mainEvent n ξ j l s s' T D q.1 q.2
+      then (q.1.map (fun v => holdProb v.1 v.2)).prod *
+        (q.2.map (fun v => holdProb v.1 v.2)).prod else 0 :=
+    fun q => rfl
+  have hf_sum : Summable f := by
+    refine Summable.of_nonneg_of_le (fun q => ?_) (fun q => ?_)
+      (summable_firstPass_split_pair s p (fun _ => True))
+    · rw [hf_apply]
+      split_ifs
+      · exact mul_nonneg (holdProb_prod_nonneg _)
+          (holdProb_prod_nonneg _)
+      · exact le_rfl
+    · rw [hf_apply]
+      split_ifs with h1 h2
+      · exact le_rfl
+      · exact absurd ⟨h1.1, h1.2.1, trivial⟩ h2
+      · exact mul_nonneg (holdProb_prod_nonneg _)
+          (holdProb_prod_nonneg _)
+      · exact le_rfl
+  have hswap : (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+        f (us, ws))
+      = ∑' ws : List (ℕ × ℕ), ∑' us : List (ℕ × ℕ), f (us, ws) := by
+    calc (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ), f (us, ws))
+        = ∑' q : List (ℕ × ℕ) × List (ℕ × ℕ), f q :=
+          (hf_sum.tsum_prod' (fun us =>
+            hf_sum.comp_injective
+              (i := fun ws : List (ℕ × ℕ) => (us, ws))
+              (fun a b h => by simpa using congrArg Prod.snd h))).symm
+      _ = ∑' q : List (ℕ × ℕ) × List (ℕ × ℕ), f q.swap :=
+          ((Equiv.prodComm _ _).tsum_eq f).symm
+      _ = ∑' ws : List (ℕ × ℕ), ∑' us : List (ℕ × ℕ), f (us, ws) :=
+          (hf_sum.comp_injective
+            (i := fun q : List (ℕ × ℕ) × List (ℕ × ℕ) => q.swap)
+            (fun a b h => by
+              have := congrArg Prod.swap h
+              simpa using this)).tsum_prod' (fun ws =>
+            (hf_sum.comp_injective
+              (i := fun q : List (ℕ × ℕ) × List (ℕ × ℕ) => q.swap)
+              (fun a b h => by
+                have := congrArg Prod.swap h
+                simpa using this)).comp_injective
+              (i := fun us : List (ℕ × ℕ) => (ws, us))
+              (fun a b h => by simpa using congrArg Prod.snd h))
+  have hinner : ∀ ws : List (ℕ × ℕ),
+      (∑' us : List (ℕ × ℕ), f (us, ws))
+      ≤ C₃ * (T + 1) / s' *
+          (if ws.length = p
+           then (ws.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+    intro ws
+    by_cases hlen : ws.length = p
+    · rw [if_pos hlen]
+      have heq : (∑' us : List (ℕ × ℕ), f (us, ws))
+          = (ws.map (fun v => holdProb v.1 v.2)).prod *
+            ∑' us : List (ℕ × ℕ),
+              if firstPassIdx s us = some us.length ∧
+                  mainEvent n ξ j l s s' T D us ws
+              then (us.map (fun v => holdProb v.1 v.2)).prod
+              else 0 := by
+        rw [← tsum_mul_left]
+        refine tsum_congr (fun us => ?_)
+        rw [hf_apply]
+        by_cases h : firstPassIdx s us = some us.length ∧
+            mainEvent n ξ j l s s' T D us ws
+        · rw [if_pos ⟨h.1, hlen, h.2⟩, if_pos h]
+          ring
+        · rw [if_neg (fun hh => h ⟨hh.1, hh.2.2⟩), if_neg h,
+            mul_zero]
+      rw [heq]
+      have hle := mul_le_mul_of_nonneg_left
+        (hfixed n ξ j l Δ s s' T ws hξ hΔ hmem hs_eq hs1000
+          hs' hT100 hTs hT0 hsep_sqrt)
+        (holdProb_prod_nonneg ws)
+      refine hle.trans_eq ?_
+      ring
+    · rw [if_neg hlen, mul_zero]
+      refine le_of_eq ?_
+      refine tsum_congr (fun us => ?_) |>.trans tsum_zero
+      rw [hf_apply, if_neg (fun h => hlen h.2.1)]
+  calc (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+            mainEvent n ξ j l s s' T D us ws
+        then (us.map (fun v => holdProb v.1 v.2)).prod *
+          (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+      = ∑' ws : List (ℕ × ℕ), ∑' us : List (ℕ × ℕ), f (us, ws) :=
+        hswap
+    _ ≤ ∑' ws : List (ℕ × ℕ), C₃ * (T + 1) / s' *
+          (if ws.length = p
+           then (ws.map (fun v => holdProb v.1 v.2)).prod else 0) :=
+        Summable.tsum_le_tsum hinner
+          (by
+            have hswap_sum : Summable (f ∘ Prod.swap) :=
+              hf_sum.comp_injective
+                (i := fun q : List (ℕ × ℕ) × List (ℕ × ℕ) => q.swap)
+                (fun a b h => by
+                  have := congrArg Prod.swap h
+                  simpa using this)
+            have hfib := (hswap_sum.hasSum.prod_fiberwise
+              (fun ws => (hswap_sum.prod_factor ws).hasSum)).summable
+            exact hfib.congr (fun ws => rfl))
+          ((holdProb_list_mass p).1.mul_left _)
+    _ = C₃ * (T + 1) / s' := by
+        rw [tsum_mul_left, (holdProb_list_mass p).2, mul_one]
+
+/-- A positive power of `m` eventually exceeds any fixed constant. -/
+lemma exists_nat_rpow_ge (K : ℝ) {y : ℝ} (hy : 0 < y) :
+    ∃ M₀ : ℕ, ∀ m : ℕ, M₀ ≤ m → K ≤ (m : ℝ) ^ y := by
+  obtain ⟨M₀, hM₀⟩ := Filter.tendsto_atTop_atTop.mp
+    ((tendsto_rpow_atTop hy).comp tendsto_natCast_atTop_atTop) K
+  exact ⟨M₀, fun m hm => hM₀ m hm⟩
+
+/-- Crude logarithmic bound at exponent `1/10`. -/
+lemma log_le_ten_rpow {x : ℝ} (hx : 0 ≤ x) :
+    Real.log x ≤ 10 * x ^ ((1 : ℝ) / 10) := by
+  have h := Real.log_le_rpow_div hx (show (0 : ℝ) < 1 / 10 by norm_num)
+  calc Real.log x ≤ x ^ ((1 : ℝ) / 10) / (1 / 10) := h
+    _ = 10 * x ^ ((1 : ℝ) / 10) := by ring
+
+/-- Crude logarithmic bound at exponent `1/8`. -/
+lemma log_le_eight_rpow {x : ℝ} (hx : 0 ≤ x) :
+    Real.log x ≤ 8 * x ^ ((1 : ℝ) / 8) := by
+  have h := Real.log_le_rpow_div hx (show (0 : ℝ) < 1 / 8 by norm_num)
+  calc Real.log x ≤ x ^ ((1 : ℝ) / 8) / (1 / 8) := h
+    _ = 8 * x ^ ((1 : ℝ) / 8) := by ring
+
+/-- From `s > x / log²x` and `x` large, extract the polynomial
+lower bounds used in the assembly regime. -/
+lemma assembly_s_bounds {x s : ℝ} (hx0 : 0 ≤ x)
+    (hx45 : (10 : ℝ) ^ 11 ≤ x ^ ((4 : ℝ) / 5))
+    (hx15 : (100 : ℝ) ≤ x ^ ((1 : ℝ) / 5))
+    (hs : x / (Real.log x) ^ 2 < s) :
+    x ^ ((4 : ℝ) / 5) / 100 < s ∧ (10 : ℝ) ^ 9 < s ∧
+      x ^ ((2 : ℝ) / 5) / 10 < Real.sqrt s := by
+  have hx : 0 < x := by
+    rcases eq_or_lt_of_le hx0 with h | h
+    · rw [← h] at hx45
+      simp at hx45
+      norm_num at hx45
+    · exact h
+  have hx1 : (1 : ℝ) < x := by
+    by_contra h
+    push_neg at h
+    have hle : x ^ ((1 : ℝ) / 5) ≤ 1 :=
+      Real.rpow_le_one hx0 h (by norm_num)
+    linarith
+  have hlog : 0 < Real.log x := Real.log_pos hx1
+  have hlog2 : (Real.log x) ^ 2 ≤ 100 * x ^ ((1 : ℝ) / 5) := by
+    have h := log_le_ten_rpow hx0
+    have hsq : (Real.log x) ^ 2 ≤
+        (10 * x ^ ((1 : ℝ) / 10)) ^ 2 :=
+      pow_le_pow_left₀ hlog.le h 2
+    have hpow : (x ^ ((1 : ℝ) / 10)) ^ 2 = x ^ ((1 : ℝ) / 5) := by
+      rw [← Real.rpow_natCast, ← Real.rpow_mul hx0]
+      norm_num
+    calc (Real.log x) ^ 2 ≤ (10 * x ^ ((1 : ℝ) / 10)) ^ 2 := hsq
+      _ = 100 * x ^ ((1 : ℝ) / 5) := by rw [mul_pow, hpow]; norm_num
+  have hmain : x ^ ((4 : ℝ) / 5) / 100 < s := by
+    have hdiv : x ^ ((4 : ℝ) / 5) / 100 ≤
+        x / (Real.log x) ^ 2 := by
+      rw [div_le_div_iff₀ (by norm_num) (by positivity)]
+      have hsplit : x = x ^ ((1 : ℝ) / 5) * x ^ ((4 : ℝ) / 5) := by
+        rw [← Real.rpow_add hx]
+        norm_num
+      calc x ^ ((4 : ℝ) / 5) * (Real.log x) ^ 2
+          ≤ x ^ ((4 : ℝ) / 5) * (100 * x ^ ((1 : ℝ) / 5)) :=
+            mul_le_mul_of_nonneg_left hlog2 (by positivity)
+        _ = x * 100 := by
+            conv_rhs => rw [hsplit]
+            ac_rfl
+    exact lt_of_le_of_lt hdiv hs
+  refine ⟨hmain, by linarith, ?_⟩
+  have hsqrt : Real.sqrt (x ^ ((4 : ℝ) / 5) / 100) =
+      x ^ ((2 : ℝ) / 5) / 10 := by
+    rw [Real.sqrt_eq_iff_mul_self_eq (by positivity) (by positivity)]
+    have hpow : (x ^ ((2 : ℝ) / 5)) ^ 2 = x ^ ((4 : ℝ) / 5) := by
+      rw [← Real.rpow_natCast, ← Real.rpow_mul hx0]
+      norm_num
+    calc x ^ ((4 : ℝ) / 5) / 100
+        = (x ^ ((2 : ℝ) / 5)) ^ 2 / 10 ^ 2 := by rw [hpow]; norm_num
+      _ = (x ^ ((2 : ℝ) / 5) / 10) * (x ^ ((2 : ℝ) / 5) / 10) := by
+          ring
+  rw [← hsqrt]
+  exact Real.sqrt_lt_sqrt (by positivity) hmain
+
+/-- For large `s`, both `s/log²(s+2)` and `s/log⁴(s+2)` are at
+least a constant multiple of `√s`. -/
+lemma assembly_DK_bounds {s : ℝ} (hs : (10 : ℝ) ^ 9 ≤ s) :
+    Real.sqrt s ≤ s / (Real.log (s + 2)) ^ 2 ∧
+      Real.sqrt s / 8192 ≤ s / (Real.log (s + 2)) ^ 4 := by
+  have hspos : 0 < s := by positivity
+  have hlogpos : 0 < Real.log (s + 2) :=
+    Real.log_pos (by linarith)
+  have hlog := log_le_eight_rpow (show (0:ℝ) ≤ s + 2 by linarith)
+  have hlog2 : (Real.log (s + 2)) ^ 2 ≤
+      64 * (s + 2) ^ ((1 : ℝ) / 4) := by
+    have h := pow_le_pow_left₀ hlogpos.le hlog 2
+    have hpow : ((s + 2) ^ ((1 : ℝ) / 8)) ^ 2 =
+        (s + 2) ^ ((1 : ℝ) / 4) := by
+      rw [← Real.rpow_natCast, ← Real.rpow_mul (by linarith)]
+      norm_num
+    calc (Real.log (s + 2)) ^ 2
+        ≤ (8 * (s + 2) ^ ((1 : ℝ) / 8)) ^ 2 := h
+      _ = 64 * (s + 2) ^ ((1 : ℝ) / 4) := by
+          rw [mul_pow, hpow]; norm_num
+  have hquarter : (s + 2) ^ ((1 : ℝ) / 4) ≤
+      2 * s ^ ((1 : ℝ) / 4) := by
+    calc (s + 2) ^ ((1 : ℝ) / 4) ≤ (16 * s) ^ ((1 : ℝ) / 4) :=
+          Real.rpow_le_rpow (by linarith) (by linarith) (by norm_num)
+      _ = 2 * s ^ ((1 : ℝ) / 4) := by
+          rw [Real.mul_rpow (by norm_num) hspos.le]
+          congr 1
+          rw [show (16 : ℝ) = 2 ^ 4 by norm_num,
+            ← Real.rpow_natCast, ← Real.rpow_mul (by norm_num)]
+          norm_num
+  have hsquarter : (128 : ℝ) ≤ s ^ ((1 : ℝ) / 4) := by
+    calc (128 : ℝ) = ((128 : ℝ) ^ 4) ^ ((1 : ℝ) / 4) := by
+          rw [← Real.rpow_natCast, ← Real.rpow_mul (by norm_num)]
+          norm_num
+      _ ≤ s ^ ((1 : ℝ) / 4) :=
+          Real.rpow_le_rpow (by positivity)
+            (by norm_num; linarith) (by norm_num)
+  have hlog2sqrt : (Real.log (s + 2)) ^ 2 ≤ Real.sqrt s := by
+    calc (Real.log (s + 2)) ^ 2 ≤ 64 * (s + 2) ^ ((1 : ℝ) / 4) :=
+          hlog2
+      _ ≤ 128 * s ^ ((1 : ℝ) / 4) := by linarith
+      _ ≤ s ^ ((1 : ℝ) / 4) * s ^ ((1 : ℝ) / 4) :=
+          mul_le_mul_of_nonneg_right hsquarter (by positivity)
+      _ = Real.sqrt s := by
+          rw [← Real.rpow_add hspos, Real.sqrt_eq_rpow]; norm_num
+  have hlog4 : (Real.log (s + 2)) ^ 4 ≤ 8192 * Real.sqrt s := by
+    have hsqrt2 : Real.sqrt (s + 2) ≤ 2 * Real.sqrt s := by
+      calc Real.sqrt (s + 2) ≤ Real.sqrt (4 * s) :=
+            Real.sqrt_le_sqrt (by linarith)
+        _ = 2 * Real.sqrt s := by
+            rw [Real.sqrt_mul (by norm_num)]
+            norm_num [Real.sqrt_eq_cases]
+    calc (Real.log (s + 2)) ^ 4 = ((Real.log (s + 2)) ^ 2) ^ 2 := by
+          ring
+      _ ≤ (64 * (s + 2) ^ ((1 : ℝ) / 4)) ^ 2 :=
+          pow_le_pow_left₀ (by positivity) hlog2 2
+      _ = 4096 * Real.sqrt (s + 2) := by
+          have hpow : ((s + 2) ^ ((1 : ℝ) / 4)) ^ 2 =
+              Real.sqrt (s + 2) := by
+            rw [← Real.rpow_natCast,
+              ← Real.rpow_mul (by linarith), Real.sqrt_eq_rpow]
+            norm_num
+          rw [mul_pow, hpow]; norm_num
+      _ ≤ 8192 * Real.sqrt s := by linarith
+  constructor
+  · calc Real.sqrt s = s / Real.sqrt s := Real.div_sqrt.symm
+      _ ≤ s / (Real.log (s + 2)) ^ 2 :=
+          div_le_div_of_nonneg_left hspos.le (by positivity)
+            hlog2sqrt
+  · calc Real.sqrt s / 8192 = s / (8192 * Real.sqrt s) := by
+          rw [div_eq_div_iff (by norm_num) (by positivity)]
+          nlinarith [Real.mul_self_sqrt hspos.le]
+      _ ≤ s / (Real.log (s + 2)) ^ 4 :=
+          div_le_div_of_nonneg_left hspos.le (by positivity) hlog4
+
+/-- Split-tsum monotonicity where the implication may use the
+first-passage and length conditions. -/
+lemma split_event_mono_of (s p : ℕ)
+    (P Q : List (ℕ × ℕ) → List (ℕ × ℕ) → Prop)
+    [∀ us ws, Decidable (P us ws)] [∀ us ws, Decidable (Q us ws)]
+    (h : ∀ us ws, firstPassIdx s us = some us.length →
+      ws.length = p → P us ws → Q us ws) :
+    (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+      if firstPassIdx s us = some us.length ∧ ws.length = p ∧ P us ws
+      then (us.map (fun v => holdProb v.1 v.2)).prod *
+        (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+    ≤ ∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+      if firstPassIdx s us = some us.length ∧ ws.length = p ∧ Q us ws
+      then (us.map (fun v => holdProb v.1 v.2)).prod *
+        (ws.map (fun v => holdProb v.1 v.2)).prod else 0 := by
+  have hmono := split_event_mono s p
+    (fun us ws => firstPassIdx s us = some us.length ∧
+      ws.length = p ∧ P us ws)
+    (fun us ws => firstPassIdx s us = some us.length ∧
+      ws.length = p ∧ Q us ws)
+    (fun us ws hus => ⟨hus.1, hus.2.1, h us ws hus.1 hus.2.1 hus.2.2⟩)
+  have heq : ∀ (R : List (ℕ × ℕ) → List (ℕ × ℕ) → Prop)
+      [∀ us ws, Decidable (R us ws)],
+      (∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧ ws.length = p ∧
+            (firstPassIdx s us = some us.length ∧ ws.length = p ∧
+              R us ws)
+        then (us.map (fun v => holdProb v.1 v.2)).prod *
+          (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+      = ∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+        if firstPassIdx s us = some us.length ∧ ws.length = p ∧ R us ws
+        then (us.map (fun v => holdProb v.1 v.2)).prod *
+          (ws.map (fun v => holdProb v.1 v.2)).prod else 0 := by
+    intro R _instR
+    refine tsum_congr fun us => tsum_congr fun ws => ?_
+    by_cases hcond : firstPassIdx s us = some us.length ∧
+        ws.length = p ∧ R us ws
+    · rw [if_pos hcond, if_pos ⟨hcond.1, hcond.2.1, hcond⟩]
+    · rw [if_neg hcond, if_neg]
+      rintro ⟨-, -, hR⟩
+      exact hcond hR
+  rwa [heq P, heq Q] at hmono
+
+/-- Exponential decay dominates the reciprocal. -/
+lemma exp_neg_le_inv {y : ℝ} (hy : 0 < y) :
+    Real.exp (-y) ≤ 1 / y := by
+  have h : y ≤ Real.exp y := by
+    have := Real.add_one_le_exp y
+    linarith
+  calc Real.exp (-y) = 1 / Real.exp y := by
+        rw [Real.exp_neg, one_div]
+    _ ≤ 1 / y := one_div_le_one_div_of_le hy h
+
+set_option maxHeartbeats 3200000 in
+/-- Lemma 7.10 (large triangles are rarely encountered shortly after
+a lengthy crossing): starting deep inside `Δ ∈ cornerSet`
+(`s = l_Δ - l > m/log²m`, `m = n/2 - j`), after the first-passage
+time `k` for `s`, the probability that the point after `k + p` steps
+lies in a triangle of size `≥ s'` is `≪_A (1+p)/s' + exp(-c_A(1+p))`,
+uniformly in `n, ξ`. Paths end exactly at `k + p` (genuine
+probability, no free tails). -/
+theorem lemma_7_10 :
+    ∀ A : ℝ, 1 ≤ A →
+    ∃ C c : ℝ, ∃ M₀ : ℕ, 0 < C ∧ 0 < c ∧
+    ∀ (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+      (Δ : ℕ × ℤ × ℝ) (p : ℕ) (s' : ℝ),
+      ξ.val % 3 ≠ 0 →
+      Δ ∈ cornerSet n ξ →
+      (j, l) ∈ triangle Δ.1 Δ.2.1 Δ.2.2 →
+      let m : ℕ := n / 2 - j
+      let s : ℤ := Δ.2.1 - l
+      M₀ ≤ m →
+      (m : ℝ) / (Real.log m) ^ 2 < (s : ℝ) →
+      1 ≤ s' → s' ≤ (m : ℝ) ^ (0.4 : ℝ) →
       (∑' vs : List (ℕ × ℕ),
-        if inBigTriangleAfter T s p s' j l vs
+        if ∃ k, firstPassIdx s.toNat vs = some k ∧ vs.length = k + p ∧
+            ∃ Δ' ∈ cornerSet n ξ, s' ≤ Δ'.2.2 ∧
+            ∃ q, (pathPoints j l vs)[k + p - 1]? = some q ∧
+              q ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2
         then ((vs.map (fun v => holdProb v.1 v.2)).prod)
         else 0)
         ≤ C * (1 + p) / s' + Real.exp (-c * (1 + p)) := by
-  sorry
+  intro A hA
+  obtain ⟨C₁, c₁, C₂, c₂, hC₁, hc₁, hC₂, hc₂, hexc⟩ :=
+    exceptional_bound
+  obtain ⟨C₃, hC₃, hmain⟩ := main_term_bound
+  obtain ⟨M₁, hM₁⟩ := exists_nat_rpow_ge ((10 : ℝ) ^ 11)
+    (y := (4 : ℝ) / 5) (by norm_num)
+  obtain ⟨M₂, hM₂⟩ := exists_nat_rpow_ge (100 : ℝ)
+    (y := (1 : ℝ) / 5) (by norm_num)
+  set B : ℝ := max 64 (2 * |Real.log C₁| / c₁ + 1) with hBdef
+  have hB64 : (64 : ℝ) ≤ B := le_max_left _ _
+  have hBpos : 0 < B := by linarith
+  have hA2 : (1 : ℝ) ≤ A ^ 2 := by nlinarith
+  set c : ℝ := c₁ * B * A ^ 2 / 2 with hcdef
+  have hcpos : 0 < c := by
+    rw [hcdef]; positivity
+  have hclog : Real.log C₁ ≤ c := by
+    have hBge : 2 * Real.log C₁ / c₁ ≤ B := by
+      calc 2 * Real.log C₁ / c₁
+          ≤ 2 * |Real.log C₁| / c₁ := by
+            gcongr
+            exact le_abs_self _
+        _ ≤ 2 * |Real.log C₁| / c₁ + 1 := by linarith
+        _ ≤ B := le_max_right _ _
+    rw [hcdef]
+    have h1 : Real.log C₁ ≤ c₁ * B / 2 := by
+      rw [div_le_iff₀ hc₁] at hBge
+      linarith
+    calc Real.log C₁ ≤ c₁ * B / 2 := h1
+      _ ≤ c₁ * B * A ^ 2 / 2 := by
+          have h := mul_le_mul_of_nonneg_left hA2
+            (show (0:ℝ) ≤ c₁ * B / 2 by positivity)
+          calc c₁ * B / 2 = (c₁ * B / 2) * 1 := by ring
+            _ ≤ (c₁ * B / 2) * A ^ 2 := h
+            _ = c₁ * B * A ^ 2 / 2 := by ring
+  set Cdev : ℝ := 81920 * C₂ / c₂ with hCdevdef
+  have hCdevpos : 0 < Cdev := by rw [hCdevdef]; positivity
+  set C : ℝ := 100 * B * A ^ 2 + C₃ * (B * A ^ 2 + 1) + Cdev with hCdef
+  have hCpos : 0 < C := by
+    rw [hCdef]
+    positivity
+  refine ⟨C, c, max (max M₁ M₂) 2, hCpos, hcpos, ?_⟩
+  intro n ξ j l Δ p s' hξ hΔ hmem m s hm hs hs'1 hs'le
+  have hm1 : (10 : ℝ) ^ 11 ≤ (m : ℝ) ^ ((4 : ℝ) / 5) :=
+    hM₁ m (le_trans (le_trans (le_max_left M₁ M₂)
+      (le_max_left _ _)) hm)
+  have hm2 : (100 : ℝ) ≤ (m : ℝ) ^ ((1 : ℝ) / 5) :=
+    hM₂ m (le_trans (le_trans (le_max_right M₁ M₂)
+      (le_max_left _ _)) hm)
+  have hmge2 : 2 ≤ m := le_trans (le_max_right _ _) hm
+  set sNat : ℕ := s.toNat with hsNatdef
+  have hsposR : 0 < (s : ℝ) := by
+    have hnonneg : (0:ℝ) ≤ (m : ℝ) / (Real.log m) ^ 2 :=
+      div_nonneg (by positivity) (by positivity)
+    linarith
+  have hspos : 0 < s := by exact_mod_cast hsposR
+  have hsNatR : (sNat : ℝ) = (s : ℝ) := by
+    rw [hsNatdef]
+    exact_mod_cast Int.toNat_of_nonneg hspos.le
+  have hsNat_eq : (sNat : ℝ) = (Δ.2.1 : ℝ) - l := by
+    have hsdef : s = Δ.2.1 - l := rfl
+    rw [hsNatR, hsdef]
+    push_cast
+    ring
+  obtain ⟨hs_pow, hs_big, hs_sqrt⟩ := assembly_s_bounds
+    (x := (m : ℝ)) (s := (sNat : ℝ)) (by positivity) hm1 hm2
+    (by rw [hsNatR]; exact hs)
+  rw [show (0.4 : ℝ) = 2 / 5 by norm_num] at hs'le
+  have hs'pos : 0 < s' := by linarith
+  set q : ℝ := 1 + (p : ℝ) with hqdef
+  have hq1 : (1 : ℝ) ≤ q := by
+    rw [hqdef]
+    have : (0:ℝ) ≤ p := by positivity
+    linarith
+  have hqpos : 0 < q := by linarith
+  set P : List (ℕ × ℕ) → Prop := fun vs =>
+    ∃ Δ' ∈ cornerSet n ξ, s' ≤ Δ'.2.2 ∧
+      ∃ q0, (pathPoints j l vs)[vs.length - 1]? = some q0 ∧
+        q0 ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2 with hPdef
+  have hLHS_eq :
+      (∑' vs : List (ℕ × ℕ),
+        if ∃ k, firstPassIdx sNat vs = some k ∧ vs.length = k + p ∧
+            ∃ Δ' ∈ cornerSet n ξ, s' ≤ Δ'.2.2 ∧
+            ∃ q0, (pathPoints j l vs)[k + p - 1]? = some q0 ∧
+              q0 ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2
+        then ((vs.map (fun v => holdProb v.1 v.2)).prod)
+        else 0)
+      = ∑' vs : List (ℕ × ℕ),
+        if ∃ k, firstPassIdx sNat vs = some k ∧ vs.length = k + p ∧
+            P vs
+        then ((vs.map (fun v => holdProb v.1 v.2)).prod)
+        else 0 := by
+    refine tsum_congr fun vs => ?_
+    by_cases hcond : ∃ k, firstPassIdx sNat vs = some k ∧
+        vs.length = k + p ∧
+        ∃ Δ' ∈ cornerSet n ξ, s' ≤ Δ'.2.2 ∧
+          ∃ q0, (pathPoints j l vs)[k + p - 1]? = some q0 ∧
+            q0 ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2
+    · rw [if_pos hcond, if_pos]
+      obtain ⟨k, hk, hlen, Δ', hΔ', hσ, q0, hq0, hqmem⟩ := hcond
+      refine ⟨k, hk, hlen, ?_⟩
+      rw [hPdef]
+      exact ⟨Δ', hΔ', hσ, q0, by rw [hlen]; exact hq0, hqmem⟩
+    · rw [if_neg hcond, if_neg]
+      rintro ⟨k, hk, hlen, hP⟩
+      apply hcond
+      rw [hPdef] at hP
+      obtain ⟨Δ', hΔ', hσ, q0, hq0, hqmem⟩ := hP
+      exact ⟨k, hk, hlen, Δ', hΔ', hσ, q0,
+        by rw [← hlen]; exact hq0, hqmem⟩
+  have hLHS_le_one :
+      (∑' vs : List (ℕ × ℕ),
+        if ∃ k, firstPassIdx sNat vs = some k ∧ vs.length = k + p ∧
+            ∃ Δ' ∈ cornerSet n ξ, s' ≤ Δ'.2.2 ∧
+            ∃ q0, (pathPoints j l vs)[k + p - 1]? = some q0 ∧
+              q0 ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2
+        then ((vs.map (fun v => holdProb v.1 v.2)).prod)
+        else 0) ≤ 1 := by
+    rw [hLHS_eq]
+    exact firstPass_tsum_le_one sNat p P
+  by_cases htriv : s' ≤ 100 * B * A ^ 2 * q
+  · have hCge : 100 * B * A ^ 2 ≤ C := by
+      rw [hCdef]
+      nlinarith [hC₃, hCdevpos, hBpos,
+        show (0:ℝ) < A ^ 2 by positivity]
+    have h1le : (1 : ℝ) ≤ C * q / s' := by
+      rw [le_div_iff₀ hs'pos]
+      calc 1 * s' = s' := by ring
+        _ ≤ 100 * B * A ^ 2 * q := htriv
+        _ ≤ C * q := by
+            have h := mul_le_mul_of_nonneg_right hCge hqpos.le
+            calc 100 * B * A ^ 2 * q
+                = (100 * B * A ^ 2) * q := by ring
+              _ ≤ C * q := h
+    calc (∑' vs : List (ℕ × ℕ),
+          if ∃ k, firstPassIdx sNat vs = some k ∧ vs.length = k + p ∧
+              ∃ Δ' ∈ cornerSet n ξ, s' ≤ Δ'.2.2 ∧
+              ∃ q0, (pathPoints j l vs)[k + p - 1]? = some q0 ∧
+                q0 ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2
+          then ((vs.map (fun v => holdProb v.1 v.2)).prod)
+          else 0) ≤ 1 := hLHS_le_one
+      _ ≤ C * q / s' := h1le
+      _ ≤ C * q / s' + Real.exp (-c * q) :=
+          le_add_of_nonneg_right (Real.exp_pos _).le
+  · push_neg at htriv
+    set T : ℝ := B * A ^ 2 * q with hTdef
+    have hBA64 : (64 : ℝ) ≤ B * A ^ 2 := by
+      calc (64 : ℝ) = 64 * 1 := by ring
+        _ ≤ B * A ^ 2 :=
+            mul_le_mul hB64 hA2 (by norm_num) (by linarith)
+    have hT100 : T ≤ s' / 100 := by
+      rw [hTdef]
+      linarith
+    have hs'10 : (10 : ℝ) ≤ s' := by
+      have hprod : (64 : ℝ) * 1 ≤ (B * A ^ 2) * q :=
+        mul_le_mul hBA64 hq1 (by norm_num) (by linarith)
+      linarith
+    have hsNat1000 : 1000 ≤ sNat := by
+      have h : (1000 : ℝ) ≤ sNat := by
+        have h9 : (1000 : ℝ) ≤ (10 : ℝ) ^ 9 := by norm_num
+        linarith
+      exact_mod_cast h
+    have hm25 : (10000 : ℝ) ≤ (m : ℝ) ^ ((2 : ℝ) / 5) := by
+      calc (10000 : ℝ) = 100 ^ 2 := by norm_num
+        _ ≤ ((m : ℝ) ^ ((1 : ℝ) / 5)) ^ 2 :=
+            pow_le_pow_left₀ (by norm_num) hm2 2
+        _ = (m : ℝ) ^ ((2 : ℝ) / 5) := by
+            rw [← Real.rpow_natCast, ← Real.rpow_mul (by positivity)]
+            norm_num
+    have hTs : T ≤ (sNat : ℝ) / 8 := by
+      have hTle : T ≤ (m : ℝ) ^ ((2 : ℝ) / 5) / 100 := by
+        linarith [hT100, hs'le]
+      have hm45eq : (m : ℝ) ^ ((4 : ℝ) / 5) =
+          (m : ℝ) ^ ((2 : ℝ) / 5) * (m : ℝ) ^ ((2 : ℝ) / 5) := by
+        rw [← Real.rpow_add (by exact_mod_cast (by omega : 0 < m))]
+        norm_num
+      have hprod : 10000 * (m : ℝ) ^ ((2 : ℝ) / 5) ≤
+          (m : ℝ) ^ ((2 : ℝ) / 5) * (m : ℝ) ^ ((2 : ℝ) / 5) :=
+        mul_le_mul_of_nonneg_right hm25 (by positivity)
+      linarith [hs_pow, hTle, hprod, hm45eq]
+    have hsep : s' / 10 ≤ Real.sqrt (1 + (sNat : ℝ)) := by
+      refine le_of_lt ?_
+      calc s' / 10 ≤ (m : ℝ) ^ ((2 : ℝ) / 5) / 10 := by
+            linarith [hs'le]
+        _ < Real.sqrt (sNat : ℝ) := hs_sqrt
+        _ ≤ Real.sqrt (1 + (sNat : ℝ)) :=
+            Real.sqrt_le_sqrt (by
+              have : (0:ℝ) ≤ sNat := by positivity
+              linarith)
+    obtain ⟨hDsqrt, hKsqrt⟩ := assembly_DK_bounds
+      (s := (sNat : ℝ)) hs_big.le
+    have hqle : 6400 * q ≤ (m : ℝ) ^ ((2 : ℝ) / 5) := by
+      have hprod : 64 * q ≤ (B * A ^ 2) * q :=
+        mul_le_mul_of_nonneg_right hBA64 hqpos.le
+      linarith [htriv, hs'le, hprod]
+    have hpD : 4 * (p : ℝ) ≤
+        ((sNat : ℝ) / (Real.log ((sNat : ℝ) + 2)) ^ 2) / 4 := by
+      have hpq : (p : ℝ) ≤ q := by
+        rw [hqdef]
+        have : (0:ℝ) ≤ (1:ℝ) := by norm_num
+        linarith
+      linarith [hDsqrt, hs_sqrt, hqle, hpq]
+    have hmain_bound := hmain n ξ j l Δ sNat p s' T hξ hΔ hmem
+      hsNat_eq hsNat1000 hs'10 hT100 hTs (by rw [hTdef]; positivity)
+      hsep
+    have hexc_bound := hexc sNat (by omega) p A B hA hB64 hpD
+    classical
+    have hsplit_bound :
+        (∑' vs : List (ℕ × ℕ),
+          if ∃ k, firstPassIdx sNat vs = some k ∧ vs.length = k + p ∧
+              ∃ Δ' ∈ cornerSet n ξ, s' ≤ Δ'.2.2 ∧
+              ∃ q0, (pathPoints j l vs)[k + p - 1]? = some q0 ∧
+                q0 ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2
+          then ((vs.map (fun v => holdProb v.1 v.2)).prod)
+          else 0)
+        ≤ C₃ * (T + 1) / s' +
+          (C₁ * Real.exp (-c₁ * B * A ^ 2 * (1 + (p : ℝ))) +
+            C₂ * Real.exp (-c₂ * (sNat : ℝ) /
+              (Real.log ((sNat : ℝ) + 2)) ^ 4)) := by
+      have h1 :
+          (∑' vs : List (ℕ × ℕ),
+            if ∃ k, firstPassIdx sNat vs = some k ∧
+                vs.length = k + p ∧
+                ∃ Δ' ∈ cornerSet n ξ, s' ≤ Δ'.2.2 ∧
+                ∃ q0, (pathPoints j l vs)[k + p - 1]? = some q0 ∧
+                  q0 ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2
+            then ((vs.map (fun v => holdProb v.1 v.2)).prod)
+            else 0)
+          ≤ ∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+            if firstPassIdx sNat us = some us.length ∧
+                ws.length = p ∧
+                (mainEvent n ξ j l sNat s' T
+                    ((sNat : ℝ) /
+                      (Real.log ((sNat : ℝ) + 2)) ^ 2) us ws ∨
+                  ((sNat : ℝ) + B * A ^ 2 * (1 + (p : ℝ)) ≤
+                      (us.sum.2 : ℝ) + (ws.sum.2 : ℝ) ∨
+                    (sNat : ℝ) /
+                        (Real.log ((sNat : ℝ) + 2)) ^ 2 ≤
+                      |(us.sum.1 : ℝ) + (ws.sum.1 : ℝ) -
+                        (sNat : ℝ) / 4|))
+            then (us.map (fun v => holdProb v.1 v.2)).prod *
+              (ws.map (fun v => holdProb v.1 v.2)).prod else 0 := by
+        rw [hLHS_eq, firstPass_tsum_split]
+        refine split_event_mono_of sNat p
+          (fun us ws => P (us ++ ws))
+          (fun us ws => mainEvent n ξ j l sNat s' T
+              ((sNat : ℝ) / (Real.log ((sNat : ℝ) + 2)) ^ 2)
+              us ws ∨
+            ((sNat : ℝ) + B * A ^ 2 * (1 + (p : ℝ)) ≤
+                (us.sum.2 : ℝ) + (ws.sum.2 : ℝ) ∨
+              (sNat : ℝ) / (Real.log ((sNat : ℝ) + 2)) ^ 2 ≤
+                |(us.sum.1 : ℝ) + (ws.sum.1 : ℝ) -
+                  (sNat : ℝ) / 4|)) ?_
+        intro us ws hus hws hP
+        rw [hPdef] at hP
+        obtain ⟨Δ', hΔ', hσ, q0, hq0, hqmem⟩ := hP
+        have hlen : (us ++ ws).length = us.length + p := by
+          simp [hws]
+        have hpos : 1 ≤ us.length + p := by
+          by_contra hlt
+          push_neg at hlt
+          have husnil : us = [] := by
+            cases us with
+            | nil => rfl
+            | cons _ _ => simp at hlt
+          subst husnil
+          rw [firstPassIdx_eq_some_iff] at hus
+          obtain ⟨-, hgt, -⟩ := hus
+          simp at hgt
+        have hloc := pathPoints_append_getElem?_last j l
+          (us := us) (ws := ws) (k := us.length) (p := p)
+          rfl hws hpos
+        rw [hlen, hloc] at hq0
+        have hqeq : q0 =
+            (j + (us.map Prod.fst).sum + (ws.map Prod.fst).sum,
+              l + (((us.map Prod.snd).sum +
+                (ws.map Prod.snd).sum : ℕ) : ℤ)) :=
+          (Option.some.inj hq0).symm
+        by_cases hexcev :
+            (sNat : ℝ) + B * A ^ 2 * (1 + (p : ℝ)) ≤
+                (us.sum.2 : ℝ) + (ws.sum.2 : ℝ) ∨
+              (sNat : ℝ) / (Real.log ((sNat : ℝ) + 2)) ^ 2 ≤
+                |(us.sum.1 : ℝ) + (ws.sum.1 : ℝ) -
+                  (sNat : ℝ) / 4|
+        · exact Or.inr hexcev
+        · left
+          push_neg at hexcev
+          obtain ⟨hL, hJ⟩ := hexcev
+          have hTeq : T = B * A ^ 2 * (1 + (p : ℝ)) := by
+            rw [hTdef, hqdef]
+          refine ⟨Δ', hΔ', hσ, ?_, ?_, hJ⟩
+          · rw [hqeq] at hqmem
+            rw [list_sum_fst us, list_sum_fst ws,
+              list_sum_snd us, list_sum_snd ws]
+            exact hqmem
+          · rw [hTeq]
+            exact hL
+      have h2 := split_event_le sNat p
+        (fun us ws => mainEvent n ξ j l sNat s' T
+          ((sNat : ℝ) / (Real.log ((sNat : ℝ) + 2)) ^ 2) us ws)
+        (fun us ws =>
+          (sNat : ℝ) + B * A ^ 2 * (1 + (p : ℝ)) ≤
+              (us.sum.2 : ℝ) + (ws.sum.2 : ℝ) ∨
+            (sNat : ℝ) / (Real.log ((sNat : ℝ) + 2)) ^ 2 ≤
+              |(us.sum.1 : ℝ) + (ws.sum.1 : ℝ) - (sNat : ℝ) / 4|)
+      exact le_trans h1 (le_trans h2
+        (add_le_add hmain_bound hexc_bound))
+    have hmain_le : C₃ * (T + 1) / s' ≤
+        C₃ * (B * A ^ 2 + 1) * q / s' := by
+      have hT1 : T + 1 ≤ (B * A ^ 2 + 1) * q := by
+        rw [hTdef]
+        have h : B * A ^ 2 * q + 1 ≤ B * A ^ 2 * q + q := by
+          linarith only [hq1]
+        calc B * A ^ 2 * q + 1 ≤ B * A ^ 2 * q + q := h
+          _ = (B * A ^ 2 + 1) * q := by ring
+      calc C₃ * (T + 1) / s'
+          ≤ C₃ * ((B * A ^ 2 + 1) * q) / s' :=
+            div_le_div_of_nonneg_right
+              (mul_le_mul_of_nonneg_left hT1 hC₃.le) hs'pos.le
+        _ = C₃ * (B * A ^ 2 + 1) * q / s' := by ring
+    have hdev_le : C₂ * Real.exp (-c₂ * (sNat : ℝ) /
+          (Real.log ((sNat : ℝ) + 2)) ^ 4) ≤ Cdev * q / s' := by
+      set K : ℝ := (sNat : ℝ) /
+        (Real.log ((sNat : ℝ) + 2)) ^ 4 with hKdef
+      have hKge : s' / 81920 ≤ K := by
+        linarith [hKsqrt, hs_sqrt, hs'le]
+      have hKpos : 0 < K := by
+        have : 0 < s' / 81920 := by positivity
+        linarith
+      calc C₂ * Real.exp (-c₂ * (sNat : ℝ) /
+              (Real.log ((sNat : ℝ) + 2)) ^ 4)
+          = C₂ * Real.exp (-(c₂ * K)) := by
+            rw [hKdef]
+            congr 1
+            congr 1
+            ring
+        _ ≤ C₂ * (1 / (c₂ * K)) :=
+            mul_le_mul_of_nonneg_left
+              (exp_neg_le_inv (mul_pos hc₂ hKpos)) hC₂.le
+        _ ≤ Cdev / s' := by
+            have hden : c₂ * (s' / 81920) ≤ c₂ * K :=
+              mul_le_mul_of_nonneg_left hKge hc₂.le
+            calc C₂ * (1 / (c₂ * K))
+                ≤ C₂ * (1 / (c₂ * (s' / 81920))) :=
+                  mul_le_mul_of_nonneg_left
+                    (one_div_le_one_div_of_le (by positivity) hden)
+                    hC₂.le
+              _ = Cdev / s' := by
+                  rw [hCdevdef]
+                  field_simp
+        _ ≤ Cdev * q / s' := by
+            refine div_le_div_of_nonneg_right ?_ hs'pos.le
+            calc Cdev = Cdev * 1 := by ring
+              _ ≤ Cdev * q :=
+                  mul_le_mul_of_nonneg_left hq1 hCdevpos.le
+    have hover_le : C₁ * Real.exp (-c₁ * B * A ^ 2 *
+          (1 + (p : ℝ))) ≤ Real.exp (-c * q) := by
+      calc C₁ * Real.exp (-c₁ * B * A ^ 2 * (1 + (p : ℝ)))
+          = Real.exp (Real.log C₁) * Real.exp (-(2 * c * q)) := by
+            rw [Real.exp_log hC₁]
+            congr 1
+            rw [hcdef, hqdef]
+            ring
+        _ = Real.exp (Real.log C₁ - 2 * c * q) := by
+            rw [← Real.exp_add]
+            congr 1
+        _ ≤ Real.exp (-c * q) :=
+            Real.exp_le_exp.mpr (by nlinarith [hclog, hq1, hcpos])
+    calc (∑' vs : List (ℕ × ℕ),
+          if ∃ k, firstPassIdx sNat vs = some k ∧ vs.length = k + p ∧
+              ∃ Δ' ∈ cornerSet n ξ, s' ≤ Δ'.2.2 ∧
+              ∃ q0, (pathPoints j l vs)[k + p - 1]? = some q0 ∧
+                q0 ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2
+          then ((vs.map (fun v => holdProb v.1 v.2)).prod)
+          else 0)
+        ≤ C₃ * (T + 1) / s' +
+          (C₁ * Real.exp (-c₁ * B * A ^ 2 * (1 + (p : ℝ))) +
+            C₂ * Real.exp (-c₂ * (sNat : ℝ) /
+              (Real.log ((sNat : ℝ) + 2)) ^ 4)) := hsplit_bound
+      _ ≤ C * q / s' + Real.exp (-c * q) := by
+          have hCsplit : C * q / s' =
+              (100 * B * A ^ 2) * q / s' +
+                C₃ * (B * A ^ 2 + 1) * q / s' + Cdev * q / s' := by
+            rw [hCdef]
+            ring
+          have hnonneg : (0:ℝ) ≤ (100 * B * A ^ 2) * q / s' := by
+            positivity
+          linarith only [hmain_le, hdev_le, hover_le, hCsplit,
+            hnonneg]
+
 
 /-- Proposition 7.3 (renewal process encounters many white points, (7.10),
 in the `Q` form (7.36)): the expected white-gain product, started from a
