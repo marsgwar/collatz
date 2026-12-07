@@ -35958,6 +35958,36 @@ theorem Q_bound : ∀ A : ℝ, 0 < A → ∃ C : ℝ, 0 < C ∧
     rw [hmax, Real.one_rpow, mul_one]
     exact le_trans (Q_le_one n ξ j l) hC1
 
+/-- Exponential tail beats any power: `exp (-c * n / 4) ≤ n ^ (-A)` eventually. -/
+lemma exp_neg_le_rpow_eventually {A c : ℝ} (hc : 0 < c) :
+    ∃ N : ℕ, ∀ n : ℕ, N ≤ n → Real.exp (-c * (n : ℝ) / 4) ≤ (n : ℝ) ^ (-A) := by
+  obtain ⟨N, hN⟩ := exists_large_degr (A := A) (c := c / 4) (η := 1) (by positivity) one_pos
+  refine ⟨max N 3, fun n hn => ?_⟩
+  have hnN : N ≤ n := le_trans (le_max_left _ _) hn
+  have hn3 : 3 ≤ n := le_trans (le_max_right _ _) hn
+  have hn0 : (0 : ℝ) < n := by exact_mod_cast (by omega : 0 < n)
+  have hlog1 : 1 ≤ Real.log (n : ℝ) := by
+    rw [Real.le_log_iff_exp_le hn0]
+    have h1 : Real.exp 1 < 2.7182818286 := Real.exp_one_lt_d9
+    have h2 : (2.7182818286 : ℝ) ≤ n := by
+      have : (3 : ℝ) ≤ n := by exact_mod_cast hn3
+      linarith
+    linarith
+  have h := (hN n hnN).2.2
+  have hexp : Real.exp (-c * (n : ℝ) / 4) ≤ Real.exp (-(c / 4) * (n : ℝ) / Real.log n) := by
+    apply Real.exp_le_exp.mpr
+    have hx : (0 : ℝ) ≤ c * (n : ℝ) / 4 := by positivity
+    have hdiv : c * (n : ℝ) / 4 / Real.log n ≤ c * (n : ℝ) / 4 := div_le_self hx hlog1
+    have heq : -(c / 4) * (n : ℝ) / Real.log n = -(c * (n : ℝ) / 4 / Real.log n) := by ring
+    rw [heq]
+    linarith
+  refine le_trans hexp ?_
+  rw [show (n : ℝ) ^ (-A) = ((n : ℝ) ^ A)⁻¹ by rw [Real.rpow_neg (le_of_lt hn0)]]
+  rw [inv_eq_one_div, le_div_iff₀ (Real.rpow_pos_of_pos hn0 A)]
+  calc Real.exp (-(c / 4) * (n : ℝ) / Real.log n) * (n : ℝ) ^ A
+      = (n : ℝ) ^ A * Real.exp (-(c / 4) * (n : ℝ) / Real.log n) := by ring
+    _ ≤ 1 := h
+
 /-- Proposition 7.3 (renewal process encounters many white points, (7.10),
 in the `Q` form (7.36)): the expected white-gain product, started from a
 fresh `Hold` draw, decays faster than any power of `n`. (The paper's
@@ -35966,7 +35996,158 @@ theorem prop_7_3 : ∀ A : ℝ, 0 < A → ∃ C : ℝ, ∀ (n : ℕ) (ξ : ZMod 
     ξ.val % 3 ≠ 0 →
       (∑' v : ℕ × ℕ, holdProb v.1 v.2 * Q n ξ v.1 (v.2 : ℤ))
         ≤ C * (n : ℝ) ^ (-A) := by
-  sorry
+  intro A hA
+  obtain ⟨CQ, hCQ, hQ⟩ := Q_bound A hA
+  obtain ⟨Ct, ct, hCt, hct, htail⟩ := holdProb_tail_corrected
+  obtain ⟨N, hN⟩ := exp_neg_le_rpow_eventually (A := A) (c := ct) hct
+  set M : ℕ := max N 8 with hMdef
+  refine ⟨CQ * 8 ^ A + Ct + (M : ℝ) ^ A + 1, ?_⟩
+  intro n ξ hξ
+  have hterm_le : ∀ v : ℕ × ℕ,
+      holdProb v.1 v.2 * Q n ξ v.1 (v.2 : ℤ) ≤ holdProb v.1 v.2 := by
+    intro v
+    calc holdProb v.1 v.2 * Q n ξ v.1 (v.2 : ℤ)
+        ≤ holdProb v.1 v.2 * 1 :=
+          mul_le_mul_of_nonneg_left (Q_le_one _ _ _ _) (holdProb_nonneg _ _)
+      _ = holdProb v.1 v.2 := mul_one _
+  have hsum : Summable (fun v : ℕ × ℕ => holdProb v.1 v.2 * Q n ξ v.1 (v.2 : ℤ)) :=
+    Summable.of_nonneg_of_le
+      (fun v => mul_nonneg (holdProb_nonneg _ _) (Q_nonneg _ _ _ _))
+      hterm_le holdProb_summable
+  have hle1 : (∑' v : ℕ × ℕ, holdProb v.1 v.2 * Q n ξ v.1 (v.2 : ℤ)) ≤ 1 := by
+    calc (∑' v : ℕ × ℕ, holdProb v.1 v.2 * Q n ξ v.1 (v.2 : ℤ))
+        ≤ ∑' v : ℕ × ℕ, holdProb v.1 v.2 :=
+          Summable.tsum_le_tsum hterm_le hsum holdProb_summable
+      _ = 1 := holdProb_total_mass
+  by_cases hnM : n < M
+  · -- Small `n`: LHS ≤ 1 ≤ C * n ^ (-A) since `C ≥ M ^ A ≥ n ^ A`.
+    by_cases hn0 : n = 0
+    · subst hn0
+      haveI : NeZero (3 ^ 0) := ⟨by norm_num⟩
+      have hv0 : ξ.val = 0 := by
+        have h := ZMod.val_lt ξ
+        norm_num at h
+        rw [h]
+        rfl
+      rw [hv0] at hξ
+      exact absurd rfl hξ
+    have hn1 : 1 ≤ n := Nat.one_le_iff_ne_zero.mpr hn0
+    have hn0r : (0 : ℝ) < n := by exact_mod_cast hn1
+    have hM0r : (0 : ℝ) < M := by
+      have : 8 ≤ M := le_max_right _ _
+      exact_mod_cast (by omega : 0 < M)
+    have hpow : (n : ℝ) ^ A ≤ (M : ℝ) ^ A :=
+      Real.rpow_le_rpow hn0r.le (by exact_mod_cast hnM.le) hA.le
+    have hCge : (M : ℝ) ^ A ≤ CQ * 8 ^ A + Ct + (M : ℝ) ^ A + 1 := by
+      have h1 : (0 : ℝ) ≤ CQ * 8 ^ A := by positivity
+      linarith [hCt.le]
+    calc (∑' v : ℕ × ℕ, holdProb v.1 v.2 * Q n ξ v.1 (v.2 : ℤ)) ≤ 1 := hle1
+      _ = (M : ℝ) ^ A * ((M : ℝ) ^ A)⁻¹ :=
+          (mul_inv_cancel₀ (ne_of_gt (Real.rpow_pos_of_pos hM0r A))).symm
+      _ ≤ (CQ * 8 ^ A + Ct + (M : ℝ) ^ A + 1) * (n : ℝ) ^ (-A) := by
+          rw [Real.rpow_neg hn0r.le]
+          apply mul_le_mul hCge _ (by positivity) (by positivity)
+          exact inv_anti₀ (Real.rpow_pos_of_pos hn0r A) hpow
+  · -- Large `n`: split at `v.1 ≤ n / 4`.
+    push_neg at hnM
+    have hn8 : 8 ≤ n := le_trans (le_max_right _ _) hnM
+    have hnN : N ≤ n := le_trans (le_max_left _ _) hnM
+    have hn0r : (0 : ℝ) < n := by exact_mod_cast (by omega : 0 < n)
+    have hdom : ∀ v : ℕ × ℕ, holdProb v.1 v.2 * Q n ξ v.1 (v.2 : ℤ) ≤
+        holdProb v.1 v.2 * (CQ * ((n : ℝ) / 8) ^ (-A)) +
+        (if (n : ℝ) / 4 < v.1 then holdProb v.1 v.2 else 0) := by
+      intro v
+      by_cases hj : (v.1 : ℝ) ≤ (n : ℝ) / 4
+      · rw [if_neg (not_lt.mpr hj), add_zero]
+        by_cases hj0 : v.1 = 0
+        · rw [hj0]; simp [holdProb_zero]
+        · have hj1 : 1 ≤ v.1 := Nat.one_le_iff_ne_zero.mpr hj0
+          have hmax : (n : ℝ) / 8 ≤ max (((n / 2 : ℕ) : ℝ) - v.1) 1 := by
+            apply le_max_of_le_left
+            have hdiv : n - 1 ≤ 2 * (n / 2) := by
+              have h1 := Nat.div_add_mod n 2
+              have h2 := Nat.mod_lt n (by norm_num : 0 < 2)
+              omega
+            have hdivr : ((n : ℝ) - 1) / 2 ≤ ((n / 2 : ℕ) : ℝ) := by
+              have hcast : ((n - 1 : ℕ) : ℝ) ≤ 2 * ((n / 2 : ℕ) : ℝ) := by
+                exact_mod_cast hdiv
+              rw [Nat.cast_sub (by omega : 1 ≤ n)] at hcast
+              norm_num at hcast ⊢
+              linarith
+            have hn8r : (8 : ℝ) ≤ n := by exact_mod_cast hn8
+            linarith
+          have hrpow : (max (((n / 2 : ℕ) : ℝ) - v.1) 1) ^ (-A)
+              ≤ ((n : ℝ) / 8) ^ (-A) := by
+            rw [Real.rpow_neg (le_trans (by positivity) hmax),
+              Real.rpow_neg (by positivity)]
+            exact inv_anti₀ (Real.rpow_pos_of_pos (by positivity) A)
+              (Real.rpow_le_rpow (by positivity) hmax hA.le)
+          have hQle : Q n ξ v.1 (v.2 : ℤ) ≤ CQ * ((n : ℝ) / 8) ^ (-A) :=
+            le_trans (hQ n ξ hξ v.1 hj1 (v.2 : ℤ))
+              (mul_le_mul_of_nonneg_left hrpow hCQ.le)
+          exact mul_le_mul_of_nonneg_left hQle (holdProb_nonneg _ _)
+      · rw [if_pos (not_le.mp hj)]
+        have hnn : 0 ≤ holdProb v.1 v.2 * (CQ * ((n : ℝ) / 8) ^ (-A)) :=
+          mul_nonneg (holdProb_nonneg _ _)
+            (mul_nonneg hCQ.le (Real.rpow_nonneg (by positivity) _))
+        linarith [hterm_le v]
+    have hg1 : Summable (fun v : ℕ × ℕ =>
+        holdProb v.1 v.2 * (CQ * ((n : ℝ) / 8) ^ (-A))) :=
+      holdProb_summable.mul_right _
+    have hg2 : Summable (fun v : ℕ × ℕ =>
+        if (n : ℝ) / 4 < v.1 then holdProb v.1 v.2 else 0) :=
+      Summable.of_nonneg_of_le
+        (fun v => by split_ifs <;> simp [holdProb_nonneg])
+        (fun v => by split_ifs <;> simp [holdProb_nonneg])
+        holdProb_summable
+    have hg1sum : (∑' v : ℕ × ℕ, holdProb v.1 v.2 * (CQ * ((n : ℝ) / 8) ^ (-A)))
+        = CQ * 8 ^ A * (n : ℝ) ^ (-A) := by
+      rw [tsum_mul_right, holdProb_total_mass, one_mul]
+      have h8 : ((n : ℝ) / 8) ^ (-A) = 8 ^ A * (n : ℝ) ^ (-A) := by
+        rw [Real.div_rpow hn0r.le (by norm_num), Real.rpow_neg (by norm_num : (0 : ℝ) ≤ 8),
+          div_inv_eq_mul]
+        ring
+      rw [h8]; ring
+    have hg2sum : (∑' v : ℕ × ℕ,
+        if (n : ℝ) / 4 < v.1 then holdProb v.1 v.2 else 0) ≤ Ct * (n : ℝ) ^ (-A) := by
+      have hle : (∑' v : ℕ × ℕ,
+            if (n : ℝ) / 4 < v.1 then holdProb v.1 v.2 else 0)
+          ≤ ∑' v : ℕ × ℕ,
+            if (v.1 : ℝ) + (v.2 : ℝ) ≥ (n : ℝ) / 4 then holdProb v.1 v.2 else 0 := by
+        have htail_sum : Summable (fun v : ℕ × ℕ =>
+            if (v.1 : ℝ) + (v.2 : ℝ) ≥ (n : ℝ) / 4 then holdProb v.1 v.2 else 0) :=
+          Summable.of_nonneg_of_le
+            (fun v => by split_ifs <;> simp [holdProb_nonneg])
+            (fun v => by split_ifs <;> simp [holdProb_nonneg])
+            holdProb_summable
+        refine Summable.tsum_le_tsum ?_ hg2 htail_sum
+        intro v
+        by_cases hv : (n : ℝ) / 4 < v.1
+        · rw [if_pos hv, if_pos]
+          have : (0 : ℝ) ≤ v.2 := by exact_mod_cast Nat.zero_le _
+          linarith
+        · rw [if_neg hv]
+          split_ifs <;> simp [holdProb_nonneg]
+      refine le_trans hle (le_trans (htail ((n : ℝ) / 4) (by positivity)) ?_)
+      apply mul_le_mul_of_nonneg_left _ hCt.le
+      have h := hN n hnN
+      have heq : -ct * ((n : ℝ) / 4) = -ct * (n : ℝ) / 4 := by ring
+      rw [heq]
+      exact h
+    calc (∑' v : ℕ × ℕ, holdProb v.1 v.2 * Q n ξ v.1 (v.2 : ℤ))
+        ≤ ∑' v : ℕ × ℕ, (holdProb v.1 v.2 * (CQ * ((n : ℝ) / 8) ^ (-A)) +
+            (if (n : ℝ) / 4 < v.1 then holdProb v.1 v.2 else 0)) :=
+          Summable.tsum_le_tsum hdom hsum (hg1.add hg2)
+      _ = (∑' v : ℕ × ℕ, holdProb v.1 v.2 * (CQ * ((n : ℝ) / 8) ^ (-A))) +
+            ∑' v : ℕ × ℕ, (if (n : ℝ) / 4 < v.1 then holdProb v.1 v.2 else 0) :=
+          Summable.tsum_add hg1 hg2
+      _ ≤ CQ * 8 ^ A * (n : ℝ) ^ (-A) + Ct * (n : ℝ) ^ (-A) := by
+          rw [hg1sum]; exact add_le_add le_rfl hg2sum
+      _ ≤ (CQ * 8 ^ A + Ct + (M : ℝ) ^ A + 1) * (n : ℝ) ^ (-A) := by
+          have hnn : (0 : ℝ) ≤ (n : ℝ) ^ (-A) := Real.rpow_nonneg hn0r.le _
+          have hMnn : (0 : ℝ) ≤ (M : ℝ) ^ A := Real.rpow_nonneg (by positivity) _
+          nlinarith [hnn, hMnn]
+
 
 /-- Proposition 7.1 (key Fourier decay estimate, §7 — Slice 3 target).
 Statement byte-identical to the one formerly in `Collatz.TaoMixing`. -/
