@@ -16743,26 +16743,6 @@ noncomputable def triStopTime (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ)
     (l : ℤ) (vs : List (ℕ × ℕ)) (i : ℕ) : ℕ :=
   ((triStop n ξ j l vs i).map Prod.fst).getD 0
 
-/-- Lemma 7.9 (many triangles usually imply many white points,
-(7.57), `δ`-form): passing through at least `R` triangles (stopping
-times) usually means many white points by time `t_R`. The paper's
-`ε` coefficient is weakened to an existential `δ > 0` since
-`ε = 1/100` is fixed here (separation `0.46 < 1`); downstream
-chooses `R ≍ A²/(δ ε³)`. -/
-theorem lemma_7_9 :
-    ∃ δ : ℝ, 0 < δ ∧
-    ∀ (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) (R : ℕ),
-      ξ.val % 3 ≠ 0 → 1 ≤ j → 1 ≤ R →
-      renewalExp n ξ j l (fun vs =>
-        if R ≤ triStopCount n ξ j l vs
-        then Real.exp (-(whiteCountUpTo n ξ j l vs
-                (triStopTime n ξ j l vs
-                  (min (triStopCount n ξ j l vs) R - 1)) : ℝ)
-              + δ * R)
-        else 0)
-        ≤ Real.exp δ := by
-  sorry
-
 /-! ### Lemma 7.10 helpers (proved in scratch_710.lean, transplanted 2026-12-06) -/
 
 lemma firstPassIdx_eq_some_iff {s k : ℕ} {vs : List (ℕ × ℕ)} :
@@ -21535,6 +21515,6186 @@ theorem lemma_7_10 :
             positivity
           linarith only [hmain_le, hdev_le, hover_le, hCsplit,
             hnonneg]
+
+
+/-! ### Lemma 7.9 helpers (proved in scratch_79.lean, transplanted 2026-12-06) -/
+
+/-- `nextTriStop` succeeds iff some index is a stop index. -/
+lemma nextTriStop_isSome_iff {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {L : Option ℤ} :
+    (nextTriStop n ξ j l vs L).isSome ↔ ∃ p, triStopAt n ξ j l vs L p := by
+  unfold nextTriStop
+  split_ifs with h
+  · simp [h]
+  · simp [h]
+
+/-- Characterization of a successful `nextTriStop`: least stop index,
+point in the chosen triangle, threshold condition. -/
+lemma nextTriStop_spec {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {L : Option ℤ} {p : ℕ} {Δ : ℕ × ℤ × ℝ}
+    (h : nextTriStop n ξ j l vs L = some (p, Δ)) :
+    triStopAt n ξ j l vs L p ∧
+    (∀ p' : ℕ, p' < p → ¬ triStopAt n ξ j l vs L p') ∧
+    Δ ∈ cornerSet n ξ ∧
+    ∃ q, (pathPoints j l vs)[p - 1]? = some q ∧
+      q ∈ triangle Δ.1 Δ.2.1 Δ.2.2 ∧
+      (match L with | none => True | some L' => L' < q.2) := by
+  unfold nextTriStop at h
+  split_ifs at h with hex
+  · injection h with h1
+    obtain ⟨rfl, rfl⟩ := Prod.mk.injEq .. |>.mp h1
+    have hfind := Nat.find_spec hex
+    have hmin : ∀ p' : ℕ, p' < Nat.find hex →
+        ¬ triStopAt n ξ j l vs L p' :=
+      fun p' hp' => Nat.find_min hex hp'
+    -- the chosen Δ is the first choose; recover its spec
+    have hspec := Classical.choose_spec (Classical.choose_spec hfind.2.2)
+    obtain ⟨hq', hΔ'', hqΔ'', hL'⟩ := hspec
+    refine ⟨hfind, hmin, hΔ'', _, hq', hqΔ'', ?_⟩
+    cases L
+    · trivial
+    · exact hL'
+
+/-- Point formula: the `p`-th path point (1-based) is `(j, l)` plus the
+sum of the first `p` steps. -/
+lemma pathPoints_getElem?_take {j : ℕ} {l : ℤ} {vs : List (ℕ × ℕ)}
+    {p : ℕ} (hp1 : 1 ≤ p) (hp2 : p ≤ vs.length) :
+    (pathPoints j l vs)[p - 1]? =
+      some (j + (vs.take p).sum.1, l + ((vs.take p).sum.2 : ℤ)) := by
+  conv_lhs => rw [← List.take_append_drop p vs, pathPoints_append,
+    List.getElem?_append]
+  rw [if_pos (by rw [pathPoints_length, List.length_take,
+    min_eq_left hp2]; omega)]
+  have hne : vs.take p ≠ [] := by
+    intro h
+    have : (vs.take p).length = 0 := by rw [h]; rfl
+    rw [List.length_take, min_eq_left hp2] at this
+    omega
+  have h := pathPoints_getElem?_last j l hne
+  rw [List.length_take, min_eq_left hp2] at h
+  exact h
+
+/-- Path points are monotone in both coordinates. -/
+lemma pathPoints_mono {j : ℕ} {l : ℤ} {vs : List (ℕ × ℕ)}
+    {p p' : ℕ} {q q' : ℕ × ℤ}
+    (hp1 : 1 ≤ p)
+    (hp : (pathPoints j l vs)[p - 1]? = some q)
+    (hp' : (pathPoints j l vs)[p' - 1]? = some q')
+    (hpp : p ≤ p') : q.1 ≤ q'.1 ∧ q.2 ≤ q'.2 := by
+  have hlen : p' ≤ vs.length := by
+    by_contra h
+    push_neg at h
+    rw [List.getElem?_eq_none_iff.mpr (by
+      rw [pathPoints_length]; omega)] at hp'
+    simp at hp'
+  rw [pathPoints_getElem?_take hp1 (le_trans hpp hlen)] at hp
+  rw [pathPoints_getElem?_take (le_trans hp1 hpp) hlen] at hp'
+  injection hp with hq
+  injection hp' with hq'
+  subst hq; subst hq'
+  have hsum : (vs.take p).sum.1 ≤ (vs.take p').sum.1 ∧
+      (vs.take p).sum.2 ≤ (vs.take p').sum.2 := by
+    have hsplit : vs.take p' = vs.take p ++ (vs.drop p).take (p' - p) := by
+      rw [← List.take_append_drop p (vs.take p')]
+      congr 1
+      · rw [List.take_take, min_eq_left hpp]
+      · rw [List.drop_take]
+    rw [hsplit]
+    simp [List.sum_append]
+  constructor <;> simp only [] <;> omega
+
+/-- Unfolding: successor stop is `nextTriStop` above previous top. -/
+lemma triStop_succ {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {i : ℕ} {p : ℕ} {Δ : ℕ × ℤ × ℝ}
+    (h : triStop n ξ j l vs i = some (p, Δ)) :
+    triStop n ξ j l vs (i + 1) = nextTriStop n ξ j l vs (some Δ.2.1) := by
+  rw [triStop, h]
+
+/-- Once a stop fails, all later stops fail. -/
+lemma triStop_eq_none_of_succ {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {i : ℕ}
+    (h : triStop n ξ j l vs (i + 1) ≠ none) :
+    triStop n ξ j l vs i ≠ none := by
+  intro hi
+  apply h
+  rw [triStop, hi]
+
+/-- Specification of the `i`-th stop when it exists (for `i ≥ 1`, with
+threshold given by the previous triangle's top). -/
+lemma triStop_succ_spec {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {i : ℕ} {p p' : ℕ} {Δ Δ' : ℕ × ℤ × ℝ}
+    (h : triStop n ξ j l vs i = some (p, Δ))
+    (h' : triStop n ξ j l vs (i + 1) = some (p', Δ')) :
+    Δ' ∈ cornerSet n ξ ∧
+    ∃ q q', (pathPoints j l vs)[p - 1]? = some q ∧
+      q ∈ triangle Δ.1 Δ.2.1 Δ.2.2 ∧
+      (pathPoints j l vs)[p' - 1]? = some q' ∧
+      q' ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2 ∧ Δ.2.1 < q'.2 := by
+  rw [triStop_succ h] at h'
+  obtain ⟨-, -, hΔ', q', hq', hq'Δ', hL⟩ := nextTriStop_spec h'
+  -- previous stop point: induction-free extraction via cases on i
+  have hprev : ∃ q, (pathPoints j l vs)[p - 1]? = some q ∧
+      q ∈ triangle Δ.1 Δ.2.1 Δ.2.2 := by
+    cases i with
+    | zero =>
+      obtain ⟨-, -, -, q, hq, hqΔ, -⟩ := nextTriStop_spec h
+      exact ⟨q, hq, hqΔ⟩
+    | succ i =>
+      have hne : triStop n ξ j l vs i ≠ none :=
+        triStop_eq_none_of_succ (i := i) (by rw [h]; simp)
+      obtain ⟨p₀, Δ₀, h₀⟩ : ∃ p₀ Δ₀, triStop n ξ j l vs i = some (p₀, Δ₀) := by
+        cases hcase : triStop n ξ j l vs i with
+        | none => exact absurd hcase hne
+        | some x => exact ⟨x.1, x.2, by rw [Prod.mk.eta]⟩
+      rw [triStop_succ h₀] at h
+      obtain ⟨-, -, -, q, hq, hqΔ, -⟩ := nextTriStop_spec h
+      exact ⟨q, hq, hqΔ⟩
+  obtain ⟨q, hq, hqΔ⟩ := hprev
+  exact ⟨hΔ', q, q', hq, hqΔ, hq', hq'Δ', hL⟩
+
+/-- Specification of any existing stop: time bounds, triangle in
+`cornerSet`, point in triangle (hence black, given `ξ` coprime). -/
+lemma triStop_spec {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {i p : ℕ} {Δ : ℕ × ℤ × ℝ}
+    (h : triStop n ξ j l vs i = some (p, Δ)) :
+    1 ≤ p ∧ p ≤ vs.length ∧ Δ ∈ cornerSet n ξ ∧
+    ∃ q, (pathPoints j l vs)[p - 1]? = some q ∧
+      q ∈ triangle Δ.1 Δ.2.1 Δ.2.2 := by
+  cases i with
+  | zero =>
+    obtain ⟨hat, -, hΔ, q, hq, hqΔ, -⟩ := nextTriStop_spec h
+    exact ⟨hat.1, hat.2.1, hΔ, q, hq, hqΔ⟩
+  | succ i =>
+    have hne : triStop n ξ j l vs i ≠ none :=
+      triStop_eq_none_of_succ (i := i) (by rw [h]; simp)
+    obtain ⟨p₀, Δ₀, h₀⟩ : ∃ p₀ Δ₀, triStop n ξ j l vs i = some (p₀, Δ₀) := by
+      cases hcase : triStop n ξ j l vs i with
+      | none => exact absurd hcase hne
+      | some x => exact ⟨x.1, x.2, by rw [Prod.mk.eta]⟩
+    rw [triStop_succ h₀] at h
+    obtain ⟨hat, -, hΔ, q, hq, hqΔ, -⟩ := nextTriStop_spec h
+    exact ⟨hat.1, hat.2.1, hΔ, q, hq, hqΔ⟩
+
+/-- Stop times and triangle tops strictly increase. -/
+lemma triStop_strictMono {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {i : ℕ} {p p' : ℕ} {Δ Δ' : ℕ × ℤ × ℝ}
+    (h : triStop n ξ j l vs i = some (p, Δ))
+    (h' : triStop n ξ j l vs (i + 1) = some (p', Δ')) :
+    p < p' ∧ Δ.2.1 < Δ'.2.1 := by
+  obtain ⟨-, q, q', hq, hqΔ, hq', hq'Δ', hL⟩ := triStop_succ_spec h h'
+  obtain ⟨hp'1, -, -, -⟩ := triStop_spec h'
+  have hq2 : q.2 ≤ Δ.2.1 := hqΔ.2.1
+  have hq'2 : q'.2 ≤ Δ'.2.1 := hq'Δ'.2.1
+  refine ⟨?_, by omega⟩
+  by_contra hle
+  push Not at hle
+  have hmono := (pathPoints_mono hp'1 hq' hq hle).2
+  omega
+
+/-- For an antitone boolean predicate, `countP` over `range N` counts
+an initial segment: indices below the count satisfy the predicate. -/
+lemma countP_range_antitone_lt {P : ℕ → Bool}
+    (hanti : ∀ i, P (i + 1) = true → P i = true) :
+    ∀ {N i : ℕ}, i < (List.range N).countP P → P i = true := by
+  intro N
+  induction N with
+  | zero => intro i hi; simp at hi
+  | succ N ih =>
+    intro i hi
+    rw [List.range_succ, List.countP_append] at hi
+    simp only [List.countP_singleton] at hi
+    by_cases hPN : P N = true
+    · rw [if_pos hPN] at hi
+      by_cases hiN : i < N
+      · -- count over range N is at least i (since total > i, last adds 1)
+        by_cases hc : i < (List.range N).countP P
+        · exact ih hc
+        · -- then i = count, and P i by antitone from P N if i ≤ N
+          have hcount_le : (List.range N).countP P ≤ N :=
+            List.countP_le_length.trans_eq List.length_range
+          have hi_eq : i = (List.range N).countP P := by omega
+          by_cases hiN' : i = N
+          · rw [hiN']; exact hPN
+          · have := hanti i (by
+              -- P (i+1): i+1 ≤ N, iterate antitone from P N
+              have hiter : ∀ k, P (i + 1 + k) = true → P (i + 1) = true := by
+                intro k
+                induction k with
+                | zero => intro h; simpa using h
+                | succ k ihk =>
+                  intro h
+                  apply ihk
+                  have := hanti (i + 1 + k) (by
+                    have h' : i + 1 + (k + 1) = (i + 1 + k) + 1 := by ring
+                    rw [h'] at h; exact h)
+                  exact this
+              exact hiter (N - (i + 1)) (by
+                have h' : i + 1 + (N - (i + 1)) = N := by omega
+                rw [h']; exact hPN))
+            exact this
+      · have : i = N := by
+          have hcount_le : (List.range N).countP P ≤ N :=
+            List.countP_le_length.trans_eq List.length_range
+          omega
+        rw [this]; exact hPN
+    · rw [if_neg hPN] at hi
+      simp at hi
+      exact ih hi
+
+/-- Converse: indices satisfying an antitone predicate (within range)
+lie below the count. -/
+lemma lt_countP_range_antitone {P : ℕ → Bool}
+    (hanti : ∀ i, P (i + 1) = true → P i = true) :
+    ∀ {N i : ℕ}, P i = true → i < N → i < (List.range N).countP P := by
+  intro N
+  induction N with
+  | zero => intro i _ hi; omega
+  | succ N ih =>
+    intro i hPi hiN
+    rw [List.range_succ, List.countP_append]
+    simp only [List.countP_singleton]
+    by_cases hiN' : i < N
+    · have h := ih hPi hiN'
+      by_cases hPN : P N = true <;> simp [hPN] <;> omega
+    · have hi_eq : i = N := by omega
+      have hPN : P N = true := hi_eq ▸ hPi
+      rw [if_pos hPN]
+      have hcount : N ≤ (List.range N).countP P := by
+        by_contra h
+        push Not at h
+        -- count < N means some index below N fails; antitone from P N
+        have hall : ∀ k, k < N → P k = true := by
+          intro k hk
+          have hiter : ∀ m, P (k + m) = true → P k = true := by
+            intro m
+            induction m with
+            | zero => intro h'; simpa using h'
+            | succ m ihm =>
+              intro h'
+              apply ihm
+              exact hanti (k + m) (by
+                have h'' : k + (m + 1) = (k + m) + 1 := by ring
+                rw [h''] at h'; exact h')
+          exact hiter (N - k) (by
+            have h' : k + (N - k) = N := by omega
+            rw [h']; exact hPN)
+        have hcount_eq : (List.range N).countP P = N := by
+          rw [List.countP_eq_length_filter]
+          have hfilter : (List.range N).filter (fun k => P k) = List.range N := by
+            apply List.filter_eq_self.mpr
+            intro k hk
+            exact hall k (List.mem_range.mp hk)
+          rw [hfilter, List.length_range]
+        omega
+      omega
+
+/-- Antitonicity of stop existence, in boolean form. -/
+lemma triStop_isSome_antitone {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} :
+    ∀ i, (triStop n ξ j l vs (i + 1)).isSome = true →
+      (triStop n ξ j l vs i).isSome = true := by
+  intro i hi
+  rw [Option.isSome_iff_ne_none] at hi ⊢
+  exact triStop_eq_none_of_succ hi
+
+/-- The `i`-th stop time is at least `i + 1`. -/
+lemma triStop_time_ge {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} :
+    ∀ {i p : ℕ} {Δ : ℕ × ℤ × ℝ},
+      triStop n ξ j l vs i = some (p, Δ) → i + 1 ≤ p := by
+  intro i
+  induction i with
+  | zero => intro p Δ h; exact (triStop_spec h).1
+  | succ i ih =>
+    intro p Δ h
+    have hne : triStop n ξ j l vs i ≠ none :=
+      triStop_eq_none_of_succ (i := i) (by rw [h]; simp)
+    obtain ⟨p₀, Δ₀, h₀⟩ : ∃ p₀ Δ₀, triStop n ξ j l vs i = some (p₀, Δ₀) := by
+      cases hcase : triStop n ξ j l vs i with
+      | none => exact absurd hcase hne
+      | some x => exact ⟨x.1, x.2, by rw [Prod.mk.eta]⟩
+    have hlt := (triStop_strictMono h₀ h).1
+    have := ih h₀
+    omega
+
+/-- Stop `i` exists iff `i < triStopCount`. -/
+lemma triStop_isSome_iff_lt_count {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ}
+    {l : ℤ} {vs : List (ℕ × ℕ)} {i : ℕ} :
+    (triStop n ξ j l vs i).isSome = true ↔
+      i < triStopCount n ξ j l vs := by
+  unfold triStopCount
+  constructor
+  · intro hi
+    apply lt_countP_range_antitone triStop_isSome_antitone hi
+    obtain ⟨p, Δ, h⟩ : ∃ p Δ, triStop n ξ j l vs i = some (p, Δ) := by
+      cases hcase : triStop n ξ j l vs i with
+      | none => simp [hcase] at hi
+      | some x => exact ⟨x.1, x.2, by rw [Prod.mk.eta]⟩
+    have h1 := triStop_time_ge h
+    have h2 := (triStop_spec h).2.1
+    omega
+  · intro hi
+    exact countP_range_antitone_lt triStop_isSome_antitone hi
+
+/-- Number of stops is at most the path length. -/
+lemma triStopCount_le_length {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} : triStopCount n ξ j l vs ≤ vs.length := by
+  by_contra h
+  push Not at h
+  have hi : (triStop n ξ j l vs vs.length).isSome = true :=
+    triStop_isSome_iff_lt_count.mpr h
+  obtain ⟨p, Δ, hstop⟩ :
+      ∃ p Δ, triStop n ξ j l vs vs.length = some (p, Δ) := by
+    cases hcase : triStop n ξ j l vs vs.length with
+    | none => simp [hcase] at hi
+    | some x => exact ⟨x.1, x.2, by rw [Prod.mk.eta]⟩
+  have h1 := triStop_time_ge hstop
+  have h2 := (triStop_spec hstop).2.1
+  omega
+
+/-- `triStopTime` at an existing stop. -/
+lemma triStopTime_eq {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {i p : ℕ} {Δ : ℕ × ℤ × ℝ}
+    (h : triStop n ξ j l vs i = some (p, Δ)) :
+    triStopTime n ξ j l vs i = p := by
+  unfold triStopTime
+  rw [h]
+  rfl
+
+/-- White count is monotone in the window and bounded by it. -/
+lemma whiteCountUpTo_mono {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {K K' : ℕ} (h : K ≤ K') :
+    whiteCountUpTo n ξ j l vs K ≤ whiteCountUpTo n ξ j l vs K' := by
+  unfold whiteCountUpTo
+  have hsplit : (pathPoints j l vs).take K' =
+      (pathPoints j l vs).take K ++
+        ((pathPoints j l vs).drop K).take (K' - K) := by
+    rw [← List.take_append_drop K ((pathPoints j l vs).take K')]
+    congr 1
+    · rw [List.take_take, min_eq_left h]
+    · rw [List.drop_take]
+  rw [hsplit, List.countP_append]
+  omega
+
+lemma whiteCountUpTo_le {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {K : ℕ} :
+    whiteCountUpTo n ξ j l vs K ≤ K := by
+  unfold whiteCountUpTo
+  exact List.countP_le_length.trans
+    (by rw [List.length_take]; exact min_le_left _ _)
+
+/-- White count over an appended path splits at the junction. -/
+lemma whiteCountUpTo_append {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {us ws : List (ℕ × ℕ)} {K : ℕ} :
+    whiteCountUpTo n ξ j l (us ++ ws) (us.length + K) =
+      whiteCountUpTo n ξ j l us us.length +
+        whiteCountUpTo n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ)) ws K := by
+  unfold whiteCountUpTo
+  rw [pathPoints_append, List.take_append,
+    List.take_of_length_le (by rw [pathPoints_length]; omega),
+    pathPoints_length, Nat.add_sub_cancel_left, List.countP_append]
+  have htake : (pathPoints j l us).take us.length = pathPoints j l us :=
+    List.take_of_length_le (by rw [pathPoints_length])
+  rw [htake]
+
+/-- `nextTriStop` fails iff no index is a stop index. -/
+lemma nextTriStop_eq_none_iff {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {L : Option ℤ} :
+    nextTriStop n ξ j l vs L = none ↔
+      ∀ p, ¬ triStopAt n ξ j l vs L p := by
+  constructor
+  · intro h p hp
+    have : (nextTriStop n ξ j l vs L).isSome = true :=
+      nextTriStop_isSome_iff.mpr ⟨p, hp⟩
+    rw [h] at this
+    simp at this
+  · intro h
+    by_contra hne
+    obtain ⟨p, hp⟩ := nextTriStop_isSome_iff.mp
+      (Option.isSome_iff_ne_none.mpr hne)
+    exact h p hp
+
+/-- If some point lies in a triangle, the stop count is positive. -/
+lemma triStopCount_pos_of {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {p : ℕ}
+    (hp : triStopAt n ξ j l vs none p) :
+    1 ≤ triStopCount n ξ j l vs := by
+  have h0 : (triStop n ξ j l vs 0).isSome = true :=
+    nextTriStop_isSome_iff.mpr ⟨p, hp⟩
+  exact triStop_isSome_iff_lt_count.mp h0
+
+/-- Stop points are black. -/
+lemma triStop_point_black {n : ℕ} {ξ : ZMod (3 ^ n)} (hξ : ξ.val % 3 ≠ 0)
+    {j : ℕ} {l : ℤ} {vs : List (ℕ × ℕ)} {i p : ℕ} {Δ : ℕ × ℤ × ℝ}
+    (h : triStop n ξ j l vs i = some (p, Δ)) :
+    ∃ q, (pathPoints j l vs)[p - 1]? = some q ∧ isBlack n ξ q.1 q.2 := by
+  obtain ⟨-, -, hΔ, q, hq, hqΔ⟩ := triStop_spec h
+  exact ⟨q, hq, triangle_subset_black hξ Δ hΔ q hqΔ⟩
+
+/-- Points before the first stop, if in the strip, are white: a black
+strip point lies in a cornerSet triangle (covering), contradicting
+minimality of the first stop. -/
+lemma white_before_first_stop {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {j : ℕ} {l : ℤ} {vs : List (ℕ × ℕ)}
+    {p₀ p : ℕ} {Δ₀ : ℕ × ℤ × ℝ} {q : ℕ × ℤ}
+    (h0 : triStop n ξ j l vs 0 = some (p₀, Δ₀))
+    (hp1 : 1 ≤ p) (hp : p < p₀)
+    (hq : (pathPoints j l vs)[p - 1]? = some q)
+    (hq1 : 1 ≤ q.1) (hq2 : q.1 ≤ n / 2) :
+    isWhite n ξ q.1 q.2 := by
+  obtain ⟨-, hmin, -, -⟩ := nextTriStop_spec h0
+  intro hblack
+  obtain ⟨Δ, hΔ, hqΔ⟩ := covering_clause hξ q.1 q.2 hq1 hq2 hblack
+  apply hmin p hp
+  have hplen : p ≤ vs.length := by
+    by_contra h
+    push Not at h
+    rw [List.getElem?_eq_none_iff.mpr (by
+      rw [pathPoints_length]; omega)] at hq
+    simp at hq
+  exact ⟨hp1, hplen, q, Δ, hq, hΔ, by
+    cases q with | mk a b => exact hqΔ, trivial⟩
+
+/-! ## Step 2: generalized functional, Markov split, induction skeleton -/
+
+/-- Monotonicity of `renewalExp` in the integrand. -/
+lemma renewalExp_mono {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {F G : List (ℕ × ℕ) → ℝ} (hFG : ∀ vs, F vs ≤ G vs)
+    (hF : ∃ B, ∀ vs, |F vs| ≤ B) (hG : ∃ B, ∀ vs, |G vs| ≤ B) :
+    renewalExp n ξ j l F ≤ renewalExp n ξ j l G := by
+  obtain ⟨B, hB⟩ := hF
+  obtain ⟨B', hB'⟩ := hG
+  apply Summable.tsum_le_tsum _ (renewalExp_summable n ξ j l F B hB)
+    (renewalExp_summable n ξ j l G B' hB')
+  intro vs
+  split
+  · exact mul_le_mul_of_nonneg_left (hFG vs) (holdProb_prod_nonneg vs)
+  · exact le_rfl
+
+/-- First-step decomposition of `renewalExp`. -/
+lemma renewalExp_cons {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {F : List (ℕ × ℕ) → ℝ} (hF : ∃ B, ∀ vs, |F vs| ≤ B) :
+    renewalExp n ξ j l F =
+      ∑' v : ℕ × ℕ, holdProb v.1 v.2 *
+        (if j + v.1 ≤ n / 2
+         then renewalExp n ξ (j + v.1) (l + (v.2 : ℤ))
+           (fun ws => F (v :: ws))
+         else F [v]) := by
+  obtain ⟨B, hB⟩ := hF
+  unfold renewalExp
+  rw [tsum_cons_pair_all (renewalExp_summable n ξ j l F B hB)]
+  have hempty : (if exitsAtEnd n j ([] : List (ℕ × ℕ))
+      then (([] : List (ℕ × ℕ)).map (fun v : ℕ × ℕ =>
+        holdProb v.1 v.2)).prod * F [] else 0) = 0 :=
+    if_neg (fun h => exitsAtEnd_ne_nil h rfl)
+  rw [hempty, zero_add]
+  apply tsum_congr
+  intro v
+  by_cases hstrip : j + v.1 ≤ n / 2
+  · rw [if_pos hstrip]
+    rw [← tsum_mul_left]
+    apply tsum_congr
+    intro ws
+    rw [exitsAtEnd_cons]
+    by_cases hws : exitsAtEnd n (j + v.1) ws
+    · rw [if_pos (Or.inr ⟨hstrip, hws⟩), if_pos hws]
+      simp [List.map_cons, List.prod_cons]
+      ring
+    · rw [if_neg (fun h => h.elim (fun h1 => by omega)
+        (fun h1 => hws h1.2)), if_neg hws, mul_zero]
+  · rw [if_neg hstrip]
+    have hpoint : ∀ ws : List (ℕ × ℕ),
+        (if exitsAtEnd n j (v :: ws)
+         then ((v :: ws).map (fun u : ℕ × ℕ =>
+           holdProb u.1 u.2)).prod * F (v :: ws) else 0)
+        = if ws = [] then holdProb v.1 v.2 * F [v] else 0 := by
+      intro ws
+      rw [exitsAtEnd_cons]
+      by_cases hws : ws = []
+      · subst hws
+        rw [if_pos (Or.inl ⟨by omega, rfl⟩), if_pos rfl]
+        simp
+      · rw [if_neg (fun h => h.elim (fun h1 => hws h1.2)
+          (fun h1 => by omega)), if_neg hws]
+    rw [tsum_congr hpoint,
+      tsum_eq_single [] (fun ws hws => if_neg hws), if_pos rfl]
+
+/-- Total mass of exit-truncated paths is at most `1`. -/
+lemma renewalExp_one_le_one {n : ℕ} {ξ : ZMod (3 ^ n)} :
+    ∀ (j : ℕ) (l : ℤ), renewalExp n ξ j l (fun _ => 1) ≤ 1 := by
+  have key : ∀ d : ℕ, ∀ j : ℕ, ∀ l : ℤ, n / 2 - j = d →
+      renewalExp n ξ j l (fun _ => 1) ≤ 1 := by
+    intro d
+    induction d using Nat.strong_induction_on with
+    | _ d ih =>
+      intro j l hd
+      rw [renewalExp_cons ⟨1, fun _ => by simp⟩]
+      have hterm : ∀ v : ℕ × ℕ, holdProb v.1 v.2 *
+            (if j + v.1 ≤ n / 2
+             then renewalExp n ξ (j + v.1) (l + (v.2 : ℤ)) (fun _ => 1)
+             else 1)
+          ≤ holdProb v.1 v.2 := by
+        intro v
+        by_cases hv : v.1 = 0
+        · simp [hv, holdProb_zero]
+        · have hv1 : 1 ≤ v.1 := Nat.one_le_iff_ne_zero.mpr hv
+          by_cases hstrip : j + v.1 ≤ n / 2
+          · rw [if_pos hstrip]
+            exact mul_le_of_le_one_right (holdProb_nonneg v.1 v.2)
+              (ih (n / 2 - (j + v.1)) (by omega) (j + v.1) _ rfl)
+          · rw [if_neg hstrip, mul_one]
+      have hnn : ∀ v : ℕ × ℕ, 0 ≤ holdProb v.1 v.2 *
+          (if j + v.1 ≤ n / 2
+           then renewalExp n ξ (j + v.1) (l + (v.2 : ℤ)) (fun _ => 1)
+           else 1) := by
+        intro v
+        apply mul_nonneg (holdProb_nonneg v.1 v.2)
+        split
+        · exact renewalExp_nonneg n ξ _ _ _ (fun _ => zero_le_one)
+        · exact zero_le_one
+      calc (∑' v : ℕ × ℕ, holdProb v.1 v.2 *
+              (if j + v.1 ≤ n / 2
+               then renewalExp n ξ (j + v.1) (l + (v.2 : ℤ))
+                 (fun _ => 1)
+               else 1))
+          ≤ ∑' v : ℕ × ℕ, holdProb v.1 v.2 :=
+            Summable.tsum_le_tsum hterm
+              (Summable.of_nonneg_of_le hnn hterm holdProb_summable)
+              holdProb_summable
+        _ = 1 := holdProb_total_mass
+  intro j l
+  exact key (n / 2 - j) j l rfl
+
+/-- `renewalExp` of an integrand bounded above by `c ≥ 0` is `≤ c`. -/
+lemma renewalExp_le_of_le {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {F : List (ℕ × ℕ) → ℝ} {c : ℝ} (hc : 0 ≤ c)
+    (hF : ∀ vs, F vs ≤ c) (hFb : ∃ B, ∀ vs, |F vs| ≤ B) :
+    renewalExp n ξ j l F ≤ c := by
+  have hconst : renewalExp n ξ j l (fun _ => c)
+      = c * renewalExp n ξ j l (fun _ => 1) := by
+    unfold renewalExp
+    rw [← tsum_mul_left]
+    apply tsum_congr
+    intro vs
+    split
+    · ring
+    · simp
+  calc renewalExp n ξ j l F
+      ≤ renewalExp n ξ j l (fun _ => c) :=
+        renewalExp_mono hF hFb ⟨|c|, fun _ => le_rfl⟩
+    _ = c * renewalExp n ξ j l (fun _ => 1) := hconst
+    _ ≤ c * 1 :=
+        mul_le_mul_of_nonneg_left (renewalExp_one_le_one j l) hc
+    _ = c := mul_one c
+
+/-- Generalized triangle-stopping times with initial threshold `L`:
+the first stop is `nextTriStop L`, then recurse above each top.
+`triStop` is the case `L = none`. -/
+noncomputable def triStopFrom (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (vs : List (ℕ × ℕ)) (L : Option ℤ) : ℕ → Option (ℕ × (ℕ × ℤ × ℝ))
+  | 0 => nextTriStop n ξ j l vs L
+  | i + 1 => match triStopFrom n ξ j l vs L i with
+             | some (_, Δ) => nextTriStop n ξ j l vs (some Δ.2.1)
+             | none => none
+
+/-- Number of generalized stops. -/
+noncomputable def triStopCountFrom (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ)
+    (l : ℤ) (vs : List (ℕ × ℕ)) (L : Option ℤ) : ℕ :=
+  (List.range (vs.length + 1)).countP
+    (fun i => (triStopFrom n ξ j l vs L i).isSome)
+
+/-- Generalized stopping time `t_i` (0 if not constructible). -/
+noncomputable def triStopTimeFrom (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ)
+    (l : ℤ) (vs : List (ℕ × ℕ)) (L : Option ℤ) (i : ℕ) : ℕ :=
+  ((triStopFrom n ξ j l vs L i).map Prod.fst).getD 0
+
+/-- `triStop` is `triStopFrom none`. -/
+lemma triStopFrom_none (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (vs : List (ℕ × ℕ)) :
+    ∀ i, triStopFrom n ξ j l vs none i = triStop n ξ j l vs i := by
+  intro i
+  induction i with
+  | zero => rfl
+  | succ i ih =>
+    conv_lhs => rw [triStopFrom]
+    conv_rhs => rw [triStop]
+    rw [ih]
+
+lemma triStopCountFrom_none (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (vs : List (ℕ × ℕ)) :
+    triStopCountFrom n ξ j l vs none = triStopCount n ξ j l vs := by
+  unfold triStopCountFrom triStopCount
+  congr 2
+  apply funext
+  intro i
+  rw [triStopFrom_none]
+
+lemma triStopTimeFrom_none (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (vs : List (ℕ × ℕ)) (i : ℕ) :
+    triStopTimeFrom n ξ j l vs none i = triStopTime n ξ j l vs i := by
+  unfold triStopTimeFrom triStopTime
+  rw [triStopFrom_none]
+
+/-- The generalized Lemma 7.9 integrand with threshold `L`:
+`exp(-W(t_{R-1}) + δR)` if at least `R` generalized stops exist. -/
+noncomputable def zIntegrand (n : ℕ) (ξ : ZMod (3 ^ n)) (δ : ℝ) (R : ℕ)
+    (L : Option ℤ) (j : ℕ) (l : ℤ) (vs : List (ℕ × ℕ)) : ℝ :=
+  if R = 0 then 1
+  else if R ≤ triStopCountFrom n ξ j l vs L
+  then Real.exp (-(whiteCountUpTo n ξ j l vs
+          (triStopTimeFrom n ξ j l vs L
+            (min (triStopCountFrom n ξ j l vs L) R - 1)) : ℝ)
+        + δ * R)
+  else 0
+
+/-- The generalized functional `Z_R^L(j, l)`. Lemma 7.9 is `L = none`. -/
+noncomputable def triZ (n : ℕ) (ξ : ZMod (3 ^ n)) (δ : ℝ) (R : ℕ)
+    (L : Option ℤ) (j : ℕ) (l : ℤ) : ℝ :=
+  renewalExp n ξ j l (zIntegrand n ξ δ R L j l)
+
+/-- Lemma 7.9's LHS functional is `triZ δ R none`. -/
+lemma triZ_none_eq (n : ℕ) (ξ : ZMod (3 ^ n)) (δ : ℝ) {R : ℕ}
+    (hR : 1 ≤ R) (j : ℕ) (l : ℤ) :
+    triZ n ξ δ R none j l =
+      renewalExp n ξ j l (fun vs =>
+        if R ≤ triStopCount n ξ j l vs
+        then Real.exp (-(whiteCountUpTo n ξ j l vs
+                (triStopTime n ξ j l vs
+                  (min (triStopCount n ξ j l vs) R - 1)) : ℝ)
+              + δ * R)
+        else 0) := by
+  unfold triZ zIntegrand
+  congr 1
+  apply funext
+  intro vs
+  rw [if_neg (by omega), triStopCountFrom_none, triStopTimeFrom_none]
+
+/-- The `zIntegrand` is bounded (by `exp(δR)` for `δ ≥ 0`) and
+nonnegative. -/
+lemma zIntegrand_nonneg {n : ℕ} {ξ : ZMod (3 ^ n)} {δ : ℝ} {R : ℕ}
+    {L : Option ℤ} {j : ℕ} {l : ℤ} {vs : List (ℕ × ℕ)} :
+    0 ≤ zIntegrand n ξ δ R L j l vs := by
+  unfold zIntegrand
+  split
+  · exact zero_le_one
+  · split
+    · exact (Real.exp_pos _).le
+    · exact le_rfl
+
+lemma zIntegrand_le {n : ℕ} {ξ : ZMod (3 ^ n)} {δ : ℝ} (hδ : 0 ≤ δ)
+    {R : ℕ} {L : Option ℤ} {j : ℕ} {l : ℤ} {vs : List (ℕ × ℕ)} :
+    zIntegrand n ξ δ R L j l vs ≤ Real.exp (δ * R) := by
+  unfold zIntegrand
+  split
+  · rename_i hR
+    subst hR
+    simp
+  · split
+    · apply Real.exp_le_exp.mpr
+      have hW : (0 : ℝ) ≤ (whiteCountUpTo n ξ j l vs
+          (triStopTimeFrom n ξ j l vs L
+            (min (triStopCountFrom n ξ j l vs L) R - 1)) : ℝ) :=
+        Nat.cast_nonneg _
+      linarith
+    · exact (Real.exp_pos _).le
+
+lemma zIntegrand_bounded {n : ℕ} {ξ : ZMod (3 ^ n)} {δ : ℝ}
+    (hδ : 0 ≤ δ) {R : ℕ} {L : Option ℤ} {j : ℕ} {l : ℤ} :
+    ∃ B, ∀ vs, |zIntegrand n ξ δ R L j l vs| ≤ B :=
+  ⟨Real.exp (δ * R), fun vs => by
+    rw [abs_of_nonneg zIntegrand_nonneg]
+    exact zIntegrand_le hδ⟩
+
+/-- Unfolding: successor generalized stop. -/
+lemma triStopFrom_succ {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {L : Option ℤ} {i : ℕ} {p : ℕ}
+    {Δ : ℕ × ℤ × ℝ}
+    (h : triStopFrom n ξ j l vs L i = some (p, Δ)) :
+    triStopFrom n ξ j l vs L (i + 1)
+      = nextTriStop n ξ j l vs (some Δ.2.1) := by
+  rw [triStopFrom, h]
+
+lemma triStopFrom_eq_none_of_succ {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ}
+    {l : ℤ} {vs : List (ℕ × ℕ)} {L : Option ℤ} {i : ℕ}
+    (h : triStopFrom n ξ j l vs L (i + 1) ≠ none) :
+    triStopFrom n ξ j l vs L i ≠ none := by
+  intro hi
+  apply h
+  rw [triStopFrom, hi]
+
+/-- Specification of any existing generalized stop. -/
+lemma triStopFrom_spec {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {L : Option ℤ} {i p : ℕ} {Δ : ℕ × ℤ × ℝ}
+    (h : triStopFrom n ξ j l vs L i = some (p, Δ)) :
+    1 ≤ p ∧ p ≤ vs.length ∧ Δ ∈ cornerSet n ξ ∧
+    ∃ q, (pathPoints j l vs)[p - 1]? = some q ∧
+      q ∈ triangle Δ.1 Δ.2.1 Δ.2.2 := by
+  cases i with
+  | zero =>
+    obtain ⟨hat, -, hΔ, q, hq, hqΔ, -⟩ := nextTriStop_spec h
+    exact ⟨hat.1, hat.2.1, hΔ, q, hq, hqΔ⟩
+  | succ i =>
+    have hne : triStopFrom n ξ j l vs L i ≠ none :=
+      triStopFrom_eq_none_of_succ (i := i) (by rw [h]; simp)
+    obtain ⟨p₀, Δ₀, h₀⟩ :
+        ∃ p₀ Δ₀, triStopFrom n ξ j l vs L i = some (p₀, Δ₀) := by
+      cases hcase : triStopFrom n ξ j l vs L i with
+      | none => exact absurd hcase hne
+      | some x => exact ⟨x.1, x.2, by rw [Prod.mk.eta]⟩
+    rw [triStopFrom_succ h₀] at h
+    obtain ⟨hat, -, hΔ, q, hq, hqΔ, -⟩ := nextTriStop_spec h
+    exact ⟨hat.1, hat.2.1, hΔ, q, hq, hqΔ⟩
+
+/-- Generalized stop times strictly increase. -/
+lemma triStopFrom_strictMono {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {L : Option ℤ} {i : ℕ} {p p' : ℕ}
+    {Δ Δ' : ℕ × ℤ × ℝ}
+    (h : triStopFrom n ξ j l vs L i = some (p, Δ))
+    (h' : triStopFrom n ξ j l vs L (i + 1) = some (p', Δ')) :
+    p < p' ∧ Δ.2.1 < Δ'.2.1 := by
+  rw [triStopFrom_succ h] at h'
+  obtain ⟨-, -, -, q', hq', hq'Δ', hL⟩ := nextTriStop_spec h'
+  obtain ⟨-, -, -, q, hq, hqΔ⟩ := triStopFrom_spec h
+  obtain ⟨hp'1, -, -, -⟩ := triStopFrom_spec
+    (show triStopFrom n ξ j l vs L (i + 1) = some (p', Δ') from by
+      rw [triStopFrom_succ h]; exact h')
+  have hq2 : q.2 ≤ Δ.2.1 := hqΔ.2.1
+  have hq'2 : q'.2 ≤ Δ'.2.1 := hq'Δ'.2.1
+  refine ⟨?_, by omega⟩
+  by_contra hle
+  push Not at hle
+  have hmono := (pathPoints_mono hp'1 hq' hq hle).2
+  omega
+
+lemma triStopFrom_isSome_antitone {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ}
+    {l : ℤ} {vs : List (ℕ × ℕ)} {L : Option ℤ} :
+    ∀ i, (triStopFrom n ξ j l vs L (i + 1)).isSome = true →
+      (triStopFrom n ξ j l vs L i).isSome = true := by
+  intro i hi
+  rw [Option.isSome_iff_ne_none] at hi ⊢
+  exact triStopFrom_eq_none_of_succ hi
+
+lemma triStopFrom_time_ge {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {L : Option ℤ} :
+    ∀ {i p : ℕ} {Δ : ℕ × ℤ × ℝ},
+      triStopFrom n ξ j l vs L i = some (p, Δ) → i + 1 ≤ p := by
+  intro i
+  induction i with
+  | zero => intro p Δ h; exact (triStopFrom_spec h).1
+  | succ i ih =>
+    intro p Δ h
+    have hne : triStopFrom n ξ j l vs L i ≠ none :=
+      triStopFrom_eq_none_of_succ (i := i) (by rw [h]; simp)
+    obtain ⟨p₀, Δ₀, h₀⟩ :
+        ∃ p₀ Δ₀, triStopFrom n ξ j l vs L i = some (p₀, Δ₀) := by
+      cases hcase : triStopFrom n ξ j l vs L i with
+      | none => exact absurd hcase hne
+      | some x => exact ⟨x.1, x.2, by rw [Prod.mk.eta]⟩
+    have hlt := (triStopFrom_strictMono h₀ h).1
+    have := ih h₀
+    omega
+
+/-- Generalized stop `i` exists iff `i < triStopCountFrom`. -/
+lemma triStopFrom_isSome_iff_lt_count {n : ℕ} {ξ : ZMod (3 ^ n)}
+    {j : ℕ} {l : ℤ} {vs : List (ℕ × ℕ)} {L : Option ℤ} {i : ℕ} :
+    (triStopFrom n ξ j l vs L i).isSome = true ↔
+      i < triStopCountFrom n ξ j l vs L := by
+  unfold triStopCountFrom
+  constructor
+  · intro hi
+    apply lt_countP_range_antitone triStopFrom_isSome_antitone hi
+    obtain ⟨p, Δ, h⟩ :
+        ∃ p Δ, triStopFrom n ξ j l vs L i = some (p, Δ) := by
+      cases hcase : triStopFrom n ξ j l vs L i with
+      | none => simp [hcase] at hi
+      | some x => exact ⟨x.1, x.2, by rw [Prod.mk.eta]⟩
+    have h1 := triStopFrom_time_ge h
+    have h2 := (triStopFrom_spec h).2.1
+    omega
+  · intro hi
+    exact countP_range_antitone_lt triStopFrom_isSome_antitone hi
+
+lemma triStopTimeFrom_eq {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {L : Option ℤ} {i p : ℕ} {Δ : ℕ × ℤ × ℝ}
+    (h : triStopFrom n ξ j l vs L i = some (p, Δ)) :
+    triStopTimeFrom n ξ j l vs L i = p := by
+  unfold triStopTimeFrom
+  rw [h]
+  rfl
+
+/-- Points of an appended path, left part. -/
+lemma pathPoints_getElem?_append_left {j : ℕ} {l : ℤ}
+    {us ws : List (ℕ × ℕ)} {p : ℕ} (hp1 : 1 ≤ p) (hp : p ≤ us.length) :
+    (pathPoints j l (us ++ ws))[p - 1]? =
+      (pathPoints j l us)[p - 1]? := by
+  rw [pathPoints_append, List.getElem?_append]
+  rw [if_pos (by rw [pathPoints_length]; omega)]
+
+/-- Points of an appended path, right part (suffix coordinates). -/
+lemma pathPoints_getElem?_append_right {j : ℕ} {l : ℤ}
+    {us ws : List (ℕ × ℕ)} {p : ℕ} (hp : 1 ≤ p) :
+    (pathPoints j l (us ++ ws))[us.length + p - 1]? =
+      (pathPoints (j + us.sum.1) (l + (us.sum.2 : ℤ)) ws)[p - 1]? := by
+  rw [pathPoints_append, List.getElem?_append, pathPoints_length]
+  rw [if_neg (by omega)]
+  congr 1
+  omega
+
+/-- `triStopAt` at an index in the left part only sees the left part. -/
+lemma triStopAt_append_left {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {us ws : List (ℕ × ℕ)} {L : Option ℤ} {p : ℕ} (hp1 : 1 ≤ p)
+    (hp : p ≤ us.length) :
+    triStopAt n ξ j l (us ++ ws) L p ↔ triStopAt n ξ j l us L p := by
+  unfold triStopAt
+  rw [pathPoints_getElem?_append_left hp1 hp, List.length_append]
+  constructor
+  · rintro ⟨h1, -, hrest⟩
+    exact ⟨h1, hp, hrest⟩
+  · rintro ⟨h1, -, hrest⟩
+    exact ⟨h1, by omega, hrest⟩
+
+/-- Uniqueness of the triangle containing a point. -/
+lemma triangle_unique {n : ℕ} {ξ : ZMod (3 ^ n)} (hξ : ξ.val % 3 ≠ 0)
+    {Δ Δ' : ℕ × ℤ × ℝ} {q : ℕ × ℤ}
+    (hΔ : Δ ∈ cornerSet n ξ) (hΔ' : Δ' ∈ cornerSet n ξ)
+    (hq : q ∈ triangle Δ.1 Δ.2.1 Δ.2.2)
+    (hq' : q ∈ triangle Δ'.1 Δ'.2.1 Δ'.2.2) : Δ = Δ' := by
+  by_contra hne
+  have hdisj := cornerSet_disjoint hξ Δ hΔ Δ' hΔ' hne
+  exact Set.disjoint_left.mp hdisj hq hq'
+
+/-- A successful `nextTriStop` in the left part persists under append
+(same index, same triangle by uniqueness). -/
+lemma nextTriStop_append_of_some {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {j : ℕ} {l : ℤ}
+    {us ws : List (ℕ × ℕ)} {L : Option ℤ} {p : ℕ} {Δ : ℕ × ℤ × ℝ}
+    (h : nextTriStop n ξ j l us L = some (p, Δ)) :
+    nextTriStop n ξ j l (us ++ ws) L = some (p, Δ) := by
+  obtain ⟨hat, hmin, hΔ, q, hq, hqΔ, hL⟩ := nextTriStop_spec h
+  have hex : ∃ p', triStopAt n ξ j l (us ++ ws) L p' :=
+    ⟨p, (triStopAt_append_left hat.1 hat.2.1).mpr hat⟩
+  obtain ⟨p', Δ', h'⟩ :
+      ∃ p' Δ', nextTriStop n ξ j l (us ++ ws) L = some (p', Δ') := by
+    cases hcase : nextTriStop n ξ j l (us ++ ws) L with
+    | none =>
+      rw [nextTriStop_eq_none_iff] at hcase
+      exact absurd hex (by push Not; exact hcase)
+    | some x => exact ⟨x.1, x.2, by rw [Prod.mk.eta]⟩
+  obtain ⟨hat', hmin', hΔ', q', hq', hq'Δ', -⟩ := nextTriStop_spec h'
+  have hple : p' ≤ p := by
+    by_contra hgt
+    push Not at hgt
+    exact hmin' p hgt ((triStopAt_append_left hat.1 hat.2.1).mpr hat)
+  have hp'le : p ≤ p' := by
+    by_contra hgt
+    push Not at hgt
+    exact hmin p' hgt
+      ((triStopAt_append_left hat'.1 (by have := hat.2.1; omega)).mp hat')
+  have hp'eq : p' = p := by omega
+  subst hp'eq
+  rw [pathPoints_getElem?_append_left hat.1 hat.2.1] at hq'
+  rw [hq] at hq'
+  injection hq' with hqq
+  subst hqq
+  have hΔeq : Δ' = Δ := triangle_unique hξ hΔ' hΔ hq'Δ' hqΔ
+  rw [h', hΔeq]
+
+/-- Exit time from the first generalized triangle `Δ₀`: least index
+`p ≥ 1` whose point has `l`-coordinate exceeding the top `l_{Δ₀}`
+(`none` if no first stop or no exit). -/
+noncomputable def exitIdxFrom (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (vs : List (ℕ × ℕ)) (L : Option ℤ) : Option ℕ :=
+  match triStopFrom n ξ j l vs L 0 with
+  | some (_, Δ₀) =>
+    if h : ∃ p, 1 ≤ p ∧ p ≤ vs.length ∧
+        ∃ q, (pathPoints j l vs)[p - 1]? = some q ∧ Δ₀.2.1 < q.2
+    then some (Nat.find h) else none
+  | none => none
+
+/-- Specification of a successful exit time. -/
+lemma exitIdxFrom_spec {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {L : Option ℤ} {k : ℕ}
+    (h : exitIdxFrom n ξ j l vs L = some k) :
+    ∃ t₀ Δ₀, triStopFrom n ξ j l vs L 0 = some (t₀, Δ₀) ∧
+      1 ≤ k ∧ k ≤ vs.length ∧
+      (∃ q, (pathPoints j l vs)[k - 1]? = some q ∧ Δ₀.2.1 < q.2) ∧
+      ∀ p, 1 ≤ p → p < k → ∀ q,
+        (pathPoints j l vs)[p - 1]? = some q → q.2 ≤ Δ₀.2.1 := by
+  unfold exitIdxFrom at h
+  cases h0 : triStopFrom n ξ j l vs L 0 with
+  | none => rw [h0] at h; simp at h
+  | some x =>
+    obtain ⟨t₀, Δ₀⟩ := x
+    rw [h0] at h
+    dsimp only at h
+    by_cases hex : ∃ p, 1 ≤ p ∧ p ≤ vs.length ∧
+        ∃ q, (pathPoints j l vs)[p - 1]? = some q ∧ Δ₀.2.1 < q.2
+    · rw [dif_pos hex] at h
+      injection h with hk
+      subst hk
+      obtain ⟨hk1, hklen, hq⟩ := Nat.find_spec hex
+      refine ⟨t₀, Δ₀, rfl, hk1, hklen, hq, ?_⟩
+      intro p hp1 hpk q hq'
+      by_contra hgt
+      push Not at hgt
+      exact Nat.find_min hex hpk ⟨hp1, by omega, q, hq', hgt⟩
+    · rw [dif_neg hex] at h
+      simp at h
+
+/-- The exit time is prefix-determined (append form). -/
+lemma exitIdxFrom_append {n : ℕ} {ξ : ZMod (3 ^ n)} (hξ : ξ.val % 3 ≠ 0)
+    {j : ℕ} {l : ℤ} {us ws : List (ℕ × ℕ)} {L : Option ℤ}
+    (h : exitIdxFrom n ξ j l us L = some us.length) :
+    exitIdxFrom n ξ j l (us ++ ws) L = some us.length := by
+  obtain ⟨t₀, Δ₀, h0, hk1, -, ⟨q, hq, hq2⟩, hmin⟩ := exitIdxFrom_spec h
+  have h0' : triStopFrom n ξ j l (us ++ ws) L 0 = some (t₀, Δ₀) :=
+    nextTriStop_append_of_some hξ h0
+  unfold exitIdxFrom
+  rw [h0']
+  dsimp only
+  have hex : ∃ p, 1 ≤ p ∧ p ≤ (us ++ ws).length ∧
+      ∃ q, (pathPoints j l (us ++ ws))[p - 1]? = some q ∧
+        Δ₀.2.1 < q.2 := by
+    refine ⟨us.length, hk1, by simp, q, ?_, hq2⟩
+    rw [pathPoints_getElem?_append_left hk1 le_rfl]
+    exact hq
+  rw [dif_pos hex]
+  congr 1
+  apply le_antisymm
+  · apply Nat.find_min'
+    refine ⟨hk1, by simp, q, ?_, hq2⟩
+    rw [pathPoints_getElem?_append_left hk1 le_rfl]
+    exact hq
+  · by_contra hlt
+    push Not at hlt
+    obtain ⟨hp1, hplen, q', hq', hq'2⟩ := Nat.find_spec hex
+    have hple : Nat.find hex ≤ us.length := by omega
+    rw [pathPoints_getElem?_append_left hp1 hple] at hq'
+    have := hmin (Nat.find hex) hp1 hlt q' hq'
+    omega
+
+/-- The exit time is prefix-determined (take form). -/
+lemma exitIdxFrom_take {n : ℕ} {ξ : ZMod (3 ^ n)} (hξ : ξ.val % 3 ≠ 0)
+    {j : ℕ} {l : ℤ} {vs : List (ℕ × ℕ)} {L : Option ℤ} {k : ℕ}
+    (h : exitIdxFrom n ξ j l vs L = some k) :
+    exitIdxFrom n ξ j l (vs.take k) L = some k := by
+  obtain ⟨t₀, Δ₀, h0, hk1, hklen, ⟨q, hq, hq2⟩, hmin⟩ :=
+    exitIdxFrom_spec h
+  obtain ⟨ht1, htlen, hΔ₀, q₀, hq₀, hq₀Δ⟩ := triStopFrom_spec h0
+  have ht0k : t₀ < k := by
+    by_contra hge
+    push Not at hge
+    have hmono := (pathPoints_mono hk1 hq hq₀ hge).2
+    have : q₀.2 ≤ Δ₀.2.1 := hq₀Δ.2.1
+    omega
+  have h0' : triStopFrom n ξ j l (vs.take k) L 0 = some (t₀, Δ₀) := by
+    have happ : vs.take k ++ vs.drop k = vs := List.take_append_drop k vs
+    have h : ∀ p' Δ', nextTriStop n ξ j l (vs.take k) L
+          = some (p', Δ') →
+        nextTriStop n ξ j l vs L = some (p', Δ') := by
+      intro p' Δ' hh
+      have h2 := nextTriStop_append_of_some (ws := vs.drop k) hξ hh
+      rwa [happ] at h2
+    -- h : nextTriStop (take k) = some (p,Δ) → nextTriStop vs = some (p,Δ)
+    -- contrapositive direction: use spec/minimality directly instead
+    obtain ⟨hat, hmin0, -, -⟩ := nextTriStop_spec h0
+    have hex : ∃ p, triStopAt n ξ j l (vs.take k) L p := by
+      refine ⟨t₀, ht1, by rw [List.length_take]; exact Nat.le_min.mpr ⟨ht0k.le, htlen⟩, q₀, Δ₀, ?_,
+        hΔ₀, hq₀Δ, ?_⟩
+      · have htake : (pathPoints j l (vs.take k))[t₀ - 1]?
+            = (pathPoints j l vs)[t₀ - 1]? := by
+          conv_rhs => rw [← happ]
+          exact (pathPoints_getElem?_append_left ht1 (by
+            rw [List.length_take];
+            exact Nat.le_min.mpr ⟨ht0k.le, htlen⟩)).symm
+        rw [htake]; exact hq₀
+      · have hspec := nextTriStop_spec
+          (show nextTriStop n ξ j l vs L = some (t₀, Δ₀) from h0)
+        obtain ⟨q', hq', -, hL⟩ := hspec.2.2.2
+        rw [hq₀] at hq'
+        injection hq' with hqq
+        subst hqq
+        cases L
+        · trivial
+        · exact hL
+    obtain ⟨p', Δ', h'⟩ :
+        ∃ p' Δ', nextTriStop n ξ j l (vs.take k) L = some (p', Δ') := by
+      cases hcase : nextTriStop n ξ j l (vs.take k) L with
+      | none =>
+        rw [nextTriStop_eq_none_iff] at hcase
+        obtain ⟨p, hp⟩ := hex
+        exact absurd hp (hcase p)
+      | some x => exact ⟨x.1, x.2, by rw [Prod.mk.eta]⟩
+    have hvs := h p' Δ' h'
+    have h0n : nextTriStop n ξ j l vs L = some (t₀, Δ₀) := h0
+    rw [h0n] at hvs
+    injection hvs with h1
+    obtain ⟨rfl, rfl⟩ := Prod.mk.injEq .. |>.mp h1
+    exact h'
+  unfold exitIdxFrom
+  rw [h0']
+  dsimp only
+  have hpoint : ∀ p, 1 ≤ p → p ≤ k →
+      (pathPoints j l (vs.take k))[p - 1]?
+        = (pathPoints j l vs)[p - 1]? := by
+    intro p hp1 hpk
+    conv_rhs => rw [← List.take_append_drop k vs]
+    exact (pathPoints_getElem?_append_left hp1 (by
+      rw [List.length_take];
+      exact Nat.le_min.mpr ⟨hpk, le_trans hpk hklen⟩)).symm
+  have hex : ∃ p, 1 ≤ p ∧ p ≤ (vs.take k).length ∧
+      ∃ q, (pathPoints j l (vs.take k))[p - 1]? = some q ∧
+        Δ₀.2.1 < q.2 :=
+    ⟨k, hk1, by rw [List.length_take]; exact Nat.le_min.mpr ⟨le_rfl, hklen⟩, q, by
+      rw [hpoint k hk1 le_rfl]; exact hq, hq2⟩
+  rw [dif_pos hex]
+  congr 1
+  apply le_antisymm
+  · apply Nat.find_min'
+    exact ⟨hk1, by rw [List.length_take]; exact Nat.le_min.mpr ⟨le_rfl, hklen⟩, q, by
+      rw [hpoint k hk1 le_rfl]; exact hq, hq2⟩
+  · by_contra hlt
+    push Not at hlt
+    obtain ⟨hp1, hplen, q', hq', hq'2⟩ := Nat.find_spec hex
+    have hpk : Nat.find hex ≤ k := by
+      have hplen2 : Nat.find hex ≤ min k vs.length :=
+        List.length_take ▸ hplen
+      omega
+    have hq'' : (pathPoints j l vs)[Nat.find hex - 1]? = some q' := by
+      rw [← hpoint _ hp1 hpk]
+      exact hq'
+    have := hmin (Nat.find hex) hp1 hlt q' hq''
+    omega
+
+/-- `triStopAt` in the right part of an append, in suffix coordinates. -/
+lemma triStopAt_append_right {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {us ws : List (ℕ × ℕ)} {L : Option ℤ} {p : ℕ} (hp : 1 ≤ p) :
+    triStopAt n ξ j l (us ++ ws) L (us.length + p) ↔
+      triStopAt n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ)) ws L p := by
+  unfold triStopAt
+  rw [pathPoints_getElem?_append_right hp, List.length_append]
+  constructor
+  · rintro ⟨-, hlen, hrest⟩
+    exact ⟨hp, by omega, hrest⟩
+  · rintro ⟨-, hlen, hrest⟩
+    exact ⟨by omega, by omega, hrest⟩
+
+/-- Next stop above a threshold, when no left-part index is a stop:
+it is the suffix's next stop, shifted. -/
+lemma nextTriStop_append_suffix {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {j : ℕ} {l : ℤ}
+    {us ws : List (ℕ × ℕ)} {L' : ℤ}
+    (hleft : ∀ p, p ≤ us.length →
+      ¬ triStopAt n ξ j l (us ++ ws) (some L') p) :
+    nextTriStop n ξ j l (us ++ ws) (some L') =
+      (nextTriStop n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ)) ws
+        (some L')).map (fun x => (us.length + x.1, x.2)) := by
+  cases hsuf : nextTriStop n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ)) ws
+      (some L') with
+  | none =>
+    rw [Option.map_none]
+    rw [nextTriStop_eq_none_iff] at hsuf ⊢
+    intro p hp
+    by_cases hple : p ≤ us.length
+    · exact hleft p hple hp
+    · have hp1 : 1 ≤ p - us.length := by omega
+      have hpeq : p = us.length + (p - us.length) := by omega
+      rw [hpeq] at hp
+      exact hsuf (p - us.length)
+        ((triStopAt_append_right hp1).mp hp)
+  | some x =>
+    obtain ⟨p, Δ⟩ := x
+    rw [Option.map_some]
+    obtain ⟨hat, hmin, hΔ, q, hq, hqΔ, hL⟩ := nextTriStop_spec hsuf
+    have hat' : triStopAt n ξ j l (us ++ ws) (some L')
+        (us.length + p) :=
+      (triStopAt_append_right hat.1).mpr hat
+    obtain ⟨p', Δ', h'⟩ :
+        ∃ p' Δ', nextTriStop n ξ j l (us ++ ws) (some L')
+          = some (p', Δ') := by
+      cases hcase : nextTriStop n ξ j l (us ++ ws) (some L') with
+      | none =>
+        rw [nextTriStop_eq_none_iff] at hcase
+        exact absurd hat' (hcase _)
+      | some y => exact ⟨y.1, y.2, by rw [Prod.mk.eta]⟩
+    obtain ⟨hat'', hmin', hΔ', q', hq', hq'Δ', -⟩ :=
+      nextTriStop_spec h'
+    have hp'gt : us.length < p' := by
+      by_contra hle
+      push Not at hle
+      exact hleft p' hle hat''
+    have hp'le : p' ≤ us.length + p := by
+      by_contra hgt
+      push Not at hgt
+      exact hmin' _ hgt hat'
+    have hpge : p ≤ p' - us.length := by
+      by_contra hlt
+      push Not at hlt
+      apply hmin (p' - us.length) hlt
+      have hpeq : p' = us.length + (p' - us.length) := by omega
+      rw [hpeq] at hat''
+      exact (triStopAt_append_right (by omega)).mp hat''
+    have hp'eq : p' = us.length + p := by omega
+    subst hp'eq
+    rw [pathPoints_getElem?_append_right hat.1] at hq'
+    rw [hq] at hq'
+    injection hq' with hqq
+    subst hqq
+    have hΔeq : Δ' = Δ := triangle_unique hξ hΔ' hΔ hq'Δ' hqΔ
+    rw [h', hΔeq]
+
+/-- Generalized stop points/tops lie strictly above the initial
+threshold. -/
+lemma triStopFrom_above {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {L' : ℤ} :
+    ∀ {i p : ℕ} {Δ : ℕ × ℤ × ℝ},
+      triStopFrom n ξ j l vs (some L') i = some (p, Δ) →
+      L' < Δ.2.1 ∧ ∃ q, (pathPoints j l vs)[p - 1]? = some q ∧
+        L' < q.2 ∧ q.2 ≤ Δ.2.1 := by
+  intro i
+  induction i with
+  | zero =>
+    intro p Δ h
+    obtain ⟨-, -, -, q, hq, hqΔ, hL⟩ := nextTriStop_spec h
+    exact ⟨by have := hqΔ.2.1; omega, q, hq, hL, hqΔ.2.1⟩
+  | succ i ih =>
+    intro p Δ h
+    have hne : triStopFrom n ξ j l vs (some L') i ≠ none :=
+      triStopFrom_eq_none_of_succ (i := i) (by rw [h]; simp)
+    obtain ⟨p₀, Δ₀, h₀⟩ :
+        ∃ p₀ Δ₀, triStopFrom n ξ j l vs (some L') i
+          = some (p₀, Δ₀) := by
+      cases hcase : triStopFrom n ξ j l vs (some L') i with
+      | none => exact absurd hcase hne
+      | some x => exact ⟨x.1, x.2, by rw [Prod.mk.eta]⟩
+    obtain ⟨hΔ₀, -⟩ := ih h₀
+    rw [triStopFrom_succ h₀] at h
+    obtain ⟨-, -, -, q, hq, hqΔ, hL⟩ := nextTriStop_spec h
+    exact ⟨by have := hqΔ.2.1; omega, q, hq, by omega, hqΔ.2.1⟩
+
+/-- Suffix correspondence for generalized stops: if left-part points
+before the endpoint lie at height `≤ L'` and the endpoint index is
+not itself a stop above `L'`, then stops of `us ++ ws` above `L'`
+are exactly the suffix stops, shifted by `us.length`. -/
+lemma triStopFrom_append_suffix {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {j : ℕ} {l : ℤ}
+    {us ws : List (ℕ × ℕ)} {L' : ℤ}
+    (hleft_le : ∀ p, 1 ≤ p → p < us.length → ∀ r,
+      (pathPoints j l (us ++ ws))[p - 1]? = some r → r.2 ≤ L')
+    (hfirst : ¬ triStopAt n ξ j l (us ++ ws) (some L') us.length) :
+    ∀ i, triStopFrom n ξ j l (us ++ ws) (some L') i =
+      (triStopFrom n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ)) ws
+        (some L') i).map (fun x => (us.length + x.1, x.2)) := by
+  -- left-part points are not stops above any threshold `≥ max L' q.2`
+  have hleft_of_ge : ∀ T : ℤ, L' ≤ T →
+      (l + (us.sum.2 : ℤ)) ≤ T →
+      ∀ p, p ≤ us.length →
+        ¬ triStopAt n ξ j l (us ++ ws) (some T) p := by
+    intro T hLT hqT p hp hat
+    obtain ⟨hp1, -, r, Δ, hr, -, -, hrT⟩ := hat
+    have hr2 : r.2 ≤ T := by
+      by_cases hplt : p < us.length
+      · exact le_trans (hleft_le p hp1 hplt r hr) hLT
+      · have hpeq : p = us.length := by omega
+        subst hpeq
+        have hq : (pathPoints j l (us ++ ws))[us.length - 1]?
+            = some (j + us.sum.1, l + (us.sum.2 : ℤ)) := by
+          rw [pathPoints_getElem?_append_left hp1 le_rfl]
+          have hne : us ≠ [] := by
+            intro h; rw [h] at hp1; simp at hp1
+          exact pathPoints_getElem?_last j l hne
+        rw [hq] at hr
+        injection hr with hrr
+        subst hrr
+        exact hqT
+    omega
+  intro i
+  induction i with
+  | zero =>
+    apply nextTriStop_append_suffix hξ
+    intro p hp hat
+    by_cases hplt : p < us.length
+    · obtain ⟨hp1, -, r, Δ, hr, -, -, hrT⟩ := hat
+      have := hleft_le p hp1 hplt r hr
+      omega
+    · have hpeq : p = us.length := by omega
+      rw [hpeq] at hat
+      exact hfirst hat
+  | succ i ih =>
+    cases hsuf : triStopFrom n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ)) ws
+        (some L') i with
+    | none =>
+      have hLHS : triStopFrom n ξ j l (us ++ ws) (some L') i = none := by
+        rw [ih, hsuf]
+        rfl
+      have hRHS : triStopFrom n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ)) ws
+          (some L') (i + 1) = none := by
+        rw [triStopFrom, hsuf]
+      rw [hRHS]
+      show triStopFrom n ξ j l (us ++ ws) (some L') (i + 1) = none
+      rw [triStopFrom, hLHS]
+    | some x =>
+      obtain ⟨p, Δ⟩ := x
+      have hLHS : triStopFrom n ξ j l (us ++ ws) (some L') i
+          = some (us.length + p, Δ) := by
+        rw [ih, hsuf]
+        rfl
+      rw [triStopFrom_succ hLHS]
+      have hsuf' : triStopFrom n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ))
+          ws (some L') (i + 1)
+          = nextTriStop n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ)) ws
+            (some Δ.2.1) :=
+        triStopFrom_succ hsuf
+      rw [hsuf']
+      apply nextTriStop_append_suffix hξ
+      obtain ⟨hΔtop, r, hr, hrL, hrΔ⟩ := triStopFrom_above hsuf
+      -- suffix stop point height ≥ endpoint height
+      obtain ⟨hp1, hplen, -, -⟩ := triStopFrom_spec hsuf
+      rw [pathPoints_getElem?_take hp1 hplen] at hr
+      injection hr with hrr
+      subst hrr
+      apply hleft_of_ge Δ.2.1 hΔtop.le
+      simp only [] at hrΔ ⊢
+      omega
+
+/-- Shifting the initial threshold after the first stop. -/
+lemma triStopFrom_shift_one {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {vs : List (ℕ × ℕ)} {L : Option ℤ} {t₀ : ℕ} {Δ₀ : ℕ × ℤ × ℝ}
+    (h0 : triStopFrom n ξ j l vs L 0 = some (t₀, Δ₀)) :
+    ∀ i, triStopFrom n ξ j l vs L (i + 1)
+      = triStopFrom n ξ j l vs (some Δ₀.2.1) i := by
+  intro i
+  induction i with
+  | zero => exact triStopFrom_succ h0
+  | succ i ih =>
+    cases hcase : triStopFrom n ξ j l vs (some Δ₀.2.1) i with
+    | none =>
+      have h1 : triStopFrom n ξ j l vs L (i + 1) = none := by
+        rw [ih, hcase]
+      have h2 : triStopFrom n ξ j l vs (some Δ₀.2.1) (i + 1) = none := by
+        rw [triStopFrom, hcase]
+      show triStopFrom n ξ j l vs L (i + 1 + 1) = _
+      rw [triStopFrom, h1, h2]
+    | some x =>
+      obtain ⟨p, Δ⟩ := x
+      have h1 : triStopFrom n ξ j l vs L (i + 1) = some (p, Δ) := by
+        rw [ih, hcase]
+      show triStopFrom n ξ j l vs L (i + 1 + 1) = _
+      rw [triStopFrom_succ h1, triStopFrom_succ hcase]
+
+/-- Exit correspondence: after an exit prefix `us`, stops of
+`us ++ ws` are the first stop `(t₀, Δ₀)`, then either the exit point
+itself is stop 1 (case A, in triangle `Δ₁`) with suffix stops above
+`l_{Δ₁}`, or suffix stops above `l_{Δ₀}` (case B). -/
+lemma exit_correspondence {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {j : ℕ} {l : ℤ}
+    {us ws : List (ℕ × ℕ)} {L : Option ℤ}
+    (hexit : exitIdxFrom n ξ j l us L = some us.length) :
+    ∃ t₀ Δ₀, triStopFrom n ξ j l (us ++ ws) L 0 = some (t₀, Δ₀) ∧
+      ((∃ Δ₁, Δ₁ ∈ cornerSet n ξ ∧
+          (j + us.sum.1, l + (us.sum.2 : ℤ))
+            ∈ triangle Δ₁.1 Δ₁.2.1 Δ₁.2.2 ∧
+          triStopFrom n ξ j l (us ++ ws) L 1 = some (us.length, Δ₁) ∧
+          ∀ i, triStopFrom n ξ j l (us ++ ws) L (i + 2) =
+            (triStopFrom n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ)) ws
+              (some Δ₁.2.1) i).map (fun x => (us.length + x.1, x.2)))
+       ∨ ((¬ ∃ Δ₁, Δ₁ ∈ cornerSet n ξ ∧
+            (j + us.sum.1, l + (us.sum.2 : ℤ))
+              ∈ triangle Δ₁.1 Δ₁.2.1 Δ₁.2.2) ∧
+          ∀ i, triStopFrom n ξ j l (us ++ ws) L (i + 1) =
+            (triStopFrom n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ)) ws
+              (some Δ₀.2.1) i).map (fun x => (us.length + x.1, x.2)))) := by
+  obtain ⟨t₀, Δ₀, h0, hk1, -, ⟨q, hq, hq2⟩, hmin⟩ :=
+    exitIdxFrom_spec hexit
+  have hqeq : q = (j + us.sum.1, l + (us.sum.2 : ℤ)) := by
+    have hne : us ≠ [] := by
+      intro h; rw [h] at hk1; simp at hk1
+    have hlast := pathPoints_getElem?_last j l hne
+    rw [hq] at hlast
+    exact Option.some.inj hlast
+  subst hqeq
+  have h0' : triStopFrom n ξ j l (us ++ ws) L 0 = some (t₀, Δ₀) :=
+    nextTriStop_append_of_some hξ h0
+  refine ⟨t₀, Δ₀, h0', ?_⟩
+  have hpoint_len : (pathPoints j l (us ++ ws))[us.length - 1]?
+      = some (j + us.sum.1, l + (us.sum.2 : ℤ)) := by
+    rw [pathPoints_getElem?_append_left hk1 le_rfl]
+    exact hq
+  have hleft_le : ∀ T : ℤ, Δ₀.2.1 ≤ T → ∀ p, 1 ≤ p → p < us.length →
+      ∀ r, (pathPoints j l (us ++ ws))[p - 1]? = some r → r.2 ≤ T := by
+    intro T hT p hp1 hplt r hr
+    rw [pathPoints_getElem?_append_left hp1 hplt.le] at hr
+    exact le_trans (hmin p hp1 hplt r hr) hT
+  by_cases hcase : ∃ Δ₁, Δ₁ ∈ cornerSet n ξ ∧
+      (j + us.sum.1, l + (us.sum.2 : ℤ)) ∈ triangle Δ₁.1 Δ₁.2.1 Δ₁.2.2
+  · left
+    obtain ⟨Δ₁, hΔ₁, hqΔ₁⟩ := hcase
+    have hstop1 : triStopFrom n ξ j l (us ++ ws) L 1
+        = some (us.length, Δ₁) := by
+      rw [triStopFrom_shift_one h0' 0]
+      have hat : triStopAt n ξ j l (us ++ ws) (some Δ₀.2.1) us.length :=
+        ⟨hk1, by simp, _, Δ₁, hpoint_len, hΔ₁, hqΔ₁, hq2⟩
+      obtain ⟨p', Δ', h'⟩ :
+          ∃ p' Δ', nextTriStop n ξ j l (us ++ ws) (some Δ₀.2.1)
+            = some (p', Δ') := by
+        cases hcase' : nextTriStop n ξ j l (us ++ ws) (some Δ₀.2.1) with
+        | none =>
+          rw [nextTriStop_eq_none_iff] at hcase'
+          exact absurd hat (hcase' _)
+        | some y => exact ⟨y.1, y.2, by rw [Prod.mk.eta]⟩
+      obtain ⟨hat', hmin', hΔ', q', hq', hq'Δ', hL'⟩ :=
+        nextTriStop_spec h'
+      have hp'le : p' ≤ us.length := by
+        by_contra hgt
+        push Not at hgt
+        exact hmin' _ hgt hat
+      have hp'eq : p' = us.length := by
+        by_contra hne
+        have hplt : p' < us.length := by omega
+        have hle := hleft_le Δ₀.2.1 le_rfl p' hat'.1 hplt q' hq'
+        omega
+      subst hp'eq
+      rw [hpoint_len] at hq'
+      injection hq' with hqq
+      subst hqq
+      have hΔeq : Δ' = Δ₁ := triangle_unique hξ hΔ' hΔ₁ hq'Δ' hqΔ₁
+      show nextTriStop n ξ j l (us ++ ws) (some Δ₀.2.1)
+        = some (us.length, Δ₁)
+      rw [h', hΔeq]
+    refine ⟨Δ₁, hΔ₁, hqΔ₁, hstop1, fun i => ?_⟩
+    have hshift : triStopFrom n ξ j l (us ++ ws) L (i + 2)
+        = triStopFrom n ξ j l (us ++ ws) (some Δ₁.2.1) i := by
+      have h := triStopFrom_shift_one (L := L) h0' (i + 1)
+      rw [show i + 2 = (i + 1) + 1 from by ring, h]
+      exact triStopFrom_shift_one (L := some Δ₀.2.1)
+        (show triStopFrom n ξ j l (us ++ ws) (some Δ₀.2.1) 0
+          = some (us.length, Δ₁) from by
+          rw [← triStopFrom_shift_one h0' 0]; exact hstop1) i
+    rw [hshift]
+    apply triStopFrom_append_suffix hξ
+    · intro p hp1 hplt r hr
+      exact hleft_le Δ₁.2.1 (by have := hqΔ₁.2.1; omega) p hp1 hplt r hr
+    · intro hat
+      obtain ⟨-, -, r, Δ, hr, -, -, hrT⟩ := hat
+      rw [hpoint_len] at hr
+      injection hr with hrr
+      subst hrr
+      have := hqΔ₁.2.1
+      simp only [] at hrT
+      omega
+  · right
+    refine ⟨hcase, fun i => ?_⟩
+    rw [triStopFrom_shift_one h0' i]
+    apply triStopFrom_append_suffix hξ
+    · intro p hp1 hplt r hr
+      exact hleft_le Δ₀.2.1 le_rfl p hp1 hplt r hr
+    · intro hat
+      obtain ⟨-, -, r, Δ, hr, hΔ, hrΔ, -⟩ := hat
+      rw [hpoint_len] at hr
+      injection hr with hrr
+      subst hrr
+      exact hcase ⟨Δ, hΔ, hrΔ⟩
+
+/-- Count correspondence from a shifted stop correspondence. -/
+lemma triStopCountFrom_shift {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {us ws : List (ℕ × ℕ)} {L L' : Option ℤ} {k : ℕ} (hk : 1 ≤ k)
+    (hcorr : ∀ i, triStopFrom n ξ j l (us ++ ws) L (i + k) =
+      (triStopFrom n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ)) ws L' i).map
+        (fun x => (us.length + x.1, x.2)))
+    (hfirst : (triStopFrom n ξ j l (us ++ ws) L (k - 1)).isSome
+      = true) :
+    triStopCountFrom n ξ j l (us ++ ws) L
+      = k + triStopCountFrom n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ))
+          ws L' := by
+  have hiff : ∀ i, i < triStopCountFrom n ξ (j + us.sum.1)
+        (l + (us.sum.2 : ℤ)) ws L'
+      ↔ i + k < triStopCountFrom n ξ j l (us ++ ws) L := by
+    intro i
+    rw [← triStopFrom_isSome_iff_lt_count,
+      ← triStopFrom_isSome_iff_lt_count, hcorr i]
+    cases triStopFrom n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ)) ws L' i <;>
+      simp
+  have hk_le : k ≤ triStopCountFrom n ξ j l (us ++ ws) L := by
+    have := triStopFrom_isSome_iff_lt_count.mp hfirst
+    omega
+  have h1 := (hiff (triStopCountFrom n ξ (j + us.sum.1)
+    (l + (us.sum.2 : ℤ)) ws L')).mp
+  have h2 : ¬ (triStopCountFrom n ξ (j + us.sum.1)
+      (l + (us.sum.2 : ℤ)) ws L'
+      < triStopCountFrom n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ))
+        ws L') := lt_irrefl _
+  have h3 : triStopCountFrom n ξ j l (us ++ ws) L
+      ≤ k + triStopCountFrom n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ))
+        ws L' := by
+    by_contra hgt
+    push Not at hgt
+    exact h2 ((hiff _).mpr (by omega))
+  have h4 : k + triStopCountFrom n ξ (j + us.sum.1)
+        (l + (us.sum.2 : ℤ)) ws L'
+      ≤ triStopCountFrom n ξ j l (us ++ ws) L := by
+    by_cases hc : triStopCountFrom n ξ (j + us.sum.1)
+        (l + (us.sum.2 : ℤ)) ws L' = 0
+    · rw [hc]
+      omega
+    · have hlt : triStopCountFrom n ξ (j + us.sum.1)
+            (l + (us.sum.2 : ℤ)) ws L' - 1
+          < triStopCountFrom n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ))
+            ws L' := by omega
+      have := (hiff _).mp hlt
+      omega
+  omega
+
+/-- Time correspondence from a shifted stop correspondence. -/
+lemma triStopTimeFrom_shift {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {us ws : List (ℕ × ℕ)} {L L' : Option ℤ} {k i p : ℕ}
+    {Δ : ℕ × ℤ × ℝ}
+    (hcorr : ∀ i, triStopFrom n ξ j l (us ++ ws) L (i + k) =
+      (triStopFrom n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ)) ws L' i).map
+        (fun x => (us.length + x.1, x.2)))
+    (hsuf : triStopFrom n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ)) ws L' i
+      = some (p, Δ)) :
+    triStopTimeFrom n ξ j l (us ++ ws) L (i + k)
+      = us.length + triStopTimeFrom n ξ (j + us.sum.1)
+          (l + (us.sum.2 : ℤ)) ws L' i := by
+  rw [triStopTimeFrom_eq (p := us.length + p) (Δ := Δ) (by
+    rw [hcorr i, hsuf]; rfl), triStopTimeFrom_eq hsuf]
+
+/-- White count of a prefix dominates the endpoint white indicator. -/
+lemma whiteCountUpTo_endpoint_ge {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ}
+    {l : ℤ} {us : List (ℕ × ℕ)} (hus : us ≠ []) :
+    (if isWhite n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ)) then 1 else 0)
+      ≤ whiteCountUpTo n ξ j l us us.length := by
+  by_cases hw : isWhite n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ))
+  · rw [if_pos hw]
+    unfold whiteCountUpTo
+    rw [List.take_of_length_le (by rw [pathPoints_length])]
+    rw [List.countP_eq_length_filter]
+    apply List.length_pos_of_mem (a := (j + us.sum.1, l + (us.sum.2 : ℤ)))
+    apply List.mem_filter.mpr
+    constructor
+    · have hlast := pathPoints_getElem?_last j l hus
+      exact List.mem_of_getElem? hlast
+    · simp [hw]
+  · rw [if_neg hw]
+    exact Nat.zero_le _
+
+/-- Suffix data after an exit prefix: `(k, L')` where `k ∈ {1, 2}` is
+the number of stops consumed by the prefix (first stop, plus the exit
+point itself if it lies in a triangle `Δ₁`) and `L'` is the suffix
+threshold (`l_{Δ₁}` resp. `l_{Δ₀}`). Depends only on the prefix. -/
+noncomputable def exitSuffix (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (us : List (ℕ × ℕ)) (L : Option ℤ) : ℕ × Option ℤ :=
+  match triStopFrom n ξ j l us L 0 with
+  | some (_, Δ₀) =>
+    if h : ∃ Δ₁, Δ₁ ∈ cornerSet n ξ ∧
+        (j + us.sum.1, l + (us.sum.2 : ℤ))
+          ∈ triangle Δ₁.1 Δ₁.2.1 Δ₁.2.2
+    then (2, some (Classical.choose h).2.1)
+    else (1, some Δ₀.2.1)
+  | none => (1, none)
+
+/-- Pointwise integrand bound at an exit split: for `R ≥ 2`,
+`zIntegrand R L (us ++ ws) ≤ exp(2δ) · exp(-1_W(endpoint)) ·
+zIntegrand (R - k) L' ws` where `(k, L') = exitSuffix us`. -/
+lemma zIntegrand_exit_le {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {δ : ℝ} (hδ : 0 ≤ δ) {j : ℕ} {l : ℤ}
+    {us ws : List (ℕ × ℕ)} {L : Option ℤ} {R : ℕ} (hR : 2 ≤ R)
+    (hexit : exitIdxFrom n ξ j l us L = some us.length) :
+    zIntegrand n ξ δ R L j l (us ++ ws)
+      ≤ Real.exp (2 * δ)
+        * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+            (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+        * zIntegrand n ξ δ (R - (exitSuffix n ξ j l us L).1)
+            (exitSuffix n ξ j l us L).2 (j + us.sum.1)
+            (l + (us.sum.2 : ℤ)) ws := by
+  obtain ⟨t₀, Δ₀, h0, hcase⟩ := exit_correspondence (ws := ws) hξ hexit
+  obtain ⟨-, -, -, hk1, -, -, -⟩ := exitIdxFrom_spec hexit
+  have hus : us ≠ [] := by
+    intro h; rw [h] at hk1; simp at hk1
+  have hWge := whiteCountUpTo_endpoint_ge (n := n) (ξ := ξ) (j := j) (l := l) hus
+  -- generic case argument given k, L', correspondence, first stops
+  have key : ∀ (k : ℕ) (L' : Option ℤ), 1 ≤ k → k ≤ 2 →
+      (∀ i, triStopFrom n ξ j l (us ++ ws) L (i + k) =
+        (triStopFrom n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ)) ws L' i).map
+          (fun x => (us.length + x.1, x.2))) →
+      (triStopFrom n ξ j l (us ++ ws) L (k - 1)).isSome = true →
+      (k = R → triStopTimeFrom n ξ j l (us ++ ws) L (R - 1)
+        = us.length) →
+      zIntegrand n ξ δ R L j l (us ++ ws)
+        ≤ Real.exp (2 * δ)
+          * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+              (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+          * zIntegrand n ξ δ (R - k) L' (j + us.sum.1)
+              (l + (us.sum.2 : ℤ)) ws := by
+    intro k L' hk1 hk2 hcorr hfirst htime
+    have hcount : triStopCountFrom n ξ j l (us ++ ws) L
+        = k + triStopCountFrom n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ))
+            ws L' :=
+      triStopCountFrom_shift hk1 hcorr hfirst
+    unfold zIntegrand
+    rw [if_neg (show R ≠ 0 by omega)]
+    by_cases hRcount : R ≤ triStopCountFrom n ξ j l (us ++ ws) L
+    · rw [if_pos hRcount]
+      have hmin : min (triStopCountFrom n ξ j l (us ++ ws) L) R = R :=
+        min_eq_right hRcount
+      rw [hmin]
+      by_cases hkR : k = R
+      · -- suffix R - k = 0, integrand 1; window = us.length
+        have hRk : R - k = 0 := by omega
+        rw [hRk, if_pos rfl, htime hkR]
+        have hW : (if isWhite n ξ (j + us.sum.1)
+              (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0)
+            ≤ (whiteCountUpTo n ξ j l (us ++ ws) us.length : ℝ) := by
+          have hsplit : whiteCountUpTo n ξ j l (us ++ ws) us.length
+              = whiteCountUpTo n ξ j l us us.length := by
+            have h := whiteCountUpTo_append (n := n) (ξ := ξ) (j := j)
+              (l := l) (us := us) (ws := ws) (K := 0)
+            rw [← Nat.add_zero us.length, h]
+            simp [whiteCountUpTo]
+          rw [hsplit]
+          by_cases hw : isWhite n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ))
+          · rw [if_pos hw] at hWge ⊢
+            exact_mod_cast hWge
+          · rw [if_neg hw]
+            exact Nat.cast_nonneg _
+        have hexp : Real.exp (-(whiteCountUpTo n ξ j l (us ++ ws)
+              us.length : ℝ) + δ * R)
+            ≤ Real.exp (2 * δ)
+              * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                  (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0)) * 1 := by
+          rw [mul_one, ← Real.exp_add]
+          apply Real.exp_le_exp.mpr
+          have hkR' : (R : ℝ) ≤ 2 := by exact_mod_cast (by omega : R ≤ 2)
+          nlinarith [hW, hδ]
+        exact hexp
+      · have hRk1 : 1 ≤ R - k := by omega
+        have hcount' : R - k ≤ triStopCountFrom n ξ (j + us.sum.1)
+            (l + (us.sum.2 : ℤ)) ws L' := by omega
+        rw [if_neg (show R - k ≠ 0 by omega), if_pos hcount']
+        have hmin' : min (triStopCountFrom n ξ (j + us.sum.1)
+            (l + (us.sum.2 : ℤ)) ws L') (R - k) = R - k :=
+          min_eq_right hcount'
+        rw [hmin']
+        -- suffix stop R-k-1 exists; time correspondence
+        have hexists : (triStopFrom n ξ (j + us.sum.1)
+            (l + (us.sum.2 : ℤ)) ws L' (R - k - 1)).isSome = true :=
+          triStopFrom_isSome_iff_lt_count.mpr (by omega)
+        obtain ⟨p, Δ, hsuf⟩ :
+            ∃ p Δ, triStopFrom n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ))
+              ws L' (R - k - 1) = some (p, Δ) := by
+          cases hcase' : triStopFrom n ξ (j + us.sum.1)
+              (l + (us.sum.2 : ℤ)) ws L' (R - k - 1) with
+          | none => simp [hcase'] at hexists
+          | some x => exact ⟨x.1, x.2, by rw [Prod.mk.eta]⟩
+        have htime' : triStopTimeFrom n ξ j l (us ++ ws) L (R - 1)
+            = us.length + triStopTimeFrom n ξ (j + us.sum.1)
+                (l + (us.sum.2 : ℤ)) ws L' (R - k - 1) := by
+          have h := triStopTimeFrom_shift hcorr hsuf
+          rwa [show R - k - 1 + k = R - 1 from by omega] at h
+        rw [htime', whiteCountUpTo_append]
+        have hW : (if isWhite n ξ (j + us.sum.1)
+              (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0)
+            ≤ (whiteCountUpTo n ξ j l us us.length : ℝ) := by
+          by_cases hw : isWhite n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ))
+          · rw [if_pos hw] at hWge ⊢
+            exact_mod_cast hWge
+          · rw [if_neg hw]
+            exact Nat.cast_nonneg _
+        rw [← Real.exp_add, ← Real.exp_add]
+        apply Real.exp_le_exp.mpr
+        push_cast
+        have hkR' : (k : ℝ) ≤ 2 := by exact_mod_cast hk2
+        have hRk' : δ * ((R - k : ℕ) : ℝ) = δ * R - δ * k := by
+          rw [Nat.cast_sub (by omega : k ≤ R)]
+          push_cast
+          ring
+        nlinarith [hW, hδ, hkR', mul_le_mul_of_nonneg_left hkR' hδ, hRk']
+    · rw [if_neg hRcount]
+      apply mul_nonneg (mul_nonneg (Real.exp_pos _).le
+        (Real.exp_pos _).le) zIntegrand_nonneg
+  -- discharge the two cases and identify exitSuffix
+  have h0us : triStopFrom n ξ j l us L 0 = some (t₀, Δ₀) := by
+    obtain ⟨t₀', Δ₀', h0', -, -, -⟩ := exitIdxFrom_spec hexit
+    have h := nextTriStop_append_of_some (ws := ws) hξ h0'
+    have h0n : nextTriStop n ξ j l (us ++ ws) L = some (t₀, Δ₀) := h0
+    rw [h0n] at h
+    injection h with h1
+    obtain ⟨rfl, rfl⟩ := Prod.mk.injEq .. |>.mp h1
+    exact h0'
+  unfold exitSuffix
+  rw [h0us]
+  dsimp only
+  cases hcase with
+  | inl hA =>
+    obtain ⟨Δ₁, hΔ₁, hqΔ₁, hstop1, hcorr⟩ := hA
+    have hex : ∃ Δ₁, Δ₁ ∈ cornerSet n ξ ∧
+        (j + us.sum.1, l + (us.sum.2 : ℤ))
+          ∈ triangle Δ₁.1 Δ₁.2.1 Δ₁.2.2 := ⟨Δ₁, hΔ₁, hqΔ₁⟩
+    rw [dif_pos hex]
+    have hchoose : Classical.choose hex = Δ₁ := by
+      obtain ⟨hΔc, hqc⟩ := Classical.choose_spec hex
+      exact triangle_unique hξ hΔc hΔ₁ hqc hqΔ₁
+    rw [hchoose]
+    exact key 2 (some Δ₁.2.1) (by norm_num) (by norm_num) hcorr
+      (by rw [hstop1]; rfl)
+      (fun hkR => by
+        rw [show R - 1 = 1 from by omega]
+        exact triStopTimeFrom_eq hstop1)
+  | inr hB =>
+    obtain ⟨hnot, hcorr⟩ := hB
+    rw [dif_neg hnot]
+    exact key 1 (some Δ₀.2.1) (by norm_num) (by norm_num) hcorr
+      (by rw [h0]; rfl)
+      (fun hkR => by omega)
+
+lemma dropLast_append_of_ne_nil {α : Type*} :
+    ∀ (a b : List α), b ≠ [] → (a ++ b).dropLast = a ++ b.dropLast := by
+  intro a
+  induction a with
+  | nil => intro b _; simp
+  | cons x a ih =>
+    intro b hb
+    have hab : a ++ b ≠ [] := by
+      intro h
+      apply hb
+      simp at h; exact h.2
+    simp only [List.cons_append]
+    rw [List.dropLast_cons_of_ne_nil hab, ih b hb]
+
+/-- `exitsAtEnd` splits over an append with nonempty suffix. -/
+lemma exitsAtEnd_append {n j : ℕ} {us ws : List (ℕ × ℕ)}
+    (hws : ws ≠ []) :
+    exitsAtEnd n j (us ++ ws) ↔
+      (∀ p ∈ pathPoints j 0 us, p.1 ≤ n / 2) ∧
+        exitsAtEnd n (j + us.sum.1) ws := by
+  have hmap : (pathPoints j 0 (us ++ ws)).map Prod.fst
+      = (pathPoints j 0 us).map Prod.fst
+        ++ (pathPoints (j + us.sum.1) 0 ws).map Prod.fst := by
+    rw [pathPoints_append, List.map_append]
+    congr 1
+    exact pathPoints_map_fst (j + us.sum.1) ((0 : ℤ) + (us.sum.2 : ℤ)) ws
+  have hne : (pathPoints (j + us.sum.1) 0 ws).map Prod.fst ≠ [] := by
+    intro h
+    have hlen : ((pathPoints (j + us.sum.1) 0 ws).map Prod.fst).length
+        = 0 := by rw [h]; rfl
+    rw [List.length_map, pathPoints_length] at hlen
+    exact hws (List.length_eq_zero_iff.mp hlen)
+  rw [exitsAtEnd_fst, exitsAtEnd_fst, hmap,
+    dropLast_append_of_ne_nil _ _ hne,
+    List.getLast?_append_of_ne_nil _ hne]
+  constructor
+  · rintro ⟨hdrop, hlast⟩
+    refine ⟨?_, ?_, hlast⟩
+    · intro p hp
+      exact hdrop p.1 (List.mem_append_left _
+        (List.mem_map.mpr ⟨p, hp, rfl⟩))
+    · intro x hx
+      exact hdrop x (List.mem_append_right _ hx)
+  · rintro ⟨hus, hdrop, hlast⟩
+    refine ⟨?_, hlast⟩
+    intro x hx
+    rcases List.mem_append.mp hx with hx | hx
+    · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
+      exact hus p hp
+    · exact hdrop x hx
+
+/-- Exit-prefix condition for the Markov split: `us` ends exactly at
+its exit time and stays in the strip before the endpoint. -/
+def exitPrefixCond (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (L : Option ℤ) (us : List (ℕ × ℕ)) : Prop :=
+  exitIdxFrom n ξ j l us L = some us.length ∧
+    ∀ p ∈ (pathPoints j 0 us).dropLast, p.1 ≤ n / 2
+
+/-- Inner suffix functional after an exit prefix: `triZ` from the
+endpoint if it is in the strip, else the empty-suffix integrand
+(the path has already exited the strip at the endpoint). -/
+noncomputable def innerZ (n : ℕ) (ξ : ZMod (3 ^ n)) (δ : ℝ) (R : ℕ)
+    (j : ℕ) (l : ℤ) (L : Option ℤ) (us : List (ℕ × ℕ)) : ℝ :=
+  if j + us.sum.1 ≤ n / 2
+  then triZ n ξ δ (R - (exitSuffix n ξ j l us L).1)
+    (exitSuffix n ξ j l us L).2 (j + us.sum.1) (l + (us.sum.2 : ℤ))
+  else zIntegrand n ξ δ (R - (exitSuffix n ξ j l us L).1)
+    (exitSuffix n ξ j l us L).2 (j + us.sum.1) (l + (us.sum.2 : ℤ)) []
+
+/-- If the exit time does not exist, the integrand vanishes for
+`R ≥ 2` (at least `R` stops would force an exit). -/
+lemma zIntegrand_eq_zero_of_exit_none {n : ℕ} {ξ : ZMod (3 ^ n)}
+    {δ : ℝ} {j : ℕ} {l : ℤ} {vs : List (ℕ × ℕ)} {L : Option ℤ}
+    {R : ℕ} (hR : 2 ≤ R)
+    (hexit : exitIdxFrom n ξ j l vs L = none) :
+    zIntegrand n ξ δ R L j l vs = 0 := by
+  unfold zIntegrand
+  rw [if_neg (show R ≠ 0 by omega)]
+  by_cases hcount : R ≤ triStopCountFrom n ξ j l vs L
+  · exfalso
+    have h1 : (triStopFrom n ξ j l vs L 1).isSome = true :=
+      triStopFrom_isSome_iff_lt_count.mpr (by omega)
+    have h0 : (triStopFrom n ξ j l vs L 0).isSome = true :=
+      triStopFrom_isSome_iff_lt_count.mpr (by omega)
+    obtain ⟨t₀, Δ₀, h0'⟩ :
+        ∃ t₀ Δ₀, triStopFrom n ξ j l vs L 0 = some (t₀, Δ₀) := by
+      cases hcase : triStopFrom n ξ j l vs L 0 with
+      | none => simp [hcase] at h0
+      | some x => exact ⟨x.1, x.2, by rw [Prod.mk.eta]⟩
+    obtain ⟨p', Δ', h1'⟩ :
+        ∃ p' Δ', triStopFrom n ξ j l vs L 1 = some (p', Δ') := by
+      cases hcase : triStopFrom n ξ j l vs L 1 with
+      | none => simp [hcase] at h1
+      | some x => exact ⟨x.1, x.2, by rw [Prod.mk.eta]⟩
+    have hnext : nextTriStop n ξ j l vs (some Δ₀.2.1) = some (p', Δ') := by
+      have h := triStopFrom_shift_one h0' 0
+      rw [h1'] at h
+      exact h.symm
+    obtain ⟨hat, -, -, q, hq, -, hL⟩ := nextTriStop_spec hnext
+    unfold exitIdxFrom at hexit
+    rw [h0'] at hexit
+    dsimp only at hexit
+    rw [dif_pos ⟨p', hat.1, hat.2.1, q, hq, hL⟩] at hexit
+    simp at hexit
+  · rw [if_neg hcount]
+
+/-- Markov-split summand over (exit prefix, suffix) pairs. -/
+noncomputable def markovTerm (n : ℕ) (ξ : ZMod (3 ^ n)) (δ : ℝ) (R : ℕ)
+    (j : ℕ) (l : ℤ) (L : Option ℤ) (q : List (ℕ × ℕ) × List (ℕ × ℕ)) :
+    ℝ :=
+  if exitPrefixCond n ξ j l L q.1 ∧
+      ((j + q.1.sum.1 ≤ n / 2 ∧ exitsAtEnd n (j + q.1.sum.1) q.2) ∨
+        (n / 2 < j + q.1.sum.1 ∧ q.2 = []))
+  then (q.1.map (fun v => holdProb v.1 v.2)).prod
+    * (q.2.map (fun v => holdProb v.1 v.2)).prod
+    * Real.exp (2 * δ)
+    * Real.exp (-(if isWhite n ξ (j + q.1.sum.1)
+        (l + (q.1.sum.2 : ℤ)) then (1 : ℝ) else 0))
+    * zIntegrand n ξ δ (R - (exitSuffix n ξ j l q.1 L).1)
+        (exitSuffix n ξ j l q.1 L).2 (j + q.1.sum.1)
+        (l + (q.1.sum.2 : ℤ)) q.2
+  else 0
+
+lemma markovTerm_nonneg {n : ℕ} {ξ : ZMod (3 ^ n)} {δ : ℝ} {R : ℕ}
+    {j : ℕ} {l : ℤ} {L : Option ℤ} {q : List (ℕ × ℕ) × List (ℕ × ℕ)} :
+    0 ≤ markovTerm n ξ δ R j l L q := by
+  unfold markovTerm
+  split
+  · exact mul_nonneg (mul_nonneg (mul_nonneg (mul_nonneg
+      (holdProb_prod_nonneg q.1) (holdProb_prod_nonneg q.2))
+      (Real.exp_pos _).le) (Real.exp_pos _).le) zIntegrand_nonneg
+  · exact le_rfl
+
+
+/-- An exit prefix is nonempty. -/
+lemma ne_nil_of_exitIdxFrom_eq_length {n : ℕ} {ξ : ZMod (3 ^ n)}
+    {j : ℕ} {l : ℤ} {us : List (ℕ × ℕ)} {L : Option ℤ}
+    (h : exitIdxFrom n ξ j l us L = some us.length) : us ≠ [] := by
+  intro hus
+  subst hus
+  unfold exitIdxFrom at h
+  have h0 : triStopFrom n ξ j l [] L 0 = none := by
+    show nextTriStop n ξ j l [] L = none
+    rw [nextTriStop_eq_none_iff]
+    intro p hp
+    obtain ⟨hp1, hp2, -⟩ := hp
+    simp at hp2
+    omega
+  rw [h0] at h
+  simp at h
+
+/-- Last path point is the endpoint. -/
+lemma pathPoints_getLast?_endpoint {j : ℕ} {l : ℤ}
+    {us : List (ℕ × ℕ)} (hus : us ≠ []) :
+    (pathPoints j l us).getLast?
+      = some (j + us.sum.1, l + (us.sum.2 : ℤ)) := by
+  have h := pathPoints_getElem?_last j l hus
+  rw [List.getLast?_eq_getElem?, pathPoints_length]
+  exact h
+
+/-- Summability of the Markov summand, by domination with length-mass
+sums (nonzero terms are exit-truncated paths of bounded length). -/
+lemma summable_markovTerm {n : ℕ} {ξ : ZMod (3 ^ n)} {δ : ℝ}
+    (hδ : 0 ≤ δ) {R : ℕ} {j : ℕ} {l : ℤ} {L : Option ℤ} :
+    Summable (markovTerm n ξ δ R j l L) := by
+  set C : ℝ := Real.exp (2 * δ) * Real.exp (δ * R) with hC
+  have hCnn : 0 ≤ C := by positivity
+  -- dominating function
+  set g : List (ℕ × ℕ) × List (ℕ × ℕ) → ℝ := fun q =>
+    C * ∑ m ∈ Finset.range (n / 2 - j + 2),
+      (if q.1.length + q.2.length = m
+       then (q.1.map (fun v => holdProb v.1 v.2)).prod
+         * (q.2.map (fun v => holdProb v.1 v.2)).prod else 0) with hg
+  have hg_summ : Summable g := by
+    apply Summable.mul_left
+    apply summable_sum
+    intro m _
+    -- pair length-mass summable via convolution decomposition
+    have hdecomp : (fun q : List (ℕ × ℕ) × List (ℕ × ℕ) =>
+          if q.1.length + q.2.length = m
+          then (q.1.map (fun v => holdProb v.1 v.2)).prod
+            * (q.2.map (fun v => holdProb v.1 v.2)).prod else 0)
+        = fun q => ∑ a ∈ Finset.range (m + 1),
+            (if q.1.length = a
+             then (q.1.map (fun v => holdProb v.1 v.2)).prod else 0)
+            * (if q.2.length = m - a
+               then (q.2.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+      apply funext
+      intro q
+      by_cases hlen : q.1.length + q.2.length = m
+      · rw [if_pos hlen]
+        rw [Finset.sum_eq_single q.1.length]
+        · rw [if_pos rfl, if_pos (by omega)]
+        · intro a ha hane
+          rw [if_neg (fun h => hane h.symm), zero_mul]
+        · intro hmem
+          exfalso
+          simp at hmem
+          omega
+      · rw [if_neg hlen]
+        symm
+        apply Finset.sum_eq_zero
+        intro a ha_range
+        have ham : a ≤ m := by
+          simp at ha_range
+          omega
+        by_cases ha : q.1.length = a
+        · rw [if_pos ha, if_neg (by omega), mul_zero]
+        · rw [if_neg ha, zero_mul]
+    rw [hdecomp]
+    apply summable_sum
+    intro a _
+    apply Summable.mul_of_nonneg (holdProb_list_mass a).1
+      (holdProb_list_mass (m - a)).1
+    · intro us
+      dsimp only
+      split
+      · exact holdProb_prod_nonneg us
+      · exact le_rfl
+    · intro ws
+      dsimp only
+      split
+      · exact holdProb_prod_nonneg ws
+      · exact le_rfl
+  refine Summable.of_nonneg_of_le (fun _ => markovTerm_nonneg) ?_ hg_summ
+  intro q
+  obtain ⟨us, ws⟩ := q
+  unfold markovTerm
+  by_cases hcond : exitPrefixCond n ξ j l L us ∧
+      ((j + us.sum.1 ≤ n / 2 ∧ exitsAtEnd n (j + us.sum.1) ws) ∨
+        (n / 2 < j + us.sum.1 ∧ ws = []))
+  · rw [if_pos hcond]
+    obtain ⟨⟨hexit, hdrop⟩, hcase⟩ := hcond
+    -- the append is exit-truncated
+    have hexits : exitsAtEnd n j (us ++ ws) := by
+      cases hcase with
+      | inl h =>
+        obtain ⟨hend, hsuf⟩ := h
+        have hws : ws ≠ [] := fun h => by
+          rw [h] at hsuf
+          exact exitsAtEnd_ne_nil hsuf rfl
+        rw [exitsAtEnd_append hws]
+        refine ⟨?_, hsuf⟩
+        intro p hp
+        by_cases hpend : p = (j + us.sum.1, (0 : ℤ) + (us.sum.2 : ℤ))
+        · rw [hpend]
+          exact hend
+        · apply hdrop
+          -- p ∈ pathPoints us, p ≠ endpoint ⇒ p ∈ dropLast
+          have hus : us ≠ [] := ne_nil_of_exitIdxFrom_eq_length hexit
+          have hsplit : pathPoints j 0 us
+              = (pathPoints j 0 us).dropLast
+                ++ [(j + us.sum.1, (0 : ℤ) + (us.sum.2 : ℤ))] := by
+            have hlast := pathPoints_getLast?_endpoint (j := j)
+              (l := (0 : ℤ)) hus
+            exact (List.dropLast_append_getLast? _ hlast).symm
+          rw [hsplit] at hp
+          rcases List.mem_append.mp hp with hp | hp
+          · exact hp
+          · simp at hp
+            exfalso
+            apply hpend
+            rw [hp]
+            simp
+      | inr h =>
+        obtain ⟨hend, rfl⟩ := h
+        rw [List.append_nil]
+        refine ⟨hdrop, ?_⟩
+        have hus : us ≠ [] := ne_nil_of_exitIdxFrom_eq_length hexit
+        exact ⟨(j + us.sum.1, (0 : ℤ) + (us.sum.2 : ℤ)),
+          pathPoints_getLast?_endpoint hus, hend⟩
+    -- bound the term
+    have hprod : (us.map (fun v => holdProb v.1 v.2)).prod
+          * (ws.map (fun v => holdProb v.1 v.2)).prod
+        = ((us ++ ws).map (fun v => holdProb v.1 v.2)).prod := by
+      rw [List.map_append, List.prod_append]
+    have hlen_bound : us.length + ws.length ≤ n / 2 - j + 1 ∨
+        (us.map (fun v => holdProb v.1 v.2)).prod
+          * (ws.map (fun v => holdProb v.1 v.2)).prod = 0 := by
+      by_cases hsupp : ∀ v ∈ us ++ ws, 1 ≤ v.1
+      · left
+        have h := exitsAtEnd_length_le n j (us ++ ws) hexits hsupp
+        rwa [List.length_append] at h
+      · right
+        push Not at hsupp
+        obtain ⟨v, hv, hv1⟩ := hsupp
+        have hv0 : v.1 = 0 := by omega
+        rw [hprod]
+        apply List.prod_eq_zero
+        apply List.mem_map.mpr
+        exact ⟨v, hv, by rw [hv0]; exact holdProb_zero v.2⟩
+    have hterm_le : (us.map (fun v => holdProb v.1 v.2)).prod
+          * (ws.map (fun v => holdProb v.1 v.2)).prod
+          * Real.exp (2 * δ)
+          * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+              (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+          * zIntegrand n ξ δ (R - (exitSuffix n ξ j l us L).1)
+              (exitSuffix n ξ j l us L).2 (j + us.sum.1)
+              (l + (us.sum.2 : ℤ)) ws
+        ≤ C * ((us.map (fun v => holdProb v.1 v.2)).prod
+            * (ws.map (fun v => holdProb v.1 v.2)).prod) := by
+      have hz : zIntegrand n ξ δ (R - (exitSuffix n ξ j l us L).1)
+            (exitSuffix n ξ j l us L).2 (j + us.sum.1)
+            (l + (us.sum.2 : ℤ)) ws
+          ≤ Real.exp (δ * R) := by
+        refine le_trans (zIntegrand_le hδ) ?_
+        apply Real.exp_le_exp.mpr
+        have h1 : ((R - (exitSuffix n ξ j l us L).1 : ℕ) : ℝ) ≤ R := by
+          exact_mod_cast Nat.sub_le R _
+        nlinarith [hδ, h1]
+      have hwhite : Real.exp (-(if isWhite n ξ (j + us.sum.1)
+            (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0)) ≤ 1 := by
+        rw [Real.exp_le_one_iff]
+        split <;> norm_num
+      have hprodnn : 0 ≤ (us.map (fun v => holdProb v.1 v.2)).prod
+          * (ws.map (fun v => holdProb v.1 v.2)).prod :=
+        mul_nonneg (holdProb_prod_nonneg us) (holdProb_prod_nonneg ws)
+      calc (us.map (fun v => holdProb v.1 v.2)).prod
+            * (ws.map (fun v => holdProb v.1 v.2)).prod
+            * Real.exp (2 * δ)
+            * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+            * zIntegrand n ξ δ (R - (exitSuffix n ξ j l us L).1)
+                (exitSuffix n ξ j l us L).2 (j + us.sum.1)
+                (l + (us.sum.2 : ℤ)) ws
+          ≤ ((us.map (fun v => holdProb v.1 v.2)).prod
+              * (ws.map (fun v => holdProb v.1 v.2)).prod)
+              * (Real.exp (2 * δ) * Real.exp (δ * R)) := by
+            have h1 : Real.exp (2 * δ)
+                  * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                      (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+                  * zIntegrand n ξ δ (R - (exitSuffix n ξ j l us L).1)
+                      (exitSuffix n ξ j l us L).2 (j + us.sum.1)
+                      (l + (us.sum.2 : ℤ)) ws
+                ≤ Real.exp (2 * δ) * Real.exp (δ * R) := by
+              calc Real.exp (2 * δ)
+                    * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                        (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+                    * zIntegrand n ξ δ (R - (exitSuffix n ξ j l us L).1)
+                        (exitSuffix n ξ j l us L).2 (j + us.sum.1)
+                        (l + (us.sum.2 : ℤ)) ws
+                  ≤ Real.exp (2 * δ) * 1 * Real.exp (δ * R) := by
+                    apply mul_le_mul_of_nonneg
+                    · exact mul_le_mul_of_nonneg_left hwhite
+                        (Real.exp_pos _).le
+                    · exact hz
+                    · positivity
+                    · exact (Real.exp_pos _).le
+                _ = Real.exp (2 * δ) * Real.exp (δ * R) := by ring
+            calc (us.map (fun v => holdProb v.1 v.2)).prod
+                  * (ws.map (fun v => holdProb v.1 v.2)).prod
+                  * Real.exp (2 * δ)
+                  * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                      (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+                  * zIntegrand n ξ δ (R - (exitSuffix n ξ j l us L).1)
+                      (exitSuffix n ξ j l us L).2 (j + us.sum.1)
+                      (l + (us.sum.2 : ℤ)) ws
+                = ((us.map (fun v => holdProb v.1 v.2)).prod
+                    * (ws.map (fun v => holdProb v.1 v.2)).prod)
+                    * (Real.exp (2 * δ)
+                      * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                          (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+                      * zIntegrand n ξ δ
+                          (R - (exitSuffix n ξ j l us L).1)
+                          (exitSuffix n ξ j l us L).2 (j + us.sum.1)
+                          (l + (us.sum.2 : ℤ)) ws) := by ring
+              _ ≤ ((us.map (fun v => holdProb v.1 v.2)).prod
+                    * (ws.map (fun v => holdProb v.1 v.2)).prod)
+                    * (Real.exp (2 * δ) * Real.exp (δ * R)) :=
+                  mul_le_mul_of_nonneg_left h1 hprodnn
+        _ = C * ((us.map (fun v => holdProb v.1 v.2)).prod
+              * (ws.map (fun v => holdProb v.1 v.2)).prod) := by
+            rw [hC]; ring
+    refine le_trans hterm_le ?_
+    -- C * prod ≤ g (us, ws)
+    show C * _ ≤ g (us, ws)
+    unfold g
+    apply mul_le_mul_of_nonneg_left _ hCnn
+    cases hlen_bound with
+    | inl hlen =>
+      have hsingle : (us.map (fun v => holdProb v.1 v.2)).prod
+            * (ws.map (fun v => holdProb v.1 v.2)).prod
+          ≤ ∑ m ∈ Finset.range (n / 2 - j + 2),
+              (if us.length + ws.length = m
+               then (us.map (fun v => holdProb v.1 v.2)).prod
+                 * (ws.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+        have h := Finset.single_le_sum (a := us.length + ws.length) (f := fun m =>
+            if us.length + ws.length = m
+            then (us.map (fun v => holdProb v.1 v.2)).prod
+              * (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+          (fun m _ => by
+            split
+            · exact mul_nonneg (holdProb_prod_nonneg us)
+                (holdProb_prod_nonneg ws)
+            · exact le_rfl)
+          (Finset.mem_range.mpr (Nat.lt_of_le_of_lt hlen (Nat.lt_succ_self _)))
+        rwa [if_pos rfl] at h
+      exact hsingle
+    | inr hzero =>
+      conv_lhs => rw [hzero]
+      apply Finset.sum_nonneg
+      intro m _
+      split
+      · exact mul_nonneg (holdProb_prod_nonneg us)
+          (holdProb_prod_nonneg ws)
+      · exact le_rfl
+  · rw [if_neg hcond]
+    show (0 : ℝ) ≤ g (us, ws)
+    unfold g
+    apply mul_nonneg hCnn
+    apply Finset.sum_nonneg
+    intro m _
+    split
+    · exact mul_nonneg (holdProb_prod_nonneg us)
+        (holdProb_prod_nonneg ws)
+    · exact le_rfl
+
+/-- Inner suffix sum of the Markov summand. -/
+lemma tsum_markovTerm_inner {n : ℕ} {ξ : ZMod (3 ^ n)} {δ : ℝ} {R : ℕ}
+    {j : ℕ} {l : ℤ} {L : Option ℤ} {us : List (ℕ × ℕ)} :
+    (∑' ws : List (ℕ × ℕ), markovTerm n ξ δ R j l L (us, ws))
+      = if exitPrefixCond n ξ j l L us
+        then (us.map (fun v => holdProb v.1 v.2)).prod
+          * Real.exp (2 * δ)
+          * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+              (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+          * innerZ n ξ δ R j l L us
+        else 0 := by
+  by_cases hcond : exitPrefixCond n ξ j l L us
+  · rw [if_pos hcond]
+    by_cases hend : j + us.sum.1 ≤ n / 2
+    · have hpoint : ∀ ws : List (ℕ × ℕ),
+          markovTerm n ξ δ R j l L (us, ws)
+            = ((us.map (fun v => holdProb v.1 v.2)).prod
+                * Real.exp (2 * δ)
+                * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                    (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0)))
+              * (if exitsAtEnd n (j + us.sum.1) ws
+                 then (ws.map (fun v => holdProb v.1 v.2)).prod
+                   * zIntegrand n ξ δ (R - (exitSuffix n ξ j l us L).1)
+                       (exitSuffix n ξ j l us L).2 (j + us.sum.1)
+                       (l + (us.sum.2 : ℤ)) ws
+                 else 0) := by
+        intro ws
+        unfold markovTerm
+        by_cases hsuf : exitsAtEnd n (j + us.sum.1) ws
+        · rw [if_pos ⟨hcond, Or.inl ⟨hend, hsuf⟩⟩, if_pos hsuf]
+          ring
+        · rw [if_neg (fun h => h.2.elim (fun h2 => hsuf h2.2)
+            (fun h2 => not_lt.mpr hend h2.1)), if_neg hsuf, mul_zero]
+      rw [tsum_congr hpoint, tsum_mul_left]
+      congr 1
+      unfold innerZ triZ renewalExp
+      rw [if_pos hend]
+    · have hpoint : ∀ ws : List (ℕ × ℕ),
+          markovTerm n ξ δ R j l L (us, ws)
+            = if ws = []
+              then (us.map (fun v => holdProb v.1 v.2)).prod
+                * Real.exp (2 * δ)
+                * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                    (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+                * innerZ n ξ δ R j l L us
+              else 0 := by
+        intro ws
+        unfold markovTerm innerZ
+        by_cases hws : ws = []
+        · subst hws
+          rw [if_pos ⟨hcond, Or.inr ⟨Nat.lt_of_not_ge hend, rfl⟩⟩, if_pos rfl,
+            if_neg hend]
+          simp
+        · rw [if_neg (fun h => h.2.elim (fun h2 => hend h2.1)
+            (fun h2 => hws h2.2)), if_neg hws]
+      rw [tsum_congr hpoint,
+        tsum_eq_single [] (fun ws hws => if_neg hws), if_pos rfl]
+  · rw [if_neg hcond]
+    rw [tsum_congr (fun ws => show markovTerm n ξ δ R j l L (us, ws) = 0 from by
+      unfold markovTerm
+      rw [if_neg (fun h => hcond h.1)])]
+    exact tsum_zero
+
+/-- Pointwise Markov bound: the integrand term at `vs` is dominated
+by the Markov term at its exit split `(take k₁, drop k₁)`. -/
+lemma markov_pointwise {n : ℕ} {ξ : ZMod (3 ^ n)} (hξ : ξ.val % 3 ≠ 0)
+    {δ : ℝ} (hδ : 0 ≤ δ) {R : ℕ} (hR : 2 ≤ R) {j : ℕ} {l : ℤ}
+    {L : Option ℤ} {vs : List (ℕ × ℕ)} :
+    (if exitsAtEnd n j vs
+     then (vs.map (fun v => holdProb v.1 v.2)).prod
+       * zIntegrand n ξ δ R L j l vs else 0)
+    ≤ markovTerm n ξ δ R j l L
+        (vs.take ((exitIdxFrom n ξ j l vs L).getD 0),
+          vs.drop ((exitIdxFrom n ξ j l vs L).getD 0)) := by
+  by_cases hexits : exitsAtEnd n j vs
+  · rw [if_pos hexits]
+    cases hexit : exitIdxFrom n ξ j l vs L with
+    | none =>
+      rw [zIntegrand_eq_zero_of_exit_none hR hexit, mul_zero]
+      exact markovTerm_nonneg
+    | some k =>
+      obtain ⟨t₀, Δ₀, h0, hk1, hklen, ⟨q, hq, hq2⟩, hmin⟩ :=
+        exitIdxFrom_spec hexit
+      simp only [Option.getD_some]
+      set us := vs.take k with hus_def
+      set ws := vs.drop k with hws_def
+      have happ : us ++ ws = vs := List.take_append_drop k vs
+      have huslen : us.length = k := by
+        simp [hus_def, List.length_take, hklen]
+      have hexit_us : exitIdxFrom n ξ j l us L = some us.length := by
+        rw [huslen]
+        exact exitIdxFrom_take hξ hexit
+      -- endpoint of us is q
+      have hqeq : q = (j + us.sum.1, l + (us.sum.2 : ℤ)) := by
+        have hne : us ≠ [] := ne_nil_of_exitIdxFrom_eq_length hexit_us
+        have hlast := pathPoints_getElem?_last j l hne
+        rw [huslen] at hlast
+        have hpoint : (pathPoints j l us)[k - 1]?
+            = (pathPoints j l vs)[k - 1]? := by
+          conv_rhs => rw [← happ]
+          exact (pathPoints_getElem?_append_left hk1
+            (by rw [huslen])).symm
+        rw [hpoint, hq] at hlast
+        exact Option.some.inj hlast
+      -- exit prefix condition
+      have hcond : exitPrefixCond n ξ j l L us := by
+        refine ⟨hexit_us, ?_⟩
+        intro p hp
+        apply hexits.1
+        -- p ∈ dropLast (pathPoints j 0 us) ⊆ dropLast (pathPoints j 0 vs)
+        have hA : pathPoints j 0 vs
+            = pathPoints j 0 us
+              ++ pathPoints (j + us.sum.1) ((0 : ℤ) + (us.sum.2 : ℤ))
+                  ws := by
+          conv_lhs => rw [← happ]
+          exact pathPoints_append j 0 us ws
+        by_cases hws : ws = []
+        · rw [hws] at happ
+          simp at happ
+          rw [← happ]
+          exact hp
+        · have hB : pathPoints (j + us.sum.1)
+                ((0 : ℤ) + (us.sum.2 : ℤ)) ws ≠ [] := by
+            intro h
+            have hlen : (pathPoints (j + us.sum.1)
+                ((0 : ℤ) + (us.sum.2 : ℤ)) ws).length = 0 := by
+              rw [h]; rfl
+            rw [pathPoints_length] at hlen
+            exact hws (List.length_eq_zero_iff.mp hlen)
+          rw [hA, dropLast_append_of_ne_nil _ _ hB]
+          exact List.mem_append_left _ (List.mem_of_mem_dropLast hp)
+      -- case on endpoint in strip
+      unfold markovTerm
+      by_cases hend : j + us.sum.1 ≤ n / 2
+      · have hws : ws ≠ [] := by
+          intro h
+          rw [h] at happ
+          simp at happ
+          obtain ⟨p, hlast, hplt⟩ := hexits.2
+          rw [← happ] at hlast
+          have hlast' := pathPoints_getLast?_endpoint (j := j)
+            (l := (0 : ℤ)) (ne_nil_of_exitIdxFrom_eq_length hexit_us)
+          rw [hlast'] at hlast
+          injection hlast with hpp
+          subst hpp
+          exact not_lt.mpr hend hplt
+        have hsuf : exitsAtEnd n (j + us.sum.1) ws := by
+          have h := (exitsAtEnd_append hws).mp (by
+            rw [happ]; exact hexits)
+          exact h.2
+        rw [if_pos ⟨hcond, Or.inl ⟨hend, hsuf⟩⟩]
+        have hbound := zIntegrand_exit_le (us := us) (ws := ws) hξ hδ hR
+          hexit_us
+        rw [happ] at hbound
+        have hprod : (vs.map (fun v => holdProb v.1 v.2)).prod
+            = (us.map (fun v => holdProb v.1 v.2)).prod
+              * (ws.map (fun v => holdProb v.1 v.2)).prod := by
+          conv_lhs => rw [← happ]
+          rw [List.map_append, List.prod_append]
+        rw [hprod]
+        calc (us.map (fun v => holdProb v.1 v.2)).prod
+              * (ws.map (fun v => holdProb v.1 v.2)).prod
+              * zIntegrand n ξ δ R L j l vs
+            ≤ (us.map (fun v => holdProb v.1 v.2)).prod
+              * (ws.map (fun v => holdProb v.1 v.2)).prod
+              * (Real.exp (2 * δ)
+                * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                    (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+                * zIntegrand n ξ δ (R - (exitSuffix n ξ j l us L).1)
+                    (exitSuffix n ξ j l us L).2 (j + us.sum.1)
+                    (l + (us.sum.2 : ℤ)) ws) :=
+              mul_le_mul_of_nonneg_left hbound
+                (mul_nonneg (holdProb_prod_nonneg us)
+                  (holdProb_prod_nonneg ws))
+          _ = (us.map (fun v => holdProb v.1 v.2)).prod
+              * (ws.map (fun v => holdProb v.1 v.2)).prod
+              * Real.exp (2 * δ)
+              * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                  (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+              * zIntegrand n ξ δ (R - (exitSuffix n ξ j l us L).1)
+                  (exitSuffix n ξ j l us L).2 (j + us.sum.1)
+                  (l + (us.sum.2 : ℤ)) ws := by ring
+      · have hws : ws = [] := by
+          by_contra hws
+          have h := (exitsAtEnd_append hws).mp (by
+            rw [happ]; exact hexits)
+          -- endpoint ∈ pathPoints us, strip condition gives ≤ n/2
+          have hne : us ≠ [] := ne_nil_of_exitIdxFrom_eq_length hexit_us
+          have hmem : (j + us.sum.1, (0 : ℤ) + (us.sum.2 : ℤ))
+              ∈ pathPoints j 0 us := by
+            have hlast := pathPoints_getLast?_endpoint (j := j)
+              (l := (0 : ℤ)) hne
+            exact List.mem_of_getLast? hlast
+          exact hend (h.1 _ hmem)
+        rw [if_pos ⟨hcond, Or.inr ⟨Nat.lt_of_not_ge hend, hws⟩⟩]
+        have hbound := zIntegrand_exit_le (us := us) (ws := ws) hξ hδ hR
+          hexit_us
+        rw [happ] at hbound
+        have hprod : (vs.map (fun v => holdProb v.1 v.2)).prod
+            = (us.map (fun v => holdProb v.1 v.2)).prod
+              * (ws.map (fun v => holdProb v.1 v.2)).prod := by
+          conv_lhs => rw [← happ]
+          rw [List.map_append, List.prod_append]
+        rw [hprod]
+        calc (us.map (fun v => holdProb v.1 v.2)).prod
+              * (ws.map (fun v => holdProb v.1 v.2)).prod
+              * zIntegrand n ξ δ R L j l vs
+            ≤ (us.map (fun v => holdProb v.1 v.2)).prod
+              * (ws.map (fun v => holdProb v.1 v.2)).prod
+              * (Real.exp (2 * δ)
+                * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                    (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+                * zIntegrand n ξ δ (R - (exitSuffix n ξ j l us L).1)
+                    (exitSuffix n ξ j l us L).2 (j + us.sum.1)
+                    (l + (us.sum.2 : ℤ)) ws) :=
+              mul_le_mul_of_nonneg_left hbound
+                (mul_nonneg (holdProb_prod_nonneg us)
+                  (holdProb_prod_nonneg ws))
+          _ = (us.map (fun v => holdProb v.1 v.2)).prod
+              * (ws.map (fun v => holdProb v.1 v.2)).prod
+              * Real.exp (2 * δ)
+              * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                  (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+              * zIntegrand n ξ δ (R - (exitSuffix n ξ j l us L).1)
+                  (exitSuffix n ξ j l us L).2 (j + us.sum.1)
+                  (l + (us.sum.2 : ℤ)) ws := by ring
+  · rw [if_neg hexits]
+    exact markovTerm_nonneg
+
+/-- Markov split at the exit time: `triZ R L` is bounded by the
+exit-prefix sum of `prod(us) · exp(2δ) · exp(-1_W(endpoint)) ·
+innerZ us`. -/
+lemma triZ_markov_le {n : ℕ} {ξ : ZMod (3 ^ n)} (hξ : ξ.val % 3 ≠ 0)
+    {δ : ℝ} (hδ : 0 ≤ δ) {R : ℕ} (hR : 2 ≤ R) {j : ℕ} {l : ℤ}
+    {L : Option ℤ} :
+    triZ n ξ δ R L j l
+      ≤ ∑' us : List (ℕ × ℕ),
+          if exitPrefixCond n ξ j l L us
+          then (us.map (fun v => holdProb v.1 v.2)).prod
+            * Real.exp (2 * δ)
+            * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+            * innerZ n ξ δ R j l L us
+          else 0 := by
+  obtain ⟨B, hB⟩ := zIntegrand_bounded (n := n) (ξ := ξ) hδ
+    (R := R) (L := L) (j := j) (l := l)
+  have hf_summ : Summable (fun vs : List (ℕ × ℕ) =>
+      if exitsAtEnd n j vs
+      then (vs.map (fun v => holdProb v.1 v.2)).prod
+        * zIntegrand n ξ δ R L j l vs else 0) :=
+    renewalExp_summable n ξ j l _ B hB
+  have hg_summ := summable_markovTerm (n := n) (ξ := ξ) hδ
+    (R := R) (j := j) (l := l) (L := L)
+  have hΨinj : Function.Injective
+      (fun vs : List (ℕ × ℕ) =>
+        (vs.take ((exitIdxFrom n ξ j l vs L).getD 0),
+          vs.drop ((exitIdxFrom n ξ j l vs L).getD 0))) :=
+    Function.LeftInverse.injective (g := fun q => q.1 ++ q.2)
+      (fun vs => List.take_append_drop _ vs)
+  calc triZ n ξ δ R L j l
+      = ∑' vs : List (ℕ × ℕ),
+          if exitsAtEnd n j vs
+          then (vs.map (fun v => holdProb v.1 v.2)).prod
+            * zIntegrand n ξ δ R L j l vs else 0 := rfl
+    _ ≤ ∑' q : List (ℕ × ℕ) × List (ℕ × ℕ),
+          markovTerm n ξ δ R j l L q :=
+        Summable.tsum_le_tsum_of_inj _ hΨinj
+          (fun q _ => markovTerm_nonneg)
+          (fun vs => markov_pointwise hξ hδ hR) hf_summ hg_summ
+    _ = ∑' us : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+          markovTerm n ξ δ R j l L (us, ws) :=
+        hg_summ.tsum_prod' (fun us =>
+          hg_summ.comp_injective
+            (fun a b h => by injection h))
+    _ = ∑' us : List (ℕ × ℕ),
+          if exitPrefixCond n ξ j l L us
+          then (us.map (fun v => holdProb v.1 v.2)).prod
+            * Real.exp (2 * δ)
+            * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+            * innerZ n ξ δ R j l L us
+          else 0 :=
+        tsum_congr (fun us => tsum_markovTerm_inner)
+
+lemma exitSuffix_fst {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {us : List (ℕ × ℕ)} {L : Option ℤ} :
+    (exitSuffix n ξ j l us L).1 = 1 ∨ (exitSuffix n ξ j l us L).1 = 2 := by
+  unfold exitSuffix
+  cases triStopFrom n ξ j l us L 0 with
+  | none => left; rfl
+  | some x =>
+    dsimp only
+    split
+    · right; rfl
+    · left; rfl
+
+lemma zIntegrand_nil_le_one {n : ℕ} {ξ : ZMod (3 ^ n)} {δ : ℝ}
+    {R : ℕ} {L : Option ℤ} {j : ℕ} {l : ℤ} :
+    zIntegrand n ξ δ R L j l [] ≤ 1 := by
+  unfold zIntegrand
+  split
+  · exact le_rfl
+  · split
+    · exfalso
+      rename_i hR hcount
+      have h0 : triStopFrom n ξ j l [] L 0 = none := by
+        show nextTriStop n ξ j l [] L = none
+        rw [nextTriStop_eq_none_iff]
+        intro p hp
+        obtain ⟨hp1, hp2, -⟩ := hp
+        simp at hp2
+        omega
+      have : triStopCountFrom n ξ j l [] L = 0 := by
+        unfold triStopCountFrom
+        simp [h0]
+      omega
+    · exact zero_le_one
+
+lemma innerZ_nonneg {n : ℕ} {ξ : ZMod (3 ^ n)} {δ : ℝ} {R : ℕ}
+    {j : ℕ} {l : ℤ} {L : Option ℤ} {us : List (ℕ × ℕ)} :
+    0 ≤ innerZ n ξ δ R j l L us := by
+  unfold innerZ
+  split
+  · exact renewalExp_nonneg n ξ _ _ _ (fun _ => zIntegrand_nonneg)
+  · exact zIntegrand_nonneg
+
+/-- Induction skeleton for Lemma 7.9, modulo the exit-white estimate
+(steps 3–4): if the exit-prefix white-weighted sum is `≤ ρ` for all
+thresholds/starts and `exp(2δ)·ρ ≤ 1`, then `triZ R L ≤ exp δ` for
+all `R, L, j, l`. -/
+lemma triZ_le_exp_of_exit_white {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {δ ρ : ℝ} (hδ : 0 < δ)
+    (hρ : Real.exp (2 * δ) * ρ ≤ 1)
+    (hexit_white : ∀ (L : Option ℤ) (j : ℕ) (l : ℤ),
+      Summable (fun us : List (ℕ × ℕ) =>
+        if exitPrefixCond n ξ j l L us
+        then (us.map (fun v => holdProb v.1 v.2)).prod
+          * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+              (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+        else 0) ∧
+      (∑' us : List (ℕ × ℕ),
+        if exitPrefixCond n ξ j l L us
+        then (us.map (fun v => holdProb v.1 v.2)).prod
+          * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+              (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+        else 0) ≤ ρ) :
+    ∀ (R : ℕ) (L : Option ℤ) (j : ℕ) (l : ℤ),
+      triZ n ξ δ R L j l ≤ Real.exp δ := by
+  intro R
+  induction R using Nat.strong_induction_on with
+  | _ R ih =>
+    intro L j l
+    by_cases hR : R ≤ 1
+    · -- base cases R = 0, 1: integrand ≤ exp δ, mass ≤ 1
+      unfold triZ
+      refine renewalExp_le_of_le (Real.exp_pos δ).le ?_
+        (zIntegrand_bounded hδ.le)
+      intro vs
+      refine le_trans (zIntegrand_le hδ.le) ?_
+      apply Real.exp_le_exp.mpr
+      have hR' : (R : ℝ) ≤ 1 := by exact_mod_cast hR
+      nlinarith [hδ, hR']
+    · have hR2 : 2 ≤ R := by omega
+      refine le_trans (triZ_markov_le hξ hδ.le hR2) ?_
+      -- innerZ ≤ exp δ by IH
+      have hinner : ∀ us : List (ℕ × ℕ),
+          innerZ n ξ δ R j l L us ≤ Real.exp δ := by
+        intro us
+        unfold innerZ
+        split
+        · apply ih
+          have hk := exitSuffix_fst (n := n) (ξ := ξ) (j := j) (l := l)
+            (us := us) (L := L)
+          omega
+        · refine le_trans zIntegrand_nil_le_one ?_
+          rw [Real.one_le_exp_iff]
+          exact hδ.le
+      -- termwise bound by exp(3δ) * exit-white summand
+      obtain ⟨hG_summ, hG_le⟩ := hexit_white L j l
+      have hF_summ : Summable (fun us : List (ℕ × ℕ) =>
+          if exitPrefixCond n ξ j l L us
+          then (us.map (fun v => holdProb v.1 v.2)).prod
+            * Real.exp (2 * δ)
+            * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+            * innerZ n ξ δ R j l L us
+          else 0) := by
+        have hg := summable_markovTerm (n := n) (ξ := ξ) hδ.le
+          (R := R) (j := j) (l := l) (L := L)
+        have h := hg.prod
+        refine h.congr (fun us => ?_)
+        exact tsum_markovTerm_inner
+      calc (∑' us : List (ℕ × ℕ),
+              if exitPrefixCond n ξ j l L us
+              then (us.map (fun v => holdProb v.1 v.2)).prod
+                * Real.exp (2 * δ)
+                * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                    (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+                * innerZ n ξ δ R j l L us
+              else 0)
+          ≤ ∑' us : List (ℕ × ℕ), Real.exp (3 * δ) *
+              (if exitPrefixCond n ξ j l L us
+               then (us.map (fun v => holdProb v.1 v.2)).prod
+                 * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                     (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+               else 0) := by
+            apply Summable.tsum_le_tsum _ hF_summ
+              (hG_summ.mul_left _)
+            intro us
+            by_cases hcond : exitPrefixCond n ξ j l L us
+            · rw [if_pos hcond, if_pos hcond]
+              have hprodnn : 0 ≤ (us.map (fun v =>
+                  holdProb v.1 v.2)).prod := holdProb_prod_nonneg us
+              calc (us.map (fun v => holdProb v.1 v.2)).prod
+                    * Real.exp (2 * δ)
+                    * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                        (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+                    * innerZ n ξ δ R j l L us
+                  ≤ (us.map (fun v => holdProb v.1 v.2)).prod
+                    * Real.exp (2 * δ)
+                    * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                        (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+                    * Real.exp δ :=
+                    mul_le_mul_of_nonneg_left (hinner us) (by positivity)
+                _ = Real.exp (3 * δ) *
+                    ((us.map (fun v => holdProb v.1 v.2)).prod
+                      * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                          (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))) := by
+                    have hexp : Real.exp (3 * δ)
+                        = Real.exp (2 * δ) * Real.exp δ := by
+                      rw [← Real.exp_add]
+                      congr 1
+                      ring
+                    rw [hexp]
+                    ring
+            · rw [if_neg hcond, if_neg hcond, mul_zero]
+        _ = Real.exp (3 * δ) * ∑' us : List (ℕ × ℕ),
+              if exitPrefixCond n ξ j l L us
+              then (us.map (fun v => holdProb v.1 v.2)).prod
+                * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+                    (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+              else 0 := tsum_mul_left
+        _ ≤ Real.exp (3 * δ) * ρ :=
+            mul_le_mul_of_nonneg_left hG_le (Real.exp_pos _).le
+        _ ≤ Real.exp δ := by
+            have hexp : Real.exp (3 * δ)
+                = Real.exp δ * Real.exp (2 * δ) := by
+              rw [← Real.exp_add]
+              congr 1
+              ring
+            rw [hexp]
+            calc Real.exp δ * Real.exp (2 * δ) * ρ
+                = Real.exp δ * (Real.exp (2 * δ) * ρ) := by ring
+              _ ≤ Real.exp δ * 1 :=
+                  mul_le_mul_of_nonneg_left hρ (Real.exp_pos δ).le
+              _ = Real.exp δ := mul_one _
+
+/-! ## Step 3: deterministic exit-white -/
+
+/-- Weak descent: `|theta (j, l)| ≤ 16/100` and `(j, l-1)` black
+force `|theta (j, l)| ≤ 1/200`: the `l`-step congruence
+`theta (j, l-1) = 2·theta (j, l) + k` has `|2·theta| ≤ 32/100 < 1/2`,
+so `k = 0` and halving applies. This is what makes overshoot
+`d ≤ 5` work at `ε = 1/100`: `2^{d-1}·ε ≤ 16/100`. -/
+lemma abs_theta_le_of_weak_black_pred (n : ℕ) (ξ : ZMod (3 ^ n))
+    {j : ℕ} (l : ℤ)
+    (h1 : |theta n ξ j l| ≤ 16 / 100)
+    (h2 : isBlack n ξ j (l - 1)) :
+    |theta n ξ j l| ≤ 1 / 200 := by
+  have h2' := isBlack_iff.mp h2
+  obtain ⟨k, hk⟩ := theta_pred_l n ξ j l
+  have ht : |(2 : ℚ) * theta n ξ j l| < 1 / 2 := by
+    rw [abs_mul]; norm_num; linarith
+  have hk0 := int_eq_zero_of_mem hk (neg_half_lt_theta n ξ j (l - 1))
+    (theta_le_half n ξ j (l - 1)) ht
+  rw [hk, hk0] at h2'
+  simp only [Int.cast_zero, add_zero, abs_mul] at h2'
+  norm_num at h2'
+  linarith
+
+/-- Descent seed: if `(x, l₀ + d)` is black with `1 ≤ d ≤ 5`, then
+`|theta (x, l₀ + 1)| ≤ 16/100` (exactly `2^{d-1}·|theta|`, no wrap
+since `2^{d-1}/100 ≤ 16/100 < 1/2`). -/
+lemma abs_theta_top_succ_of_black (n : ℕ) (ξ : ZMod (3 ^ n))
+    {x : ℕ} {l₀ : ℤ} {d : ℕ} (hd1 : 1 ≤ d) (hd5 : d ≤ 5)
+    (hblack : isBlack n ξ x (l₀ + d)) :
+    |theta n ξ x (l₀ + 1)| ≤ 16 / 100 := by
+  have hb := isBlack_iff.mp hblack
+  obtain ⟨k, hk⟩ := theta_sub_l n ξ x (l₀ + d) (d - 1)
+  have hcast : l₀ + (d : ℤ) - ((d - 1 : ℕ) : ℤ) = l₀ + 1 := by
+    rw [Nat.cast_sub hd1]; push_cast; ring
+  rw [hcast] at hk
+  have hpow : (2 : ℚ) ^ (d - 1) ≤ 16 := by
+    have h : d - 1 ≤ 4 := by omega
+    calc (2 : ℚ) ^ (d - 1) ≤ 2 ^ 4 :=
+          pow_le_pow_right₀ (by norm_num) h
+      _ = 16 := by norm_num
+  have ht : |(2 : ℚ) ^ (d - 1) * theta n ξ x (l₀ + d)| < 1 / 2 := by
+    rw [abs_mul, abs_of_nonneg (by positivity)]
+    calc (2 : ℚ) ^ (d - 1) * |theta n ξ x (l₀ + d)|
+        ≤ 16 * (1 / 100) :=
+          mul_le_mul hpow hb (abs_nonneg _) (by positivity)
+      _ < 1 / 2 := by norm_num
+  have hk0 := int_eq_zero_of_mem hk (neg_half_lt_theta n ξ x (l₀ + 1))
+    (theta_le_half n ξ x (l₀ + 1)) ht
+  rw [hk, hk0]
+  simp only [Int.cast_zero, add_zero]
+  calc |(2 : ℚ) ^ (d - 1) * theta n ξ x (l₀ + d)|
+      ≤ 16 * (1 / 100) := by
+        rw [abs_mul, abs_of_nonneg (by positivity)]
+        exact mul_le_mul hpow hb (abs_nonneg _) (by positivity)
+    _ = 16 / 100 := by norm_num
+
+set_option maxHeartbeats 800000 in
+/-- Row black at the top: entry `e` in triangle `Δ`, `x ≥ e.1` with
+horizontal displacement `x - e.1 ≤ (3/10)·s`, `s = Δ.2.1 - e.2`,
+implies `(x, Δ.2.1)` is in the triangle, hence black. Arithmetic:
+`(x-Δ.1)log 9 ≤ σ - s·log 2 + (3/10)s·log 9 ≤ σ` since
+`(3/10)·log 9 < 0.663 < 0.69 < log 2`. No lower bound on `σ` or `s`
+is needed; typical displacement `s/4` is well inside `3s/10`. -/
+lemma isBlack_top_row_of_entry {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {Δ : ℕ × ℤ × ℝ} (hΔ : Δ ∈ cornerSet n ξ)
+    {e : ℕ × ℤ} (he : e ∈ triangle Δ.1 Δ.2.1 Δ.2.2)
+    {x : ℕ} (hxe : e.1 ≤ x)
+    (hJ : (x : ℝ) - e.1 ≤ 3 / 10 * ((Δ.2.1 : ℝ) - e.2)) :
+    isBlack n ξ x Δ.2.1 := by
+  have he' : Δ.1 ≤ e.1 ∧ e.2 ≤ Δ.2.1 ∧
+      ((e.1 : ℝ) - Δ.1) * Real.log 9 + ((Δ.2.1 : ℝ) - e.2) * Real.log 2
+        ≤ Δ.2.2 := he
+  obtain ⟨he1, he2, he3⟩ := he'
+  have hs : (0 : ℝ) ≤ (Δ.2.1 : ℝ) - e.2 := by
+    have : e.2 ≤ Δ.2.1 := he2
+    exact_mod_cast sub_nonneg.mpr this
+  have hlog : 3 / 10 * Real.log 9 ≤ Real.log 2 := by
+    have h2 := log_two_bounds
+    have h9 := log_nine_bounds
+    linarith
+  have hlog9 : (0 : ℝ) ≤ Real.log 9 := by
+    have h9 := log_nine_bounds; linarith
+  have hmem : (x, Δ.2.1) ∈ triangle Δ.1 Δ.2.1 Δ.2.2 := by
+    refine ⟨le_trans he1 hxe, le_rfl, ?_⟩
+    show ((x : ℝ) - Δ.1) * Real.log 9 + ((Δ.2.1 : ℝ) - Δ.2.1) * Real.log 2 ≤ Δ.2.2
+    simp only [sub_self, zero_mul, add_zero]
+    have hsplit : ((x : ℝ) - Δ.1) * Real.log 9
+        = ((e.1 : ℝ) - Δ.1) * Real.log 9
+          + ((x : ℝ) - e.1) * Real.log 9 := by ring
+    rw [hsplit]
+    have h1 : ((x : ℝ) - e.1) * Real.log 9
+        ≤ 3 / 10 * ((Δ.2.1 : ℝ) - e.2) * Real.log 9 :=
+      mul_le_mul_of_nonneg_right hJ hlog9
+    have h2 : 3 / 10 * ((Δ.2.1 : ℝ) - e.2) * Real.log 9
+        ≤ ((Δ.2.1 : ℝ) - e.2) * Real.log 2 := by
+      have := mul_le_mul_of_nonneg_left hlog hs
+      linarith [this]
+    linarith [he3, h1, h2]
+  exact triangle_subset_black hξ Δ hΔ (x, Δ.2.1) hmem
+
+/-- Deterministic exit-white: entry `e` in triangle `Δ ∈ cornerSet`
+(in the strip), exit point `(x, Δ.2.1 + d)` with overshoot
+`1 ≤ d ≤ 5` and typical horizontal displacement
+`x - e.1 ≤ (3/10)(Δ.2.1 - e.2)` is white. No lower bound on `σ_Δ`
+or `s = Δ.2.1 - e.2` is needed. Proof: if black, descent gives
+`|theta (x, Δ.2.1+1)| ≤ 16/100`; the top row is black on `[e.1, x]`
+(triangle algebra), so weak descent + claim-(ii) propagation make
+`(e.1, Δ.2.1+1)` black, contradicting `lStar` maximality at `e`
+(`cornerOf e = Δ`). -/
+lemma isWhite_exit_of_typical {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {Δ : ℕ × ℤ × ℝ} (hΔ : Δ ∈ cornerSet n ξ)
+    {e : ℕ × ℤ} (he : e ∈ triangle Δ.1 Δ.2.1 Δ.2.2)
+    (he_strip : e.1 ≤ n / 2)
+    {x : ℕ} (hxe : e.1 ≤ x)
+    (hJ : (x : ℝ) - e.1 ≤ 3 / 10 * ((Δ.2.1 : ℝ) - e.2))
+    {d : ℕ} (hd1 : 1 ≤ d) (hd5 : d ≤ 5) :
+    isWhite n ξ x (Δ.2.1 + d) := by
+  intro hblack
+  have he1 : 1 ≤ e.1 := by
+    have hΔ1 := (cornerSet_spec hξ hΔ).1
+    have : Δ.1 ≤ e.1 := he.1
+    omega
+  have hseed := abs_theta_top_succ_of_black n ξ hd1 hd5 hblack
+  have hrow : ∀ i : ℕ, i < x - e.1 → isBlack n ξ (e.1 + i) Δ.2.1 := by
+    intro i hi
+    apply isBlack_top_row_of_entry hξ hΔ he (by omega)
+    have hi' : ((e.1 + i : ℕ) : ℝ) - e.1 ≤ (x : ℝ) - e.1 := by
+      have : e.1 + i ≤ x := by omega
+      have hcast : ((e.1 + i : ℕ) : ℝ) ≤ (x : ℝ) := by exact_mod_cast this
+      linarith
+    linarith [hJ, hi']
+  have htop_x : isBlack n ξ x Δ.2.1 :=
+    isBlack_top_row_of_entry hξ hΔ he hxe hJ
+  have hseed_black : isBlack n ξ x (Δ.2.1 + 1) := by
+    have h := abs_theta_le_of_weak_black_pred n ξ (Δ.2.1 + 1) hseed
+    rw [show Δ.2.1 + 1 - 1 = Δ.2.1 by ring] at h
+    exact isBlack_iff.mpr (le_trans (h htop_x) (by norm_num))
+  have hprop : isBlack n ξ e.1 (Δ.2.1 + 1) := by
+    have h := isBlack_propagate_left n ξ he1 (Δ.2.1 + 1) (x - e.1)
+    rw [show e.1 + (x - e.1) = x by omega,
+      show Δ.2.1 + 1 - 1 = Δ.2.1 by ring] at h
+    exact h hseed_black hrow
+  -- contradiction with lStar maximality at e
+  have he_black : isBlack n ξ e.1 e.2 :=
+    triangle_subset_black hξ Δ hΔ e he
+  obtain ⟨p₀, hp₀, hp₀eq⟩ := hΔ
+  obtain ⟨hp01, hp02, hp0black⟩ := hp₀
+  have hcorner : cornerOf n ξ e = Δ := by
+    have h := cornerOf_eq_of_mem_triangle hξ hp01 hp02 hp0black
+      (p := p₀) (q := e)
+    rw [hp₀eq] at h
+    exact h he
+  have hspec := cornerOf_spec hξ he1 he_strip he_black
+  rw [hcorner] at hspec
+  exact hspec.2.2.2.2.2.2.1 hprop
+
+/-- Entry extraction from an exit prefix: there are a first triangle
+`Δ₀`, entry time `t₀ < us.length`, and entry point `e` in `Δ₀` in
+the strip, with `e.1 ≤` endpoint `.1` and endpoint `.2 > Δ₀.2.1`.
+Step 4 splits the exit-prefix sum on overshoot/displacement
+relative to these witnesses and applies `isWhite_exit_of_typical`. -/
+lemma exitPrefix_entry {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {L : Option ℤ} {us : List (ℕ × ℕ)}
+    (hcond : exitPrefixCond n ξ j l L us) :
+    ∃ t₀ Δ₀ e, triStopFrom n ξ j l us L 0 = some (t₀, Δ₀) ∧
+      Δ₀ ∈ cornerSet n ξ ∧
+      (pathPoints j l us)[t₀ - 1]? = some e ∧
+      e ∈ triangle Δ₀.1 Δ₀.2.1 Δ₀.2.2 ∧
+      e.1 ≤ n / 2 ∧ e.1 ≤ j + us.sum.1 ∧
+      Δ₀.2.1 < l + (us.sum.2 : ℤ) ∧ t₀ < us.length := by
+  obtain ⟨hexit, hstrip⟩ := hcond
+  obtain ⟨t₀, Δ₀, h0, hk1, hklen, hq, -⟩ := exitIdxFrom_spec hexit
+  obtain ⟨ht1, htlen, hΔ₀, e, he, heΔ⟩ := triStopFrom_spec h0
+  have hus : us ≠ [] := ne_nil_of_exitIdxFrom_eq_length hexit
+  have hend : (pathPoints j l us)[us.length - 1]?
+      = some (j + us.sum.1, l + (us.sum.2 : ℤ)) :=
+    pathPoints_getElem?_last j l hus
+  obtain ⟨q, hqeq, hq2⟩ := hq
+  have hk_eq : us.length = us.length := rfl
+  -- exit index equals us.length, so endpoint exceeds the top
+  have htop : Δ₀.2.1 < l + (us.sum.2 : ℤ) := by
+    have hlen_eq : (pathPoints j l us)[us.length - 1]? = some q := by
+      have h := hexit
+      -- exitIdxFrom_spec applied with k = us.length
+      exact hqeq
+    rw [hend] at hlen_eq
+    injection hlen_eq with hqq
+    rw [← hqq] at hq2
+    exact hq2
+  have ht_lt : t₀ < us.length := by
+    by_contra hge
+    push_neg at hge
+    have ht_eq : t₀ = us.length := le_antisymm htlen hge
+    rw [ht_eq] at he
+    rw [hend] at he
+    injection he with heq
+    have he2 : e.2 ≤ Δ₀.2.1 := heΔ.2.1
+    rw [← heq] at he2
+    simp only [] at he2
+    omega
+  have he1_le : e.1 ≤ j + us.sum.1 :=
+    (pathPoints_mono ht1 he hend (by omega)).1
+  have he_strip : e.1 ≤ n / 2 := by
+    -- entry point at height 0 lies in dropLast, hence in strip
+    have he0 : (pathPoints j 0 us)[t₀ - 1]?
+        = some (e.1, ((us.take t₀).sum.2 : ℤ)) := by
+      rw [pathPoints_getElem?_take ht1 htlen]
+      have he' := he
+      rw [pathPoints_getElem?_take ht1 htlen] at he'
+      injection he' with heq
+      congr 1
+      rw [← heq]
+      exact Prod.ext rfl (by simp)
+    have hmem : (e.1, ((us.take t₀).sum.2 : ℤ))
+        ∈ (pathPoints j 0 us).dropLast := by
+      have hsplit : pathPoints j 0 us
+          = (pathPoints j 0 us).dropLast
+            ++ [(j + us.sum.1, (0 : ℤ) + (us.sum.2 : ℤ))] := by
+        have hlast := pathPoints_getLast?_endpoint (j := j)
+          (l := (0 : ℤ)) hus
+        exact (List.dropLast_append_getLast? _ hlast).symm
+      have hmem_all : (e.1, ((us.take t₀).sum.2 : ℤ))
+          ∈ pathPoints j 0 us := List.mem_of_getElem? he0
+      rw [hsplit] at hmem_all
+      rcases List.mem_append.mp hmem_all with h | h
+      · exact h
+      · simp only [List.mem_singleton] at h
+        exfalso
+        have he2 : e.2 ≤ Δ₀.2.1 := heΔ.2.1
+        have he_eq : e = (j + (us.take t₀).sum.1,
+            l + ((us.take t₀).sum.2 : ℤ)) := by
+          have he' := he
+          rw [pathPoints_getElem?_take ht1 htlen] at he'
+          injection he' with heq
+          exact heq.symm
+        have h2eq : ((us.take t₀).sum.2 : ℤ) = (us.sum.2 : ℤ) := by
+          have := congrArg Prod.snd h
+          simpa using this
+        rw [he_eq] at he2
+        simp only [] at he2
+        omega
+    exact hstrip (e.1, ((us.take t₀).sum.2 : ℤ)) hmem
+  exact ⟨t₀, Δ₀, e, h0, hΔ₀, he, heΔ, he_strip, he1_le, htop, ht_lt⟩
+
+/-- Packaged bridge for step 4: with entry data from
+`exitPrefix_entry`, overshoot `≤ 5` and typical displacement
+`≤ (3/10)s` imply the exit endpoint is white. -/
+lemma isWhite_endpoint_of_entry_bounds {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {j : ℕ} {l : ℤ} {us : List (ℕ × ℕ)}
+    {Δ₀ : ℕ × ℤ × ℝ} (hΔ₀ : Δ₀ ∈ cornerSet n ξ)
+    {e : ℕ × ℤ} (he : e ∈ triangle Δ₀.1 Δ₀.2.1 Δ₀.2.2)
+    (he_strip : e.1 ≤ n / 2) (he1_le : e.1 ≤ j + us.sum.1)
+    (htop : Δ₀.2.1 < l + (us.sum.2 : ℤ))
+    (hover : l + (us.sum.2 : ℤ) - Δ₀.2.1 ≤ 5)
+    (hJ : ((j + us.sum.1 : ℕ) : ℝ) - e.1
+      ≤ 3 / 10 * ((Δ₀.2.1 : ℝ) - e.2)) :
+    isWhite n ξ (j + us.sum.1) (l + (us.sum.2 : ℤ)) := by
+  set d : ℕ := (l + (us.sum.2 : ℤ) - Δ₀.2.1).toNat with hd
+  have hd1 : 1 ≤ d := by
+    rw [hd]; omega
+  have hd5 : d ≤ 5 := by
+    rw [hd]
+    have h : (l + (us.sum.2 : ℤ) - Δ₀.2.1).toNat ≤ (5 : ℤ).toNat :=
+      Int.toNat_le_toNat hover
+    simpa using h
+  have hy : l + (us.sum.2 : ℤ) = Δ₀.2.1 + (d : ℤ) := by
+    rw [hd, Int.toNat_of_nonneg (by omega : (0:ℤ) ≤ l + (us.sum.2:ℤ) - Δ₀.2.1)]
+    ring
+  rw [hy]
+  exact isWhite_exit_of_typical hξ hΔ₀ he he_strip he1_le hJ hd1 hd5
+
+/-! ## Step 4: probabilistic exit-white lower bound
+
+Route: Pascal-level renewal. A Hold step is Pascal draws grouped until
+the first `3`; `pascalProb` is the sum of two `Geom(1/2)` draws, so
+`fiberT pascalProb m s = C(s-1, 2m-1) / 2^s` exactly (negative
+binomial). Summing over `m` with `2m-1` odd in a central window of
+`Bin(s-1, 1/2)` gives mass `≥ c > 0` uniformly in `s` (odd mass is
+exactly `1/2`, Chebyshev window mass `≥ 3/4`), with displacement
+`m + 1 ≤ 3s/10` and overshoot exactly `3`. No local limit needed. -/
+
+/-- `Geom(1/2)` on `≥ 1`: Pascal is the sum of two of these. -/
+noncomputable def geomHalf (b : ℕ) : ℝ := if 1 ≤ b then (1 / 2 : ℝ) ^ b else 0
+
+lemma geomHalf_nonneg (b : ℕ) : 0 ≤ geomHalf b := by
+  unfold geomHalf
+  split_ifs <;> positivity
+
+lemma geomHalf_zero : geomHalf 0 = 0 := rfl
+
+lemma summable_geomHalf : Summable geomHalf := by
+  have h : Summable (fun b : ℕ => (1 / 2 : ℝ) ^ b) :=
+    summable_geometric_of_lt_one (by norm_num) (by norm_num)
+  apply Summable.of_nonneg_of_le geomHalf_nonneg _ h
+  intro b
+  unfold geomHalf
+  split_ifs
+  · exact le_rfl
+  · positivity
+
+lemma tsum_geomHalf : (∑' b : ℕ, geomHalf b) = 1 := by
+  have h : (∑' b : ℕ, geomHalf b)
+      = ∑' b : ℕ, (1 / 2 : ℝ) ^ (b + 1) := by
+    rw [← summable_geomHalf.sum_add_tsum_nat_add 1]
+    simp [geomHalf]
+  rw [h]
+  have h2 : (∑' b : ℕ, (1 / 2 : ℝ) ^ (b + 1))
+      = (1 / 2) * ∑' b : ℕ, (1 / 2 : ℝ) ^ b := by
+    rw [← tsum_mul_left]
+    apply tsum_congr
+    intro b
+    rw [pow_succ]
+    ring
+  rw [h2, tsum_geometric_of_lt_one (by norm_num) (by norm_num)]
+  norm_num
+
+/-- Pascal is the sum of two `Geom(1/2)` draws. -/
+lemma pascalProb_eq_fiberT_geomHalf (b : ℕ) :
+    pascalProb b = fiberT geomHalf 2 b := by
+  have hcons : fiberT geomHalf 2 b
+      = ∑' a : ℕ, geomHalf a * geomHalf (b - a) := by
+    have h := fiberT_cons_sub geomHalf summable_geomHalf geomHalf_nonneg
+      geomHalf_zero (show 1 ≤ 1 by norm_num) b
+    rw [show (1 : ℕ) + 1 = 2 by norm_num] at h
+    rw [h]
+    apply tsum_congr
+    intro a
+    rw [fiberT_one]
+  rw [hcons]
+  by_cases hb : 2 ≤ b
+  · have hsupp : ∀ a : ℕ, a ∉ Finset.Icc 1 (b - 1) →
+        geomHalf a * geomHalf (b - a) = 0 := by
+      intro a ha
+      simp only [Finset.mem_Icc, not_and, not_le] at ha
+      by_cases ha0 : a = 0
+      · rw [ha0, geomHalf_zero, zero_mul]
+      · have h1 : b - a = 0 := by
+          have := ha (by omega)
+          omega
+        rw [h1, geomHalf_zero, mul_zero]
+    rw [tsum_eq_sum hsupp]
+    have hterm : ∀ a ∈ Finset.Icc 1 (b - 1),
+        geomHalf a * geomHalf (b - a) = (1 / 2 : ℝ) ^ b := by
+      intro a ha
+      simp only [Finset.mem_Icc] at ha
+      unfold geomHalf
+      rw [if_pos ha.1, if_pos (by omega : 1 ≤ b - a), ← pow_add]
+      congr 1
+      omega
+    rw [Finset.sum_congr rfl hterm, Finset.sum_const, Nat.card_Icc]
+    simp only [nsmul_eq_mul]
+    unfold pascalProb
+    rw [if_pos hb]
+    have hcard : ((b - 1 + 1 - 1 : ℕ) : ℝ) = (b : ℝ) - 1 := by
+      have : b - 1 + 1 - 1 = b - 1 := by omega
+      rw [this]
+      rw [Nat.cast_sub (by omega : 1 ≤ b)]
+      norm_num
+    rw [hcard]
+    rw [div_eq_mul_inv, ← inv_pow]
+    ring
+  · have hb01 : b = 0 ∨ b = 1 := by omega
+    have hzero : ∀ a : ℕ, geomHalf a * geomHalf (b - a) = 0 := by
+      intro a
+      rcases hb01 with rfl | rfl
+      · simp [geomHalf_zero]
+      · by_cases ha0 : a = 0
+        · rw [ha0, geomHalf_zero, zero_mul]
+        · have : 1 - a = 0 := by omega
+          rw [this, geomHalf_zero, mul_zero]
+    have hfun : (fun a : ℕ => geomHalf a * geomHalf (b - a))
+        = fun _ => 0 := funext hzero
+    rw [hfun]
+    simp
+    unfold pascalProb
+    rw [if_neg hb]
+
+/-- Hockey-stick: `∑_{k<t} C(k, r) = C(t, r+1)`. -/
+lemma sum_range_choose_eq (t r : ℕ) :
+    (∑ k ∈ Finset.range t, k.choose r) = t.choose (r + 1) := by
+  induction t with
+  | zero => simp
+  | succ t ih =>
+    rw [Finset.sum_range_succ, ih, Nat.choose_succ_succ, add_comm]
+
+/-- Negative-binomial formula for `Geom(1/2)` sums. -/
+lemma fiberT_geomHalf_formula : ∀ (N t : ℕ), 1 ≤ N → 1 ≤ t →
+    fiberT geomHalf N t
+      = ((t - 1).choose (N - 1) : ℝ) / 2 ^ t := by
+  intro N
+  induction N with
+  | zero => intro t hN; omega
+  | succ N ih =>
+    intro t hN ht
+    rcases Nat.eq_zero_or_pos N with rfl | hNpos
+    · rw [fiberT_one]
+      unfold geomHalf
+      rw [if_pos ht]
+      simp [div_eq_mul_inv, ← inv_pow]
+    · have hcons := fiberT_cons_sub geomHalf summable_geomHalf
+        geomHalf_nonneg geomHalf_zero hNpos t
+      rw [hcons]
+      have hsupp : ∀ a : ℕ, a ∉ Finset.Icc 1 (t - 1) →
+          geomHalf a * fiberT geomHalf N (t - a) = 0 := by
+        intro a ha
+        simp only [Finset.mem_Icc, not_and, not_le] at ha
+        by_cases ha0 : a = 0
+        · rw [ha0, geomHalf_zero, zero_mul]
+        · have h1 : t - a = 0 := by
+            have := ha (by omega)
+            omega
+          rw [h1, fiberT_zero_sum geomHalf geomHalf_zero hNpos, mul_zero]
+      rw [tsum_eq_sum hsupp]
+      have hterm : ∀ a ∈ Finset.Icc 1 (t - 1),
+          geomHalf a * fiberT geomHalf N (t - a)
+            = ((t - a - 1).choose (N - 1) : ℝ) / 2 ^ t := by
+        intro a ha
+        simp only [Finset.mem_Icc] at ha
+        rw [ih (t - a) hNpos (by omega)]
+        unfold geomHalf
+        rw [if_pos ha.1, div_pow, one_pow, div_mul_div_comm, one_mul,
+          ← pow_add, Nat.add_sub_cancel' (by omega : a ≤ t)]
+      rw [Finset.sum_congr rfl hterm, ← Finset.sum_div]
+      congr 1
+      -- hockey-stick over the reflected range
+      have hsum : (∑ a ∈ Finset.Icc 1 (t - 1),
+            ((t - a - 1).choose (N - 1) : ℝ))
+          = ((t - 1).choose N : ℝ) := by
+        have hnat : (∑ a ∈ Finset.Icc 1 (t - 1),
+              (t - a - 1).choose (N - 1)) = (t - 1).choose N := by
+          have h1 : Finset.Icc 1 (t - 1)
+              = (Finset.range t).erase 0 := by
+            ext a
+            simp only [Finset.mem_Icc, Finset.mem_erase, Finset.mem_range]
+            omega
+          rw [h1]
+          have h2 : (∑ a ∈ Finset.range t, (t - 1 - a).choose (N - 1))
+              = (∑ a ∈ (Finset.range t).erase 0,
+                  (t - a - 1).choose (N - 1))
+                + (t - 1).choose (N - 1) := by
+            rw [← Finset.sum_erase_add _ _
+              (Finset.mem_range.mpr ht)]
+            congr 1
+            apply Finset.sum_congr rfl
+            intro a _
+            have harg : t - a - 1 = t - 1 - a := by omega
+            rw [harg]
+          have h3 : (∑ a ∈ Finset.range t, (t - 1 - a).choose (N - 1))
+              = t.choose N := by
+            rw [Finset.sum_range_reflect (fun k => k.choose (N - 1)) t,
+              sum_range_choose_eq]
+            congr 2
+            omega
+          have h4 := Nat.choose_succ_succ (t - 1) (N - 1)
+          simp only [Nat.succ_eq_add_one] at h4
+          rw [Nat.sub_add_cancel ht, Nat.sub_add_cancel hNpos] at h4
+          omega
+        exact_mod_cast hnat
+      rw [hsum]
+      congr 2 <;> omega
+
+lemma pascalProb_zero : pascalProb 0 = 0 := by
+  unfold pascalProb
+  norm_num
+
+/-- Pascal sums are `Geom(1/2)` sums of twice the length. -/
+lemma fiberT_pascalProb_eq_geomHalf : ∀ (m t : ℕ),
+    fiberT pascalProb m t = fiberT geomHalf (2 * m) t := by
+  intro m
+  induction m with
+  | zero => intro t; simp [fiberT_zero]
+  | succ m ih =>
+    intro t
+    rcases Nat.eq_zero_or_pos m with rfl | hmpos
+    · rw [fiberT_one, pascalProb_eq_fiberT_geomHalf]
+    · have hcons := fiberT_cons_sub pascalProb summable_pascalProb
+        pascalProb_nonneg pascalProb_zero hmpos t
+      rw [hcons]
+      have hsplit := fiberT_split geomHalf geomHalf_nonneg
+        summable_geomHalf geomHalf_zero tsum_geomHalf 2 (2 * m) t
+      have h2m : 2 * (m + 1) = 2 + 2 * m := by ring
+      rw [h2m, hsplit]
+      apply tsum_congr
+      intro b
+      rw [pascalProb_eq_fiberT_geomHalf, ih]
+      by_cases hb : b ≤ t
+      · rw [if_pos hb]
+      · rw [if_neg hb]
+        have h1 : t - b = 0 := by omega
+        rw [h1, fiberT_zero_sum geomHalf geomHalf_zero (by omega),
+          mul_zero]
+
+/-- Negative-binomial formula for Pascal sums:
+`P(S_m = t) = C(t-1, 2m-1) / 2^t`. -/
+lemma fiberT_pascalProb_formula {m t : ℕ} (hm : 1 ≤ m) (ht : 1 ≤ t) :
+    fiberT pascalProb m t
+      = ((t - 1).choose (2 * m - 1) : ℝ) / 2 ^ t := by
+  rw [fiberT_pascalProb_eq_geomHalf,
+    fiberT_geomHalf_formula (2 * m) t (by omega) ht]
+
+/-- Second factorial moment of `Bin(N, 1/2)` weights. -/
+lemma sum_mul_sub_one_mul_choose (N : ℕ) (hN : 2 ≤ N) :
+    (∑ K ∈ Finset.range (N + 1),
+        (K : ℝ) * ((K : ℝ) - (1 : ℝ)) * N.choose K)
+      = (N : ℝ) * ((N : ℝ) - (1 : ℝ)) * 2 ^ (N - 2) := by
+  have hpoint : ∀ j : ℕ,
+      ((j + 2 : ℕ) : ℝ) * ((j : ℝ) + 1) * N.choose (j + 2)
+        = (N : ℝ) * ((N : ℝ) - (1 : ℝ)) * (N - 2).choose j := by
+    intro j
+    have h1 := Nat.add_one_mul_choose_eq (N - 1) (j + 1)
+    have h2 := Nat.add_one_mul_choose_eq (N - 2) j
+    rw [Nat.sub_add_cancel (by omega : 1 ≤ N)] at h1
+    rw [show N - 2 + 1 = N - 1 by omega] at h2
+    have hnat : (j + 2) * (j + 1) * N.choose (j + 2)
+        = N * (N - 1) * (N - 2).choose j := by
+      have h1' : N.choose (j + 2) * (j + 2)
+          = N * (N - 1).choose (j + 1) := by
+        have := h1.symm
+        rwa [show j + 1 + 1 = j + 2 by omega] at this
+      calc (j + 2) * (j + 1) * N.choose (j + 2)
+          = (j + 1) * (N.choose (j + 2) * (j + 2)) := by ring
+        _ = (j + 1) * (N * (N - 1).choose (j + 1)) := by rw [h1']
+        _ = N * ((N - 1).choose (j + 1) * (j + 1)) := by ring
+        _ = N * ((N - 1) * (N - 2).choose j) := by rw [← h2]
+        _ = N * (N - 1) * (N - 2).choose j := by ring
+    have hsub : ((N : ℝ) - (1 : ℝ)) = ((N - 1 : ℕ) : ℝ) := by
+      rw [Nat.cast_sub (by omega : 1 ≤ N)]
+      norm_num
+    rw [hsub]
+    exact_mod_cast hnat
+  have hshift : (∑ K ∈ Finset.range (N + 1),
+        (K : ℝ) * ((K : ℝ) - (1 : ℝ)) * N.choose K)
+      = ∑ j ∈ Finset.range (N - 1),
+        ((j + 2 : ℕ) : ℝ) * ((j : ℝ) + 1) * N.choose (j + 2) := by
+    calc (∑ K ∈ Finset.range (N + 1),
+          (K : ℝ) * ((K : ℝ) - (1 : ℝ)) * N.choose K)
+        = ∑ k ∈ Finset.range N,
+            ((k + 1 : ℕ) : ℝ) * k * N.choose (k + 1) := by
+          rw [Finset.sum_range_succ'
+            (fun K => (K : ℝ) * ((K : ℝ) - (1 : ℝ)) * N.choose K) N]
+          simp only [Nat.cast_zero, zero_sub, mul_neg, mul_one,
+            Nat.choose_zero_right, neg_zero, zero_mul, add_zero]
+          apply Finset.sum_congr rfl
+          intro k _
+          push_cast
+          ring
+      _ = ∑ j ∈ Finset.range (N - 1),
+            ((j + 2 : ℕ) : ℝ) * ((j : ℝ) + 1) * N.choose (j + 2) := by
+          nth_rewrite 1 [show N = (N - 1) + 1 by omega]
+          rw [Finset.sum_range_succ'
+            (fun k => ((k + 1 : ℕ) : ℝ) * k * N.choose (k + 1)) (N - 1)]
+          simp only [Nat.cast_zero, zero_mul, mul_zero, add_zero]
+          apply Finset.sum_congr rfl
+          intro j _
+          push_cast
+          ring
+  rw [hshift]
+  rw [Finset.sum_congr rfl (fun j _ => hpoint j), ← Finset.mul_sum]
+  have hsum : (∑ j ∈ Finset.range (N - 1), ((N - 2).choose j : ℝ))
+      = 2 ^ (N - 2) := by
+    have h := Nat.sum_range_choose (N - 2)
+    rw [show N - 1 = (N - 2) + 1 by omega]
+    exact_mod_cast h
+  rw [hsum]
+
+/-- `∑_K (2K - N)^2 C(N, K) = N 2^N` (binomial variance). -/
+lemma choose_second_moment (N : ℕ) (hN : 2 ≤ N) :
+    (∑ K ∈ Finset.range (N + 1),
+        (2 * K - N : ℝ) ^ 2 * N.choose K)
+      = N * 2 ^ N := by
+  have hexp : ∀ K : ℕ, (2 * K - N : ℝ) ^ 2 * N.choose K
+      = 4 * ((K : ℝ) * ((K : ℝ) - (1 : ℝ)) * N.choose K)
+        - 4 * ((N : ℝ) - (1 : ℝ)) * ((K : ℝ) * N.choose K)
+        + N ^ 2 * N.choose K := by
+    intro K
+    ring
+  rw [Finset.sum_congr rfl (fun K _ => hexp K), Finset.sum_add_distrib,
+    Finset.sum_sub_distrib, ← Finset.mul_sum, ← Finset.mul_sum,
+    ← Finset.mul_sum, sum_mul_sub_one_mul_choose N hN]
+  have h1 : (∑ K ∈ Finset.range (N + 1), (K : ℝ) * N.choose K)
+      = N * 2 ^ (N - 1) := by
+    have h := Nat.sum_range_mul_choose N
+    have hcast : ((∑ K ∈ Finset.range (N + 1), K * N.choose K : ℕ) : ℝ)
+        = ((N * 2 ^ (N - 1) : ℕ) : ℝ) := by rw [h]
+    push_cast at hcast
+    rw [← hcast]
+  have h0 : (∑ K ∈ Finset.range (N + 1), (N.choose K : ℝ)) = 2 ^ N := by
+    have h := Nat.sum_range_choose N
+    exact_mod_cast h
+  rw [h1, h0]
+  have hpow : (2 : ℝ) ^ N = 4 * 2 ^ (N - 2) := by
+    rw [show N = (N - 2) + 2 by omega, pow_add]
+    norm_num
+    ring
+  have hpow1 : (2 : ℝ) ^ (N - 1) = 2 * 2 ^ (N - 2) := by
+    rw [show N - 1 = (N - 2) + 1 by omega, pow_add]
+    norm_num
+    ring
+  rw [hpow, hpow1]
+  push_cast
+  ring
+
+/-- Odd binomial mass: `∑_{K odd} C(N, K) = 2^{N-1}` for `N ≥ 1`. -/
+lemma choose_odd_sum (N : ℕ) (hN : 1 ≤ N) :
+    (∑ K ∈ Finset.filter Odd (Finset.range (N + 1)),
+        (N.choose K : ℝ)) = 2 ^ (N - 1) := by
+  have htotal : (∑ K ∈ Finset.range (N + 1), (N.choose K : ℝ))
+      = 2 ^ N := by
+    exact_mod_cast Nat.sum_range_choose N
+  have halt : (∑ K ∈ Finset.range (N + 1),
+        (-1 : ℝ) ^ K * N.choose K) = 0 := by
+    have h := Int.alternating_sum_range_choose_of_ne (n := N) (by omega)
+    have hcast := congrArg (fun x : ℤ => (x : ℝ)) h
+    simp only [Int.cast_sum, Int.cast_mul, Int.cast_pow, Int.cast_neg,
+      Int.cast_one, Int.cast_natCast, Int.cast_zero] at hcast
+    exact hcast
+  have hsplit_total := Finset.sum_filter_add_sum_filter_not
+    (Finset.range (N + 1)) Odd (fun K => (N.choose K : ℝ))
+  have hsplit_alt := Finset.sum_filter_add_sum_filter_not
+    (Finset.range (N + 1)) Odd
+    (fun K => (-1 : ℝ) ^ K * N.choose K)
+  rw [htotal] at hsplit_total
+  rw [halt] at hsplit_alt
+  have hodd_alt : (∑ K ∈ Finset.filter Odd (Finset.range (N + 1)),
+        (-1 : ℝ) ^ K * N.choose K)
+      = -∑ K ∈ Finset.filter Odd (Finset.range (N + 1)),
+          (N.choose K : ℝ) := by
+    rw [← Finset.sum_neg_distrib]
+    apply Finset.sum_congr rfl
+    intro K hK
+    simp only [Finset.mem_filter] at hK
+    rw [hK.2.neg_one_pow]
+    ring
+  have heven_alt : (∑ K ∈ Finset.filter (fun K => ¬ Odd K)
+        (Finset.range (N + 1)), (-1 : ℝ) ^ K * N.choose K)
+      = ∑ K ∈ Finset.filter (fun K => ¬ Odd K)
+          (Finset.range (N + 1)), (N.choose K : ℝ) := by
+    apply Finset.sum_congr rfl
+    intro K hK
+    simp only [Finset.mem_filter] at hK
+    have hev : Even K := Nat.not_odd_iff_even.mp hK.2
+    rw [hev.neg_one_pow]
+    ring
+  rw [hodd_alt, heven_alt] at hsplit_alt
+  have hpow : (2 : ℝ) ^ N = 2 * 2 ^ (N - 1) := by
+    rw [show N = (N - 1) + 1 by omega, pow_add]
+    norm_num
+    ring
+  linarith [hsplit_total, hsplit_alt, hpow]
+
+/-- Chebyshev tail for binomial weights. -/
+lemma choose_tail_le (N : ℕ) (hN : 2 ≤ N) {D : ℝ} (hD : 0 < D) :
+    (∑ K ∈ Finset.filter (fun K : ℕ => D ≤ |2 * (K : ℝ) - (N : ℝ)|)
+        (Finset.range (N + 1)), (N.choose K : ℝ))
+      ≤ N * 2 ^ N / D ^ 2 := by
+  rw [le_div_iff₀ (by positivity : (0 : ℝ) < D ^ 2)]
+  calc (∑ K ∈ Finset.filter (fun K : ℕ => D ≤ |2 * (K : ℝ) - (N : ℝ)|)
+          (Finset.range (N + 1)), (N.choose K : ℝ)) * D ^ 2
+      = ∑ K ∈ Finset.filter (fun K : ℕ => D ≤ |2 * (K : ℝ) - (N : ℝ)|)
+          (Finset.range (N + 1)), D ^ 2 * N.choose K := by
+        rw [Finset.sum_mul]
+        apply Finset.sum_congr rfl
+        intro K _
+        ring
+    _ ≤ ∑ K ∈ Finset.filter (fun K : ℕ => D ≤ |2 * (K : ℝ) - (N : ℝ)|)
+          (Finset.range (N + 1)),
+          (2 * K - N : ℝ) ^ 2 * N.choose K := by
+        apply Finset.sum_le_sum
+        intro K hK
+        simp only [Finset.mem_filter] at hK
+        apply mul_le_mul_of_nonneg_right _ (by positivity)
+        have h := pow_le_pow_left₀ hD.le hK.2 2
+        rwa [sq_abs] at h
+    _ ≤ ∑ K ∈ Finset.range (N + 1),
+          (2 * K - N : ℝ) ^ 2 * N.choose K := by
+        apply Finset.sum_le_sum_of_subset_of_nonneg
+          (Finset.filter_subset _ _)
+        intro K _ _
+        positivity
+    _ = N * 2 ^ N := choose_second_moment N hN
+
+/-- Window mass: for `s ≥ 800`, Pascal sums `S_m = s` with
+`1 ≤ m ≤ 3s/10 - 1` (so displacement `m + 1 ≤ 3s/10`) have total
+mass `≥ 3/16`. Odd binomial mass is `1/4` after dividing by `2^s`;
+the part above `2M - 1` is a Chebyshev tail `≤ 1/16`. -/
+lemma pascal_window_mass {s : ℕ} (hs : 800 ≤ s) :
+    3 / 16 ≤ ∑ m ∈ Finset.Icc 1 (3 * s / 10 - 1),
+      fiberT pascalProb m s := by
+  set M : ℕ := 3 * s / 10 - 1 with hMdef
+  have hM1 : 1 ≤ M := by
+    rw [hMdef]
+    have : 240 ≤ 3 * s / 10 := by
+      rw [Nat.le_div_iff_mul_le (by norm_num)]
+      omega
+    omega
+  have hMle : (M : ℝ) ≤ 3 * s / 10 - 1 := by
+    have h1 : 3 * s / 10 ≤ 3 * s / 10 := le_rfl
+    have h2 : ((3 * s / 10 : ℕ) : ℝ) ≤ 3 * (s : ℝ) / 10 := by
+      calc ((3 * s / 10 : ℕ) : ℝ) ≤ ((3 * s : ℕ) : ℝ) / 10 :=
+            Nat.cast_div_le
+        _ = 3 * (s : ℝ) / 10 := by push_cast; ring
+    rw [hMdef]
+    rw [Nat.cast_sub (by omega : 1 ≤ 3 * s / 10)]
+    push_cast
+    linarith
+  have hMge : 3 * (s : ℝ) / 10 - 2 ≤ M := by
+    have h2 : 3 * (s : ℝ) / 10 - 1 < ((3 * s / 10 : ℕ) : ℝ) := by
+      have h1 := Nat.div_add_mod (3 * s) 10
+      have hmod := Nat.mod_lt (3 * s) (by norm_num : 0 < 10)
+      have hcast : ((3 * s : ℕ) : ℝ)
+          = 10 * ((3 * s / 10 : ℕ) : ℝ) + ((3 * s % 10 : ℕ) : ℝ) := by
+        have := congrArg (fun x : ℕ => (x : ℝ)) h1.symm
+        push_cast at this ⊢
+        linarith [this]
+      have hmodR : ((3 * s % 10 : ℕ) : ℝ) < 10 := by exact_mod_cast hmod
+      push_cast at hcast
+      linarith
+    rw [hMdef, Nat.cast_sub (by omega : 1 ≤ 3 * s / 10)]
+    push_cast
+    linarith
+  -- rewrite the m-sum via the formula
+  have hform : (∑ m ∈ Finset.Icc 1 M, fiberT pascalProb m s)
+      = (∑ m ∈ Finset.Icc 1 M, ((s - 1).choose (2 * m - 1) : ℝ))
+        / 2 ^ s := by
+    rw [Finset.sum_div]
+    apply Finset.sum_congr rfl
+    intro m hm
+    simp only [Finset.mem_Icc] at hm
+    rw [fiberT_pascalProb_formula hm.1 (by omega)]
+  rw [hform]
+  -- bijection m ↦ 2m - 1 onto odd K ≤ 2M - 1
+  have hbij : (∑ m ∈ Finset.Icc 1 M, ((s - 1).choose (2 * m - 1) : ℝ))
+      = ∑ K ∈ Finset.filter (fun K : ℕ => Odd K ∧ K ≤ 2 * M - 1)
+          (Finset.range s), ((s - 1).choose K : ℝ) := by
+    have hMs : 2 * M ≤ s := by rw [hMdef]; omega
+    apply Finset.sum_nbij' (fun m => 2 * m - 1)
+      (fun K => (K + 1) / 2)
+    · intro m hm
+      simp only [Finset.mem_Icc] at hm
+      simp only [Finset.mem_filter, Finset.mem_range]
+      refine ⟨by omega, ⟨m - 1, by omega⟩, by omega⟩
+    · intro K hK
+      simp only [Finset.mem_filter, Finset.mem_range] at hK
+      simp only [Finset.mem_Icc]
+      obtain ⟨r, hr⟩ := hK.2.1
+      omega
+    · intro m hm
+      simp only [Finset.mem_Icc] at hm
+      omega
+    · intro K hK
+      simp only [Finset.mem_filter, Finset.mem_range] at hK
+      obtain ⟨r, hr⟩ := hK.2.1
+      omega
+    · intro m _
+      rfl
+  rw [hbij]
+  -- odd total split at 2M - 1
+  have hodd : (∑ K ∈ Finset.filter Odd (Finset.range s),
+        ((s - 1).choose K : ℝ)) = 2 ^ (s - 2) := by
+    have h := choose_odd_sum (s - 1) (by omega)
+    rwa [show s - 1 + 1 = s by omega, show s - 1 - 1 = s - 2 by omega]
+      at h
+  have hsplit := Finset.sum_filter_add_sum_filter_not
+    (Finset.filter Odd (Finset.range s)) (fun K : ℕ => K ≤ 2 * M - 1)
+    (fun K => ((s - 1).choose K : ℝ))
+  rw [hodd] at hsplit
+  have hfirst : Finset.filter (fun K : ℕ => K ≤ 2 * M - 1)
+        (Finset.filter Odd (Finset.range s))
+      = Finset.filter (fun K : ℕ => Odd K ∧ K ≤ 2 * M - 1)
+          (Finset.range s) := by
+    rw [Finset.filter_filter]
+  rw [hfirst] at hsplit
+  -- tail bound
+  have htail : (∑ K ∈ Finset.filter (fun K : ℕ => ¬ K ≤ 2 * M - 1)
+        (Finset.filter Odd (Finset.range s)),
+        ((s - 1).choose K : ℝ))
+      ≤ ((s : ℝ) - 1) * 2 ^ (s - 1) / ((s : ℝ) / 10) ^ 2 := by
+    have hsub : Finset.filter (fun K : ℕ => ¬ K ≤ 2 * M - 1)
+          (Finset.filter Odd (Finset.range s))
+        ⊆ Finset.filter
+          (fun K : ℕ => (s : ℝ) / 10 ≤ |2 * (K : ℝ) - ((s - 1 : ℕ) : ℝ)|)
+          (Finset.range ((s - 1) + 1)) := by
+      intro K hK
+      simp only [Finset.mem_filter, Finset.mem_range] at hK ⊢
+      obtain ⟨⟨hKs, hKodd⟩, hKgt⟩ := hK
+      refine ⟨by omega, ?_⟩
+      have hKge : 2 * M + 1 ≤ K := by
+        obtain ⟨r, hr⟩ := hKodd
+        omega
+      have hcast : ((s - 1 : ℕ) : ℝ) = (s : ℝ) - 1 := by
+        rw [Nat.cast_sub (by omega : 1 ≤ s)]
+        norm_num
+      have hsR : (800 : ℝ) ≤ s := by exact_mod_cast hs
+      rw [hcast, abs_of_nonneg (by
+        have hKcast : (2 * M + 1 : ℝ) ≤ K := by exact_mod_cast hKge
+        push_cast at hKcast
+        linarith [hMge, hsR])]
+      have hKcast : (2 * M + 1 : ℝ) ≤ K := by exact_mod_cast hKge
+      push_cast at hKcast
+      linarith [hMge, hsR]
+    refine le_trans (Finset.sum_le_sum_of_subset_of_nonneg hsub
+      (fun K _ _ => by positivity)) ?_
+    have h := choose_tail_le (s - 1) (by omega)
+      (by positivity : (0 : ℝ) < (s : ℝ) / 10)
+    have hcast : (((s - 1 : ℕ)) : ℝ) = (s : ℝ) - 1 := by
+      rw [Nat.cast_sub (by omega : 1 ≤ s)]
+      norm_num
+    rw [← hcast]
+    exact h
+  -- combine
+  have hmain : (2 : ℝ) ^ (s - 2)
+      - ((s : ℝ) - 1) * 2 ^ (s - 1) / ((s : ℝ) / 10) ^ 2
+      ≤ ∑ K ∈ Finset.filter (fun K : ℕ => Odd K ∧ K ≤ 2 * M - 1)
+          (Finset.range s), ((s - 1).choose K : ℝ) := by
+    linarith [hsplit, htail]
+  rw [le_div_iff₀ (by positivity : (0 : ℝ) < 2 ^ s)]
+  refine le_trans ?_ hmain
+  have hsR : (800 : ℝ) ≤ s := by exact_mod_cast hs
+  have hpow : (2 : ℝ) ^ s = 4 * 2 ^ (s - 2) := by
+    rw [show s = (s - 2) + 2 by omega, pow_add]
+    norm_num
+    ring
+  have hpow1 : (2 : ℝ) ^ (s - 1) = 2 * 2 ^ (s - 2) := by
+    rw [show s - 1 = (s - 2) + 1 by omega, pow_add]
+    norm_num
+    ring
+  have htail2 : ((s : ℝ) - 1) * 2 ^ (s - 1) / ((s : ℝ) / 10) ^ 2
+      ≤ 2 ^ (s - 2) / 4 := by
+    rw [hpow1, div_le_iff₀ (by positivity : (0 : ℝ) < ((s : ℝ) / 10) ^ 2)]
+    have hpos : (0 : ℝ) < 2 ^ (s - 2) := by positivity
+    have hfrac : ((s : ℝ) - 1) * 2 ≤ (s : ℝ) ^ 2 / 400 := by
+      have : (s : ℝ) ^ 2 ≥ 800 * s := by
+        have := mul_le_mul_of_nonneg_right hsR (by linarith : (0:ℝ) ≤ s)
+        nlinarith [this]
+      nlinarith [this, hsR]
+    calc ((s : ℝ) - 1) * (2 * 2 ^ (s - 2))
+        = (((s : ℝ) - 1) * 2) * 2 ^ (s - 2) := by ring
+      _ ≤ ((s : ℝ) ^ 2 / 400) * 2 ^ (s - 2) :=
+          mul_le_mul_of_nonneg_right hfrac hpos.le
+      _ = 2 ^ (s - 2) / 4 * ((s : ℝ) / 10) ^ 2 := by ring
+  rw [hpow]
+  linarith [htail2, Real.rpow_nonneg (by norm_num : (0:ℝ) ≤ 2) 0,
+    pow_pos (by norm_num : (0:ℝ) < 2) (s - 2)]
+
+/-- Group Pascal draws into Hold blocks (a block ends at each `3`),
+with accumulator `(j, l)` for the current incomplete block. -/
+def blocksOfAux : List ℕ → ℕ → ℕ → List (ℕ × ℕ)
+  | [], j, l => if j = 0 then [] else [(j, l)]
+  | b :: cs, j, l =>
+      if b = 3 then (j + 1, l + 3) :: blocksOfAux cs 0 0
+      else blocksOfAux cs (j + 1) (l + b)
+
+lemma blocksOfAux_sum : ∀ (cs : List ℕ) (j l : ℕ), (j = 0 → l = 0) →
+    (blocksOfAux cs j l).sum = (j + cs.length, l + cs.sum) := by
+  intro cs
+  induction cs with
+  | nil =>
+    intro j l hjl
+    by_cases hj : j = 0
+    · simp [blocksOfAux, hj, hjl hj, Prod.ext_iff]
+    · simp [blocksOfAux, hj]
+  | cons b cs ih =>
+    intro j l hjl
+    by_cases hb : b = 3
+    · subst hb
+      simp only [blocksOfAux, if_true, List.sum_cons,
+        ih 0 0 (fun _ => rfl)]
+      ext <;> simp <;> omega
+    · simp only [blocksOfAux, if_neg hb,
+        ih (j + 1) (l + b) (by omega)]
+      ext <;> simp <;> omega
+
+lemma blocksOfAux_eq_nil : ∀ (cs : List ℕ) (j l : ℕ),
+    blocksOfAux cs j l = [] → cs = [] ∧ j = 0 := by
+  intro cs
+  induction cs with
+  | nil =>
+    intro j l h
+    by_cases hj : j = 0
+    · exact ⟨rfl, hj⟩
+    · simp [blocksOfAux, hj] at h
+  | cons b cs ih =>
+    intro j l h
+    by_cases hb : b = 3
+    · subst hb
+      simp [blocksOfAux] at h
+    · simp only [blocksOfAux, if_neg hb] at h
+      obtain ⟨hcs, hj⟩ := ih (j + 1) (l + b) h
+      omega
+
+/-- Appending a no-`3` prefix to the accumulator. -/
+lemma blocksOfAux_append_no_three : ∀ (bs0 cs : List ℕ),
+    (∀ b ∈ bs0, b ≠ 3) →
+    blocksOfAux (bs0 ++ 3 :: cs) 0 0
+      = (bs0.length + 1, bs0.sum + 3) :: blocksOfAux cs 0 0 := by
+  intro bs0
+  induction bs0 with
+  | nil => intro cs _; rfl
+  | cons b bs0 ih =>
+    intro cs hbs0
+    have hb : b ≠ 3 := hbs0 b (by simp)
+    have hrest : ∀ x ∈ bs0, x ≠ 3 :=
+      fun x hx => hbs0 x (List.mem_cons_of_mem b hx)
+    show blocksOfAux (b :: (bs0 ++ 3 :: cs)) 0 0 = _
+    simp only [blocksOfAux, if_neg hb]
+    -- accumulator form: generalize
+    have hgen : ∀ (bs : List ℕ) (j l : ℕ), (∀ x ∈ bs, x ≠ 3) →
+        blocksOfAux (bs ++ 3 :: cs) j l
+          = (j + bs.length + 1, l + bs.sum + 3)
+            :: blocksOfAux cs 0 0 := by
+      intro bs
+      induction bs with
+      | nil =>
+        intro j l _
+        simp [blocksOfAux]
+      | cons x bs ih' =>
+        intro j l hbs
+        have hx : x ≠ 3 := hbs x (by simp)
+        have hrest' : ∀ y ∈ bs, y ≠ 3 :=
+          fun y hy => hbs y (List.mem_cons_of_mem x hy)
+        show blocksOfAux (x :: (bs ++ 3 :: cs)) j l = _
+        simp only [blocksOfAux, if_neg hx, ih' (j + 1) (l + x) hrest']
+        congr 1
+        ext <;> simp <;> omega
+    have h := hgen bs0 1 (0 + b) hrest
+    rw [h]
+    congr 1
+    ext <;> simp <;> omega
+
+/-- First-`3` decomposition of a nonempty draw list whose blocks
+form a cons. -/
+lemma blocksOfAux_cons_decomp : ∀ (cs : List ℕ) (j l : ℕ)
+    {a b : ℕ} {ws' : List (ℕ × ℕ)},
+    cs.getLast? = some 3 → blocksOfAux cs j l = (a, b) :: ws' →
+    ∃ bs0 cs', cs = bs0 ++ 3 :: cs' ∧ (∀ x ∈ bs0, x ≠ 3) ∧
+      j + bs0.length + 1 = a ∧ l + bs0.sum + 3 = b ∧
+      blocksOfAux cs' 0 0 = ws' := by
+  intro cs
+  induction cs with
+  | nil => intro j l a b ws' hlast _; simp at hlast
+  | cons x cs ih =>
+    intro j l a b ws' hlast h
+    by_cases hx : x = 3
+    · subst hx
+      simp only [blocksOfAux, if_true, List.cons.injEq,
+        Prod.mk.injEq] at h
+      obtain ⟨⟨h1, h2⟩, h3⟩ := h
+      exact ⟨[], cs, rfl, by simp, by simpa using h1,
+        by simpa using h2, h3⟩
+    · simp only [blocksOfAux, if_neg hx] at h
+      have hcs : cs ≠ [] := by
+        intro hcs
+        subst hcs
+        simp at hlast
+        exact hx hlast
+      have hlast' : cs.getLast? = some 3 := by
+        rw [List.getLast?_cons] at hlast
+        cases hgl : cs.getLast? with
+        | none =>
+          rw [List.getLast?_eq_none_iff] at hgl
+          exact absurd hgl hcs
+        | some y =>
+          rw [hgl] at hlast
+          simp only [Option.getD_some, Option.some.injEq] at hlast
+          rw [hlast]
+      obtain ⟨bs0, cs', hcs', hbs0, h1, h2, h3⟩ :=
+        ih (j + 1) (l + x) hlast' h
+      refine ⟨x :: bs0, cs', by rw [hcs']; rfl,
+          fun y hy => by
+            simp only [List.mem_cons] at hy
+            rcases hy with rfl | hy
+            · exact hx
+            · exact hbs0 y hy, by simp; omega, by simp; omega, h3⟩
+
+/-- Draw-sequence term for a given block list `ws`. -/
+noncomputable def drawTerm (ws : List (ℕ × ℕ)) (cs : List ℕ) : ℝ :=
+  if blocksOfAux cs 0 0 = ws ∧ (cs = [] ∨ cs.getLast? = some 3)
+  then (cs.map pascalProb).prod else 0
+
+lemma drawTerm_nonneg (ws : List (ℕ × ℕ)) (cs : List ℕ) :
+    0 ≤ drawTerm ws cs := by
+  unfold drawTerm
+  split_ifs
+  · apply List.prod_nonneg
+    intro x hx
+    simp only [List.mem_map] at hx
+    obtain ⟨y, _, rfl⟩ := hx
+    exact pascalProb_nonneg y
+  · exact le_rfl
+
+lemma pascalProb_three : pascalProb 3 = 1 / 4 := by
+  unfold pascalProb
+  norm_num
+
+lemma prod_pascalProb_append_cons (bs0 cs' : List ℕ) :
+    ((bs0 ++ 3 :: cs').map pascalProb).prod
+      = (bs0.map pascalProb).prod * (1 / 4)
+        * (cs'.map pascalProb).prod := by
+  rw [List.map_append, List.prod_append, List.map_cons, List.prod_cons,
+    pascalProb_three]
+  ring
+
+lemma summable_drawTerm_nil : Summable (drawTerm []) := by
+  have hfun : drawTerm [] = fun cs => if cs = [] then 1 else 0 := by
+    funext cs
+    unfold drawTerm
+    by_cases hcs : cs = []
+    · subst hcs
+      simp [blocksOfAux]
+    · rw [if_neg hcs, if_neg]
+      rintro ⟨hblocks, hlast⟩
+      obtain ⟨hcs', -⟩ := blocksOfAux_eq_nil cs 0 0 hblocks
+      exact hcs hcs'
+  rw [hfun]
+  exact summable_of_ne_finset_zero (s := {[]}) (by
+    intro cs hcs
+    simp only [Finset.mem_singleton] at hcs
+    exact if_neg hcs)
+
+lemma drawMass_nil : (∑' cs, drawTerm [] cs) = 1 := by
+  rw [tsum_eq_single []]
+  · simp [drawTerm, blocksOfAux]
+  · intro cs hcs
+    unfold drawTerm
+    rw [if_neg]
+    rintro ⟨hblocks, -⟩
+    obtain ⟨hcs', -⟩ := blocksOfAux_eq_nil cs 0 0 hblocks
+    exact hcs hcs'
+
+/-- One Hold block's draw term, as in `holdProb`. -/
+noncomputable def blockTerm (a b : ℕ) (bs0 : List ℕ) : ℝ :=
+  if bs0.length = a - 1 ∧ (∀ x ∈ bs0, 2 ≤ x ∧ x ≠ 3) ∧
+      (bs0.sum : ℤ) = (b : ℤ) - 3
+  then (bs0.map pascalProb).prod * (1 / 4) else 0
+
+lemma blockTerm_nonneg (a b : ℕ) (bs0 : List ℕ) :
+    0 ≤ blockTerm a b bs0 := by
+  unfold blockTerm
+  split_ifs
+  · apply mul_nonneg _ (by norm_num)
+    apply List.prod_nonneg
+    intro x hx
+    simp only [List.mem_map] at hx
+    obtain ⟨y, _, rfl⟩ := hx
+    exact pascalProb_nonneg y
+  · exact le_rfl
+
+lemma summable_blockTerm (a b : ℕ) : Summable (blockTerm a b) := by
+  apply Summable.of_nonneg_of_le (blockTerm_nonneg a b) _
+    ((list_tsum_prod pascalProb pascalProb_nonneg
+      summable_pascalProb (a - 1)).1.mul_right (1 / 4))
+  intro bs0
+  unfold blockTerm
+  by_cases hcond : bs0.length = a - 1 ∧ (∀ x ∈ bs0, 2 ≤ x ∧ x ≠ 3) ∧
+      (bs0.sum : ℤ) = (b : ℤ) - 3
+  · rw [if_pos hcond, if_pos hcond.1]
+  · rw [if_neg hcond]
+    apply mul_nonneg _ (by norm_num)
+    by_cases hlen : bs0.length = a - 1
+    · rw [if_pos hlen]
+      apply List.prod_nonneg
+      intro x hx
+      simp only [List.mem_map] at hx
+      obtain ⟨y, _, rfl⟩ := hx
+      exact pascalProb_nonneg y
+    · rw [if_neg hlen]
+
+lemma tsum_blockTerm {a b : ℕ} (ha : 1 ≤ a) :
+    (∑' bs0, blockTerm a b bs0) = holdProb a b := by
+  unfold holdProb blockTerm
+  rw [if_pos ha]
+
+/-- Cons step for draw mass: first block splits off at the first `3`. -/
+lemma drawTerm_cons {a b : ℕ} {ws' : List (ℕ × ℕ)}
+    (hsum' : Summable (drawTerm ws'))
+    (hmass' : (∑' cs, drawTerm ws' cs)
+      = (ws'.map (fun v => holdProb v.1 v.2)).prod) :
+    Summable (drawTerm ((a, b) :: ws')) ∧
+    (∑' cs, drawTerm ((a, b) :: ws') cs)
+      = holdProb a b * (ws'.map (fun v => holdProb v.1 v.2)).prod := by
+  by_cases ha : a = 0
+  · subst ha
+    have hfun : drawTerm ((0, b) :: ws') = fun _ => 0 := by
+      funext cs
+      unfold drawTerm
+      rw [if_neg]
+      rintro ⟨hblocks, hlast⟩
+      rcases hlast with rfl | hlast
+      · simp [blocksOfAux] at hblocks
+      · obtain ⟨bs0, cs', -, -, h1, -, -⟩ :=
+          blocksOfAux_cons_decomp cs 0 0 hlast hblocks
+        omega
+    rw [hfun]
+    refine ⟨summable_zero, ?_⟩
+    simp [holdProb]
+  · have ha1 : 1 ≤ a := by omega
+    -- pair function
+    set F : List ℕ × List ℕ → ℝ :=
+      fun p => blockTerm a b p.1 * drawTerm ws' p.2 with hFdef
+    have hFnonneg : ∀ p, 0 ≤ F p := fun p =>
+      mul_nonneg (blockTerm_nonneg a b p.1) (drawTerm_nonneg ws' p.2)
+    have hFsumm : Summable F := by
+      apply summable_mul_of_summable_norm
+      · have heq : (fun bs0 => ‖blockTerm a b bs0‖)
+            = blockTerm a b := by
+          funext bs0
+          rw [Real.norm_eq_abs, abs_of_nonneg (blockTerm_nonneg a b bs0)]
+        rw [heq]
+        exact summable_blockTerm a b
+      · have heq : (fun cs => ‖drawTerm ws' cs‖) = drawTerm ws' := by
+          funext cs
+          rw [Real.norm_eq_abs, abs_of_nonneg (drawTerm_nonneg ws' cs)]
+        rw [heq]
+        exact hsum'
+    have hFtsum : (∑' p, F p)
+        = holdProb a b * (ws'.map (fun v => holdProb v.1 v.2)).prod := by
+      rw [← Summable.tsum_mul_tsum (summable_blockTerm a b) hsum'
+        hFsumm, tsum_blockTerm ha1, hmass']
+    -- bijection support F → draw lists
+    have hi : Function.Injective
+        (fun p : Function.support F => p.1.1 ++ 3 :: p.1.2) := by
+      intro ⟨p, hp⟩ ⟨q, hq⟩ h
+      simp only [] at h
+      have hpcond : p.1.length = a - 1 ∧
+          (∀ x ∈ p.1, 2 ≤ x ∧ x ≠ 3) ∧
+          (p.1.sum : ℤ) = (b : ℤ) - 3 := by
+        by_contra hcon
+        apply hp
+        show blockTerm a b p.1 * drawTerm ws' p.2 = 0
+        unfold blockTerm
+        rw [if_neg hcon, zero_mul]
+      have hqcond : q.1.length = a - 1 ∧
+          (∀ x ∈ q.1, 2 ≤ x ∧ x ≠ 3) ∧
+          (q.1.sum : ℤ) = (b : ℤ) - 3 := by
+        by_contra hcon
+        apply hq
+        show blockTerm a b q.1 * drawTerm ws' q.2 = 0
+        unfold blockTerm
+        rw [if_neg hcon, zero_mul]
+      have hlen : p.1.length = q.1.length := by
+        rw [hpcond.1, hqcond.1]
+      have hp1 : p.1 = q.1 := by
+        have htake := congrArg (List.take p.1.length) h
+        rw [List.take_left' (by simp [hlen])] at htake
+        have htake2 : (q.1 ++ 3 :: q.2).take p.1.length = q.1 := by
+          rw [hlen]
+          exact List.take_left' (by simp)
+        rw [htake2] at htake
+        exact htake
+      have hp2 : p.2 = q.2 := by
+        have hdrop := congrArg (List.drop (p.1.length + 1)) h
+        have hdrop1 : (p.1 ++ 3 :: p.2).drop (p.1.length + 1)
+            = p.2 := by
+          rw [List.drop_append]
+          simp [List.drop_of_length_le (by omega :
+            p.1.length ≤ p.1.length + 1)]
+        have hdrop2 : (q.1 ++ 3 :: q.2).drop (p.1.length + 1)
+            = q.2 := by
+          rw [hlen, List.drop_append]
+          simp [List.drop_of_length_le (by omega :
+            q.1.length ≤ q.1.length + 1)]
+        rw [hdrop1, hdrop2] at hdrop
+        exact hdrop
+      exact Subtype.ext (Prod.ext hp1 hp2)
+    have hf : Function.support (drawTerm ((a, b) :: ws')) ⊆
+        Set.range (fun p : Function.support F =>
+          p.1.1 ++ 3 :: p.1.2) := by
+      intro cs hcs
+      have hne : drawTerm ((a, b) :: ws') cs ≠ 0 := hcs
+      have hcond : blocksOfAux cs 0 0 = (a, b) :: ws' ∧
+          (cs = [] ∨ cs.getLast? = some 3) := by
+        by_contra hcon
+        apply hne
+        unfold drawTerm
+        rw [if_neg hcon]
+      obtain ⟨hblocks, hlast⟩ := hcond
+      have hlast3 : cs.getLast? = some 3 := by
+        rcases hlast with rfl | hlast
+        · simp [blocksOfAux] at hblocks
+        · exact hlast
+      obtain ⟨bs0, cs', hcs', hbs0, h1, h2, h3⟩ :=
+        blocksOfAux_cons_decomp cs 0 0 hlast3 hblocks
+      have hprod_ne : (cs.map pascalProb).prod ≠ 0 := by
+        intro hzero
+        apply hne
+        unfold drawTerm
+        rw [if_pos ⟨hblocks, Or.inr hlast3⟩, hzero]
+      have hbs0cond : bs0.length = a - 1 ∧
+          (∀ x ∈ bs0, 2 ≤ x ∧ x ≠ 3) ∧
+          (bs0.sum : ℤ) = (b : ℤ) - 3 := by
+        refine ⟨by omega, fun x hx => ⟨?_, hbs0 x hx⟩, by
+          have : bs0.sum + 3 = b := by omega
+          omega⟩
+        by_contra hx2
+        push_neg at hx2
+        apply hprod_ne
+        rw [hcs', prod_pascalProb_append_cons]
+        have hpx : pascalProb x = 0 := by
+          unfold pascalProb
+          rw [if_neg (by omega : ¬ 2 ≤ x)]
+        have hmem : (0 : ℝ) ∈ bs0.map pascalProb := by
+          rw [List.mem_map]
+          exact ⟨x, hx, hpx⟩
+        rw [List.prod_eq_zero hmem]
+        ring
+      have hcs'cond : blocksOfAux cs' 0 0 = ws' ∧
+          (cs' = [] ∨ cs'.getLast? = some 3) := by
+        refine ⟨h3, ?_⟩
+        by_cases hcs'empty : cs' = []
+        · exact Or.inl hcs'empty
+        · right
+          rw [hcs'] at hlast3
+          have hgl : (bs0 ++ 3 :: cs').getLast?
+              = cs'.getLast? := by
+            rw [List.getLast?_append_of_ne_nil _ (by simp [hcs'empty]),
+              List.getLast?_cons]
+            cases hgl' : cs'.getLast? with
+            | none =>
+              rw [List.getLast?_eq_none_iff] at hgl'
+              exact absurd hgl' hcs'empty
+            | some y => simp
+          rw [hgl] at hlast3
+          exact hlast3
+      refine ⟨⟨(bs0, cs'), ?_⟩, hcs'.symm⟩
+      show F (bs0, cs') ≠ 0
+      rw [hFdef]
+      simp only []
+      unfold blockTerm drawTerm
+      rw [if_pos hbs0cond, if_pos hcs'cond]
+      apply mul_ne_zero _ _
+      · apply mul_ne_zero _ (by norm_num)
+        intro hzero
+        apply hprod_ne
+        rw [hcs', prod_pascalProb_append_cons, hzero]
+        ring
+      · intro hzero
+        apply hprod_ne
+        rw [hcs', prod_pascalProb_append_cons, hzero]
+        ring
+    have hfg : ∀ p : Function.support F,
+        drawTerm ((a, b) :: ws') (p.1.1 ++ 3 :: p.1.2) = F p.1 := by
+      intro ⟨p, hp⟩
+      have hpcond : p.1.length = a - 1 ∧
+          (∀ x ∈ p.1, 2 ≤ x ∧ x ≠ 3) ∧
+          (p.1.sum : ℤ) = (b : ℤ) - 3 := by
+        by_contra hcon
+        apply hp
+        show blockTerm a b p.1 * drawTerm ws' p.2 = 0
+        unfold blockTerm
+        rw [if_neg hcon, zero_mul]
+      have hp2cond : blocksOfAux p.2 0 0 = ws' ∧
+          (p.2 = [] ∨ p.2.getLast? = some 3) := by
+        by_contra hcon
+        apply hp
+        show blockTerm a b p.1 * drawTerm ws' p.2 = 0
+        unfold drawTerm
+        rw [if_neg hcon, mul_zero]
+      unfold drawTerm
+      have hblocks : blocksOfAux (p.1 ++ 3 :: p.2) 0 0
+          = (a, b) :: ws' := by
+        rw [blocksOfAux_append_no_three p.1 p.2
+          (fun x hx => (hpcond.2.1 x hx).2), hp2cond.1]
+        congr 1
+        ext <;> simp <;> omega
+      have hlast : (p.1 ++ 3 :: p.2).getLast? = some 3 := by
+        rcases hp2cond.2 with h2nil | hlast
+        · rw [h2nil]; simp
+        · have hne : p.2 ≠ [] := by
+            intro h
+            rw [h] at hlast
+            simp at hlast
+          rw [List.getLast?_append_of_ne_nil _ (by simp [hne]),
+            List.getLast?_cons]
+          cases hgl : p.2.getLast? with
+          | none =>
+            rw [List.getLast?_eq_none_iff] at hgl
+            exact absurd hgl hne
+          | some y =>
+            rw [hgl] at hlast
+            simp [hlast]
+      rw [if_pos ⟨hblocks, Or.inr hlast⟩,
+        prod_pascalProb_append_cons]
+      show (p.1.map pascalProb).prod * (1 / 4)
+          * (p.2.map pascalProb).prod = F p
+      rw [hFdef]
+      simp only []
+      unfold blockTerm drawTerm
+      rw [if_pos hpcond, if_pos hp2cond]
+    have hHas : HasSum (drawTerm ((a, b) :: ws'))
+        (holdProb a b
+          * (ws'.map (fun v => holdProb v.1 v.2)).prod) := by
+      have hiff : HasSum (drawTerm ((a, b) :: ws'))
+            (holdProb a b
+              * (ws'.map (fun v => holdProb v.1 v.2)).prod)
+          ↔ HasSum F (holdProb a b
+              * (ws'.map (fun v => holdProb v.1 v.2)).prod) :=
+        hasSum_iff_hasSum_of_ne_zero_bij _ hi hf hfg
+      rw [hiff, ← hFtsum]
+      exact hFsumm.hasSum
+    exact ⟨hHas.summable, hHas.tsum_eq⟩
+
+/-- Draw mass equals Hold block mass. -/
+lemma drawTerm_summable_and_mass : ∀ ws : List (ℕ × ℕ),
+    Summable (drawTerm ws) ∧
+    (∑' cs, drawTerm ws cs)
+      = (ws.map (fun v => holdProb v.1 v.2)).prod := by
+  intro ws
+  induction ws with
+  | nil =>
+    refine ⟨summable_drawTerm_nil, ?_⟩
+    rw [drawMass_nil]
+    simp
+  | cons v ws' ih =>
+    obtain ⟨a, b⟩ := v
+    obtain ⟨hsum', hmass'⟩ := ih
+    obtain ⟨hsum, hmass⟩ := drawTerm_cons hsum' hmass'
+    exact ⟨hsum, hmass⟩
+
+lemma blocksOfAux_append_three_snd_ge : ∀ (bs : List ℕ) (j l : ℕ),
+    ∀ v ∈ blocksOfAux (bs ++ [3]) j l, 3 ≤ v.2 := by
+  intro bs
+  induction bs with
+  | nil =>
+    intro j l v hv
+    simp only [List.nil_append, blocksOfAux, if_true,
+      List.mem_singleton] at hv
+    rw [hv]
+    simp
+  | cons b bs ih =>
+    intro j l v hv
+    by_cases hb : b = 3
+    · subst hb
+      have hv : v ∈ blocksOfAux (3 :: (bs ++ [3])) j l := hv
+      simp only [blocksOfAux, if_true, List.mem_cons] at hv
+      rcases hv with rfl | hv
+      · simp
+      · exact ih 0 0 v hv
+    · have hv : v ∈ blocksOfAux (b :: (bs ++ [3])) j l := hv
+      simp only [blocksOfAux, if_neg hb] at hv
+      exact ih (j + 1) (l + b) v hv
+
+/-- The block list of `bs ++ [3]` with `bs.sum = s` is a first-passage
+path over `s` ending at total height `s + 3`. -/
+lemma firstPassIdx_blocksOfAux_append_three {bs : List ℕ} {s : ℕ}
+    (hsum : bs.sum = s) :
+    firstPassIdx s (blocksOfAux (bs ++ [3]) 0 0)
+      = some (blocksOfAux (bs ++ [3]) 0 0).length := by
+  rw [firstPassIdx_eq_length_iff]
+  constructor
+  · intro i hi
+    set ws := blocksOfAux (bs ++ [3]) 0 0 with hwsdef
+    have htotal : ws.sum.2 = s + 3 := by
+      have h := blocksOfAux_sum (bs ++ [3]) 0 0 (fun _ => rfl)
+      rw [← hwsdef] at h
+      have h2 := congrArg Prod.snd h
+      rw [h2]
+      rw [zero_add, List.sum_append]
+      simp [hsum]
+    have hsplit : (ws.take i).sum.2 + (ws.drop i).sum.2 = s + 3 := by
+      have h := congrArg List.sum (List.take_append_drop i ws)
+      rw [List.sum_append] at h
+      have h2 := congrArg Prod.snd h
+      rw [htotal] at h2
+      exact h2
+    have hdrop : 3 ≤ (ws.drop i).sum.2 := by
+      have hne : ws.drop i ≠ [] := by
+        intro hdropnil
+        have hlen := congrArg List.length hdropnil
+        rw [List.length_drop] at hlen
+        simp only [List.length_nil] at hlen
+        omega
+      obtain ⟨v, vs, hv⟩ : ∃ v vs, ws.drop i = v :: vs := by
+        cases hdrop : ws.drop i with
+        | nil => exact absurd hdrop hne
+        | cons v vs => exact ⟨v, vs, rfl⟩
+      have hvge : 3 ≤ v.2 :=
+        blocksOfAux_append_three_snd_ge bs 0 0 v (by
+          rw [← hwsdef]
+          exact List.mem_of_mem_drop (by rw [hv]; simp))
+      rw [hv]
+      show 3 ≤ v.2 + vs.sum.2
+      omega
+    omega
+  · have h := blocksOfAux_sum (bs ++ [3]) 0 0 (fun _ => rfl)
+    have h2 := congrArg Prod.snd h
+    rw [h2]
+    rw [zero_add, List.sum_append]
+    simp [hsum]
+
+lemma summable_finset_sum_apply {ι α : Type*} (s : Finset ι)
+    {f : ι → α → ℝ} (h : ∀ i ∈ s, Summable (f i)) :
+    Summable (fun a => ∑ i ∈ s, f i a) := by
+  induction s using Finset.induction with
+  | empty => simpa using summable_zero
+  | insert a s ha ih =>
+    have hsum := (h a (Finset.mem_insert_self a s)).add
+      (ih (fun i hi => h i (Finset.mem_insert_of_mem hi)))
+    simpa [Finset.sum_insert ha] using hsum
+
+set_option maxHeartbeats 800000 in
+/-- Excursion family mass: first-passage Hold paths over `s ≥ 800`
+with displacement `≤ 3s/10` and overshoot exactly `3` have mass
+`≥ 3/64`. Via draw sequences `bs ++ [3]`, `bs` in the Pascal window. -/
+lemma excursion_family_mass {s : ℕ} (hs : 800 ≤ s) :
+    3 / 64 ≤ ∑' ws : List (ℕ × ℕ),
+      if firstPassIdx s ws = some ws.length ∧ ws.sum.1 ≤ 3 * s / 10 ∧
+          ws.sum.2 = s + 3
+      then (ws.map (fun v => holdProb v.1 v.2)).prod else 0 := by
+  -- RHS as double sum over (cs, ws)
+  have hRHS : (∑' ws : List (ℕ × ℕ),
+        if firstPassIdx s ws = some ws.length ∧ ws.sum.1 ≤ 3 * s / 10 ∧
+            ws.sum.2 = s + 3
+        then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+      = ∑' cs : List ℕ, ∑' ws : List (ℕ × ℕ),
+          (if firstPassIdx s ws = some ws.length ∧
+              ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+            then (1 : ℝ) else 0) * drawTerm ws cs := by
+    have hterm_ws : ∀ ws : List (ℕ × ℕ),
+        (if firstPassIdx s ws = some ws.length ∧
+            ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+          then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+        = ∑' cs : List ℕ,
+          (if firstPassIdx s ws = some ws.length ∧
+              ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+            then (1 : ℝ) else 0) * drawTerm ws cs := by
+      intro ws
+      by_cases hcond : firstPassIdx s ws = some ws.length ∧
+          ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+      · rw [if_pos hcond, ← (drawTerm_summable_and_mass ws).2]
+        apply tsum_congr
+        intro cs
+        rw [if_pos hcond, one_mul]
+      · rw [if_neg hcond]
+        exact ((tsum_congr fun cs => by
+          rw [if_neg hcond, zero_mul]).trans tsum_zero).symm
+    have hsum_ws : ∀ ws : List (ℕ × ℕ), Summable (fun cs : List ℕ =>
+        (if firstPassIdx s ws = some ws.length ∧
+            ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+          then (1 : ℝ) else 0) * drawTerm ws cs) := by
+      intro ws
+      by_cases hcond : firstPassIdx s ws = some ws.length ∧
+          ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+      · have heq : (fun cs => (if firstPassIdx s ws = some ws.length ∧
+              ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+            then (1 : ℝ) else 0) * drawTerm ws cs)
+            = drawTerm ws := by
+          funext cs
+          rw [if_pos hcond, one_mul]
+        rw [heq]
+        exact (drawTerm_summable_and_mass ws).1
+      · have heq : (fun cs => (if firstPassIdx s ws = some ws.length ∧
+              ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+            then (1 : ℝ) else 0) * drawTerm ws cs)
+            = fun _ => 0 := by
+          funext cs
+          rw [if_neg hcond, zero_mul]
+        rw [heq]
+        exact summable_zero
+    have hsum_cs : ∀ cs : List ℕ, Summable (fun ws : List (ℕ × ℕ) =>
+        (if firstPassIdx s ws = some ws.length ∧
+            ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+          then (1 : ℝ) else 0) * drawTerm ws cs) := by
+      intro cs
+      apply summable_of_ne_finset_zero
+        (s := {blocksOfAux cs 0 0})
+      intro ws hws
+      simp only [Finset.mem_singleton] at hws
+      have hdraw : drawTerm ws cs = 0 := by
+        unfold drawTerm
+        rw [if_neg (fun h => hws h.1.symm)]
+      rw [hdraw, mul_zero]
+    have hLHSsumm : Summable (fun ws : List (ℕ × ℕ) =>
+        if firstPassIdx s ws = some ws.length ∧
+            ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+        then (ws.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+      apply Summable.of_nonneg_of_le _ _
+        (summable_firstPass_indicator s)
+      · intro ws
+        split_ifs
+        · exact holdProb_prod_nonneg ws
+        · exact le_rfl
+      · intro ws
+        by_cases hcond : firstPassIdx s ws = some ws.length ∧
+            ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+        · rw [if_pos hcond, if_pos hcond.1]
+        · rw [if_neg hcond]
+          split_ifs
+          · exact holdProb_prod_nonneg ws
+          · exact le_rfl
+    have huncurry : Summable (Function.uncurry
+        (fun (ws : List (ℕ × ℕ)) (cs : List ℕ) =>
+          (if firstPassIdx s ws = some ws.length ∧
+              ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+            then (1 : ℝ) else 0) * drawTerm ws cs)) := by
+      rw [summable_prod_of_nonneg (fun ⟨ws, cs⟩ =>
+        mul_nonneg (by split_ifs <;> norm_num)
+          (drawTerm_nonneg ws cs))]
+      exact ⟨hsum_ws, hLHSsumm.congr hterm_ws⟩
+    calc (∑' ws : List (ℕ × ℕ),
+          if firstPassIdx s ws = some ws.length ∧
+              ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+          then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+        = ∑' ws : List (ℕ × ℕ), ∑' cs : List ℕ,
+            (if firstPassIdx s ws = some ws.length ∧
+                ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+              then (1 : ℝ) else 0) * drawTerm ws cs :=
+          tsum_congr hterm_ws
+      _ = ∑' cs : List ℕ, ∑' ws : List (ℕ × ℕ),
+            (if firstPassIdx s ws = some ws.length ∧
+                ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+              then (1 : ℝ) else 0) * drawTerm ws cs :=
+          (Summable.tsum_comm' huncurry hsum_ws hsum_cs).symm
+
+  rw [hRHS]
+  -- family over bs
+  obtain ⟨F, hFdef⟩ : ∃ F : List ℕ → ℝ, F = fun bs =>
+      if bs.length ∈ Finset.Icc 1 (3 * s / 10 - 1) ∧ bs.sum = s
+      then ((bs ++ [3]).map pascalProb).prod else 0 := ⟨_, rfl⟩
+  have hprod_nonneg : ∀ bs : List ℕ,
+      0 ≤ ((bs ++ [3]).map pascalProb).prod := by
+    intro bs
+    apply List.prod_nonneg
+    intro x hx
+    simp only [List.mem_map] at hx
+    obtain ⟨y, _, rfl⟩ := hx
+    exact pascalProb_nonneg y
+  have hFnonneg : ∀ bs, 0 ≤ F bs := by
+    intro bs
+    rw [hFdef]
+    simp only []
+    split_ifs
+    · exact hprod_nonneg bs
+    · exact le_rfl
+  have hFsumm : Summable F := by
+    apply Summable.of_nonneg_of_le hFnonneg _
+      (summable_finset_sum_apply (Finset.Icc 1 (3 * s / 10 - 1))
+        (f := fun m bs => if bs.length = m
+          then ((bs ++ [3]).map pascalProb).prod else 0)
+        (fun m _ => by
+          have h := (list_tsum_prod pascalProb pascalProb_nonneg
+            summable_pascalProb m).1
+          have heq : (fun bs : List ℕ =>
+                if bs.length = m
+                then ((bs ++ [3]).map pascalProb).prod else 0)
+              = fun bs => (if bs.length = m
+                  then (bs.map pascalProb).prod else 0) * (1 / 4) := by
+            funext bs
+            by_cases hlen : bs.length = m
+            · rw [if_pos hlen, if_pos hlen, List.map_append,
+                List.prod_append, List.map_singleton,
+                List.prod_singleton, pascalProb_three]
+            · rw [if_neg hlen, if_neg hlen, zero_mul]
+          rw [heq]
+          exact h.mul_right _))
+    intro bs
+    rw [hFdef]
+    simp only []
+    by_cases hcond : bs.length ∈ Finset.Icc 1 (3 * s / 10 - 1) ∧
+        bs.sum = s
+    · rw [if_pos hcond]
+      refine le_trans (le_of_eq ?_)
+        (Finset.single_le_sum (fun m _ => by
+          split_ifs
+          · exact hprod_nonneg bs
+          · exact le_rfl) hcond.1)
+      rw [if_pos rfl]
+    · rw [if_neg hcond]
+      apply Finset.sum_nonneg
+      intro m _
+      split_ifs
+      · exact hprod_nonneg bs
+      · exact le_rfl
+  have hFsum : (∑' bs, F bs) = (1 / 4) *
+      ∑ m ∈ Finset.Icc 1 (3 * s / 10 - 1), fiberT pascalProb m s := by
+    have hfiber : (∑' m : ℕ,
+          ∑' bs : {bs : List ℕ // bs.length = m}, F bs.1)
+        = ∑' bs, F bs := by
+      apply HasSum.tsum_eq
+      apply HasSum.sigma
+        (f := fun p : (m : ℕ) × {bs : List ℕ // bs.length = m} =>
+          F p.2.1)
+        (g := fun m : ℕ =>
+          ∑' bs : {bs : List ℕ // bs.length = m}, F bs.1)
+        _ (fun m => by
+          exact (hFsumm.comp_injective
+            Subtype.val_injective).hasSum)
+      have hequiv := (Equiv.sigmaFiberEquiv
+        (fun bs : List ℕ => bs.length)).hasSum_iff (f := F)
+        (a := ∑' bs, F bs)
+      exact hequiv.mpr hFsumm.hasSum
+    rw [← hfiber]
+    rw [tsum_eq_sum (s := Finset.Icc 1 (3 * s / 10 - 1)) (by
+      intro m hm
+      exact ((tsum_congr fun ⟨bs, hbs⟩ => by
+        rw [hFdef]
+        simp only []
+        rw [if_neg]
+        rintro ⟨hmem, -⟩
+        exact hm (hbs ▸ hmem)).trans tsum_zero))]
+    rw [Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro m hm
+    have hsub : (∑' bs : {bs : List ℕ // bs.length = m}, F bs.1)
+        = ∑' bs : List ℕ, if bs.length = m then F bs else 0 := by
+      rw [← tsum_subtype_eq_of_support_subset (s :=
+        {bs : List ℕ | bs.length = m}) (by
+        intro bs hbs
+        simp only [Function.mem_support, ne_eq] at hbs
+        by_contra hlen
+        apply hbs
+        rw [if_neg (show ¬ bs.length = m from fun h => hlen h)])]
+      apply tsum_congr
+      intro ⟨bs, hbs⟩
+      rw [if_pos hbs]
+
+    rw [hsub]
+    have hterm : (∑' bs : List ℕ, if bs.length = m then F bs else 0)
+        = (1 / 4) * fiberT pascalProb m s := by
+      unfold fiberT
+      rw [← tsum_mul_left]
+      apply tsum_congr
+      intro bs
+      by_cases hlen : bs.length = m
+      · rw [if_pos hlen, hFdef]
+        simp only []
+        by_cases hsum : bs.sum = s
+        · rw [if_pos ⟨by rwa [hlen], hsum⟩, if_pos ⟨hlen, hsum⟩,
+            List.map_append, List.prod_append, List.map_singleton,
+            List.prod_singleton, pascalProb_three]
+          ring
+        · rw [if_neg (fun h => hsum h.2), if_neg (fun h => hsum h.2),
+            mul_zero]
+      · rw [if_neg hlen, if_neg (fun h => hlen h.1), mul_zero]
+    rw [hterm]
+  -- injection bs ↦ bs ++ [3]
+  have hGnonneg : ∀ cs : List ℕ, 0 ≤ ∑' ws : List (ℕ × ℕ),
+      (if firstPassIdx s ws = some ws.length ∧
+          ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+        then (1 : ℝ) else 0) * drawTerm ws cs := by
+    intro cs
+    apply tsum_nonneg
+    intro ws
+    apply mul_nonneg _ (drawTerm_nonneg ws cs)
+    split_ifs <;> norm_num
+  have hGle : ∀ cs : List ℕ,
+      (∑' ws : List (ℕ × ℕ),
+        (if firstPassIdx s ws = some ws.length ∧
+            ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+          then (1 : ℝ) else 0) * drawTerm ws cs)
+      ≤ if cs.length ≤ 3 * s / 10 ∧ cs.sum = s + 3
+        then (cs.map pascalProb).prod else 0 := by
+    intro cs
+    have hsingle : (∑' ws : List (ℕ × ℕ),
+          (if firstPassIdx s ws = some ws.length ∧
+              ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+            then (1 : ℝ) else 0) * drawTerm ws cs)
+        = (if firstPassIdx s (blocksOfAux cs 0 0)
+              = some (blocksOfAux cs 0 0).length ∧
+              (blocksOfAux cs 0 0).sum.1 ≤ 3 * s / 10 ∧
+              (blocksOfAux cs 0 0).sum.2 = s + 3
+            then (1 : ℝ) else 0) * drawTerm (blocksOfAux cs 0 0) cs := by
+      apply tsum_eq_single
+      intro ws hws
+      have hdraw : drawTerm ws cs = 0 := by
+        unfold drawTerm
+        rw [if_neg (fun h => hws h.1.symm)]
+      rw [hdraw, mul_zero]
+    rw [hsingle]
+    by_cases hcond : cs.length ≤ 3 * s / 10 ∧ cs.sum = s + 3
+    · rw [if_pos hcond]
+      have hprodnn : (0 : ℝ) ≤ (cs.map pascalProb).prod := by
+        apply List.prod_nonneg
+        intro x hx
+        simp only [List.mem_map] at hx
+        obtain ⟨y, _, rfl⟩ := hx
+        exact pascalProb_nonneg y
+      unfold drawTerm
+      split_ifs <;> simp [hprodnn]
+    · rw [if_neg hcond]
+      have hsum := blocksOfAux_sum cs 0 0 (fun _ => rfl)
+      have h1 : (blocksOfAux cs 0 0).sum.1 = cs.length := by
+        have := congrArg Prod.fst hsum
+        simpa using this
+      have h2 : (blocksOfAux cs 0 0).sum.2 = cs.sum := by
+        have := congrArg Prod.snd hsum
+        simpa using this
+      rw [if_neg]
+      · simp
+      · rintro ⟨-, hle, heq⟩
+        exact hcond ⟨by rwa [h1] at hle, by rwa [h2] at heq⟩
+  have hGsumm : Summable (fun cs : List ℕ =>
+      ∑' ws : List (ℕ × ℕ),
+        (if firstPassIdx s ws = some ws.length ∧
+            ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+          then (1 : ℝ) else 0) * drawTerm ws cs) := by
+    apply Summable.of_nonneg_of_le hGnonneg hGle
+    apply Summable.of_nonneg_of_le _ _
+      (summable_finset_sum_apply (Finset.Icc 0 (3 * s / 10))
+        (f := fun m cs => if cs.length = m
+          then (cs.map pascalProb).prod else 0)
+        (fun m _ => (list_tsum_prod pascalProb pascalProb_nonneg
+          summable_pascalProb m).1))
+    · intro cs
+      split_ifs
+      · apply List.prod_nonneg
+        intro x hx
+        simp only [List.mem_map] at hx
+        obtain ⟨y, _, rfl⟩ := hx
+        exact pascalProb_nonneg y
+      · exact le_rfl
+    · intro cs
+      by_cases hcond : cs.length ≤ 3 * s / 10 ∧ cs.sum = s + 3
+      · rw [if_pos hcond]
+        refine le_trans (le_of_eq ?_)
+          (Finset.single_le_sum (fun m _ => by
+            split_ifs
+            · apply List.prod_nonneg
+              intro x hx
+              simp only [List.mem_map] at hx
+              obtain ⟨y, _, rfl⟩ := hx
+              exact pascalProb_nonneg y
+            · exact le_rfl)
+            (Finset.mem_Icc.mpr ⟨Nat.zero_le _, hcond.1⟩))
+        rw [if_pos rfl]
+      · rw [if_neg hcond]
+        apply Finset.sum_nonneg
+        intro m _
+        split_ifs
+        · apply List.prod_nonneg
+          intro x hx
+          simp only [List.mem_map] at hx
+          obtain ⟨y, _, rfl⟩ := hx
+          exact pascalProb_nonneg y
+        · exact le_rfl
+  have hFG : (∑' bs, F bs) ≤ ∑' cs : List ℕ,
+      ∑' ws : List (ℕ × ℕ),
+        (if firstPassIdx s ws = some ws.length ∧
+            ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+          then (1 : ℝ) else 0) * drawTerm ws cs := by
+    apply Summable.tsum_le_tsum_of_inj (fun bs : List ℕ => bs ++ [3])
+      _ _ _ hFsumm hGsumm
+    · apply Function.LeftInverse.injective (g := List.dropLast)
+      intro bs
+      simp
+    · intro cs _
+      exact hGnonneg cs
+    · intro bs
+      by_cases hcond : bs.length ∈ Finset.Icc 1 (3 * s / 10 - 1) ∧
+          bs.sum = s
+      · have hws0 : firstPassIdx s (blocksOfAux (bs ++ [3]) 0 0)
+              = some (blocksOfAux (bs ++ [3]) 0 0).length ∧
+            (blocksOfAux (bs ++ [3]) 0 0).sum.1 ≤ 3 * s / 10 ∧
+            (blocksOfAux (bs ++ [3]) 0 0).sum.2 = s + 3 := by
+          refine ⟨firstPassIdx_blocksOfAux_append_three hcond.2, ?_, ?_⟩
+          · have hsum := blocksOfAux_sum (bs ++ [3]) 0 0 (fun _ => rfl)
+            have h1 := congrArg Prod.fst hsum
+            rw [h1]
+            simp only [List.length_append, List.length_singleton,
+              zero_add]
+            simp only [Finset.mem_Icc] at hcond
+            omega
+          · have hsum := blocksOfAux_sum (bs ++ [3]) 0 0 (fun _ => rfl)
+            have h2 := congrArg Prod.snd hsum
+            rw [h2]
+            simp [List.sum_append, hcond.2]
+        have hterm : (if firstPassIdx s (blocksOfAux (bs ++ [3]) 0 0)
+              = some (blocksOfAux (bs ++ [3]) 0 0).length ∧
+              (blocksOfAux (bs ++ [3]) 0 0).sum.1 ≤ 3 * s / 10 ∧
+              (blocksOfAux (bs ++ [3]) 0 0).sum.2 = s + 3
+            then (1 : ℝ) else 0)
+            * drawTerm (blocksOfAux (bs ++ [3]) 0 0) (bs ++ [3])
+            = F bs := by
+          rw [if_pos hws0, one_mul, hFdef]
+          simp only []
+          rw [if_pos hcond]
+          unfold drawTerm
+          rw [if_pos ⟨rfl, Or.inr (by simp)⟩]
+        rw [← hterm]
+        have hsumm79 : Summable (fun ws : List (ℕ × ℕ) =>
+            (if firstPassIdx s ws = some ws.length ∧
+                ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+              then (1 : ℝ) else 0) * drawTerm ws (bs ++ [3])) := by
+          apply summable_of_ne_finset_zero
+            (s := {blocksOfAux (bs ++ [3]) 0 0})
+          intro ws hws
+          simp only [Finset.mem_singleton] at hws
+          have hdraw : drawTerm ws (bs ++ [3]) = 0 := by
+            unfold drawTerm
+            rw [if_neg (fun h => hws h.1.symm)]
+          rw [hdraw, mul_zero]
+        have hnn79 : ∀ ws : List (ℕ × ℕ),
+            ws ≠ blocksOfAux (bs ++ [3]) 0 0 →
+            0 ≤ (if firstPassIdx s ws = some ws.length ∧
+                ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+              then (1 : ℝ) else 0) * drawTerm ws (bs ++ [3]) := by
+          intro ws _
+          apply mul_nonneg _ (drawTerm_nonneg ws (bs ++ [3]))
+          split_ifs <;> norm_num
+        exact Summable.le_tsum hsumm79 (blocksOfAux (bs ++ [3]) 0 0)
+          hnn79
+      · rw [hFdef]
+        simp only []
+        rw [if_neg hcond]
+        exact hGnonneg (bs ++ [3])
+  have hwindow := pascal_window_mass hs
+  rw [hFsum] at hFG
+  linarith [hFG, hwindow]
+
+/-! ## Step 4b: discharge exit-white
+
+Route: split exit prefix at entry `pre` (first stop) + excursion
+`ws`. Excursion family paths (first passage, overshoot `≤ 5`,
+displacement typical or `≤ 2`) have mass `≥ c₁ > 0` uniformly in
+`s = l_Δ₀ - e.2` and are white at the endpoint. Family paths either
+respect the strip (contributing white mass) or violate it (excluded
+from exit mass); either way the excursion weighted sum is
+`≤ 1 - (1 - e⁻¹)c₁`, with no strip-budget case split. Entry-prefix
+mass is `≤ 1` by first-step recursion on the strip budget. -/
+
+/-- Excursion family: first passage over `s`, overshoot `≤ 5`,
+displacement typical (`≤ 3s/10`) or tiny (`1`, or `2` with `s ≥ 1`).
+Endpoint is white (deterministic step 3 + small-`J` θ argument). -/
+def famCond (s : ℕ) (ws : List (ℕ × ℕ)) : Prop :=
+  firstPassIdx s ws = some ws.length ∧ ws.sum.2 ≤ s + 5 ∧
+    1 ≤ ws.sum.1 ∧
+    (ws.sum.1 ≤ 3 * s / 10 ∨ ws.sum.1 = 1 ∨
+      (ws.sum.1 = 2 ∧ 1 ≤ s))
+
+/-- Family mass at level `s`. -/
+noncomputable def famMass (s : ℕ) : ℝ :=
+  ∑' ws : List (ℕ × ℕ),
+    if famCond s ws
+    then (ws.map (fun v => holdProb v.1 v.2)).prod else 0
+
+lemma summable_famMass (s : ℕ) :
+    Summable (fun ws : List (ℕ × ℕ) =>
+      if famCond s ws
+      then (ws.map (fun v => holdProb v.1 v.2)).prod else 0) := by
+  apply Summable.of_nonneg_of_le _ _ (summable_firstPass_indicator s)
+  · intro ws
+    split
+    · exact holdProb_prod_nonneg ws
+    · exact le_rfl
+  · intro ws
+    by_cases h : famCond s ws
+    · rw [if_pos h, if_pos h.1]
+    · rw [if_neg h]
+      split
+      · exact holdProb_prod_nonneg ws
+      · exact le_rfl
+
+lemma famMass_nonneg (s : ℕ) : 0 ≤ famMass s :=
+  tsum_nonneg (fun ws => by
+    split
+    · exact holdProb_prod_nonneg ws
+    · exact le_rfl)
+
+/-- `holdProb 1 3 = 1/4` (empty draw list). -/
+lemma holdProb_one_three : holdProb 1 3 = 1 / 4 := by
+  unfold holdProb
+  rw [if_pos (by norm_num : (1 : ℕ) ≤ 1)]
+  rw [tsum_eq_single []]
+  · simp
+  · intro bs hbs
+    rw [if_neg]
+    rintro ⟨hlen, -, -⟩
+    apply hbs
+    exact List.length_eq_zero_iff.mp hlen
+
+/-- `holdProb 2 b = pascalProb (b-3) / 4` for valid single draw. -/
+lemma holdProb_two {b : ℕ} (hb2 : 2 ≤ b - 3) (hb3 : b - 3 ≠ 3) :
+    holdProb 2 b = pascalProb (b - 3) / 4 := by
+  unfold holdProb
+  rw [if_pos (by norm_num : (1 : ℕ) ≤ 2)]
+  rw [tsum_eq_single [b - 3]]
+  · rw [if_pos ⟨rfl, by
+      intro x hx
+      simp only [List.mem_singleton] at hx
+      rw [hx]
+      exact ⟨hb2, hb3⟩, by
+      simp only [List.sum_singleton]
+      have : 3 ≤ b := by omega
+      omega⟩]
+    simp
+    ring
+  · intro bs hbs
+    rw [if_neg]
+    rintro ⟨hlen, -, hsum⟩
+    apply hbs
+    obtain ⟨x, hx⟩ : ∃ x, bs = [x] := by
+      cases bs with
+      | nil => simp at hlen
+      | cons x bs =>
+        cases bs with
+        | nil => exact ⟨x, rfl⟩
+        | cons y bs => simp at hlen
+    rw [hx] at hsum ⊢
+    simp only [List.sum_singleton] at hsum
+    have hxb : x = b - 3 := by omega
+    rw [hxb]
+
+lemma pascalProb_pos {b : ℕ} (hb : 2 ≤ b) : 0 < pascalProb b := by
+  unfold pascalProb
+  rw [if_pos hb]
+  have hbR : (2 : ℝ) ≤ b := by exact_mod_cast hb
+  exact div_pos (by linarith) (by positivity)
+
+/-- Family mass is positive for `s < 800` (explicit atom). -/
+lemma famMass_pos_of_lt {s : ℕ} (hs : s < 800) : 0 < famMass s := by
+  have hatom : ∀ ws : List (ℕ × ℕ), famCond s ws →
+      0 < (ws.map (fun v => holdProb v.1 v.2)).prod →
+      0 < famMass s := by
+    intro ws hcond hprod
+    unfold famMass
+    refine lt_of_lt_of_le ?_ (Summable.le_tsum (summable_famMass s) ws
+      (fun w _ => by
+        split
+        · exact holdProb_prod_nonneg w
+        · exact le_rfl))
+    rw [if_pos hcond]
+    exact hprod
+  by_cases hs3 : s ≤ 2
+  · apply hatom [(1, 3)]
+    · refine ⟨?_, by simp, by simp, Or.inr (Or.inl rfl)⟩
+      rw [firstPassIdx_eq_length_iff]
+      constructor
+      · intro i hi
+        change i < 1 at hi
+        interval_cases i <;> simp
+      · simp; omega
+    · simp [holdProb_one_three]
+  · by_cases hs_eq : s = 3
+    · subst hs_eq
+      apply hatom [(2, 5)]
+      · refine ⟨?_, by simp, by simp, Or.inr (Or.inr ⟨rfl, by norm_num⟩)⟩
+        rw [firstPassIdx_eq_length_iff]
+        constructor
+        · intro i hi
+          change i < 1 at hi
+          interval_cases i <;> simp
+        · simp
+      · have h : holdProb 2 5 = pascalProb 2 / 4 :=
+          holdProb_two (by norm_num) (by norm_num)
+        simp only [List.map_cons, List.map_nil, List.prod_cons,
+          List.prod_nil, mul_one]
+        rw [h]
+        have := pascalProb_pos (show 2 ≤ 2 by norm_num)
+        positivity
+    · have hs4 : 4 ≤ s := by omega
+      apply hatom [(2, s + 3)]
+      · refine ⟨?_, by simp, by simp,
+          Or.inr (Or.inr ⟨rfl, by omega⟩)⟩
+        rw [firstPassIdx_eq_length_iff]
+        constructor
+        · intro i hi
+          change i < 1 at hi
+          interval_cases i <;> simp
+        · simp
+      · have h : holdProb 2 (s + 3) = pascalProb s / 4 := by
+          have h1 := holdProb_two (b := s + 3) (by omega) (by omega)
+          rwa [show s + 3 - 3 = s by omega] at h1
+        simp only [List.map_cons, List.map_nil, List.prod_cons,
+          List.prod_nil, mul_one]
+        rw [h]
+        have := pascalProb_pos (show 2 ≤ s by omega)
+        positivity
+
+/-- Family mass `≥ 3/64` for `s ≥ 800` (excursion family). -/
+lemma famMass_ge_of_ge {s : ℕ} (hs : 800 ≤ s) : 3 / 64 ≤ famMass s := by
+  refine le_trans (excursion_family_mass hs) ?_
+  unfold famMass
+  apply Summable.tsum_le_tsum _ _ (summable_famMass s)
+  · intro ws
+    by_cases h : firstPassIdx s ws = some ws.length ∧
+        ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+    · by_cases hJ : 1 ≤ ws.sum.1
+      · rw [if_pos h, if_pos ⟨h.1, by have := h.2.2; omega, hJ, Or.inl h.2.1⟩]
+      · -- displacement 0 with positive height forces a zero factor
+        rw [if_pos h]
+        have hJ0 : ws.sum.1 = 0 := by omega
+        have hne : ws ≠ [] := by
+          intro hnil
+          have h2 := h.2.2
+          rw [hnil] at h2
+          simp at h2
+        obtain ⟨v, vs, rfl⟩ : ∃ v vs, ws = v :: vs := by
+          cases ws with
+          | nil => exact absurd rfl hne
+          | cons v vs => exact ⟨v, vs, rfl⟩
+        have hv0 : v.1 = 0 := by
+          simp only [List.sum_cons] at hJ0
+          change v.1 + vs.sum.1 = 0 at hJ0
+          omega
+        have hprod0 : ((v :: vs).map
+            (fun v => holdProb v.1 v.2)).prod = 0 := by
+          simp only [List.map_cons, List.prod_cons, hv0,
+            holdProb_zero, zero_mul]
+        have hnn : (0 : ℝ) ≤ if famCond s (v :: vs)
+            then ((v :: vs).map (fun v => holdProb v.1 v.2)).prod
+            else 0 := by
+          split_ifs
+          · exact holdProb_prod_nonneg _
+          · exact le_rfl
+        rw [hprod0]
+        split_ifs <;> exact le_rfl
+    · rw [if_neg h]
+      split
+      · exact holdProb_prod_nonneg ws
+      · exact le_rfl
+  · -- summability of excursion integrand
+    apply Summable.of_nonneg_of_le _ _ (summable_firstPass_indicator s)
+    · intro ws
+      split
+      · exact holdProb_prod_nonneg ws
+      · exact le_rfl
+    · intro ws
+      by_cases h : firstPassIdx s ws = some ws.length ∧
+          ws.sum.1 ≤ 3 * s / 10 ∧ ws.sum.2 = s + 3
+      · rw [if_pos h, if_pos h.1]
+      · rw [if_neg h]
+        split
+        · exact holdProb_prod_nonneg ws
+        · exact le_rfl
+
+lemma famMass_le_one (s : ℕ) : famMass s ≤ 1 := by
+  refine le_trans ?_ (firstPassMass_le_one s)
+  unfold famMass firstPassMass
+  apply Summable.tsum_le_tsum _ (summable_famMass s)
+    (summable_firstPass_indicator s)
+  intro ws
+  by_cases h : famCond s ws
+  · rw [if_pos h, if_pos h.1]
+  · rw [if_neg h]
+    split
+    · exact holdProb_prod_nonneg ws
+    · exact le_rfl
+
+/-- Uniform family-mass constant: `3/64` for `s ≥ 800`; for
+`s < 800`, the product of the (positive, `≤ 1`) family masses. -/
+noncomputable def famC1 : ℝ :=
+  min (3 / 64) (∏ s ∈ Finset.range 800, famMass s)
+
+set_option maxRecDepth 16384 in
+lemma famC1_pos : 0 < famC1 := by
+  unfold famC1
+  apply lt_min (by norm_num)
+  apply Finset.prod_pos
+  intro s hs
+  simp only [Finset.mem_range] at hs
+  exact famMass_pos_of_lt hs
+
+set_option maxRecDepth 16384 in
+lemma famC1_le (s : ℕ) : famC1 ≤ famMass s := by
+  unfold famC1
+  by_cases hs : 800 ≤ s
+  · exact le_trans (min_le_left _ _) (famMass_ge_of_ge hs)
+  · refine le_trans (min_le_right _ _) ?_
+    have hmem : s ∈ Finset.range 800 := by
+      simp only [Finset.mem_range]
+      omega
+    rw [← Finset.mul_prod_erase _ _ hmem]
+    have hprod_le : (∏ t ∈ (Finset.range 800).erase s, famMass t)
+        ≤ 1 := by
+      apply Finset.prod_le_one₀
+      · intro t _
+        exact famMass_nonneg t
+      · intro t _
+        exact famMass_le_one t
+    calc famMass s * ∏ t ∈ (Finset.range 800).erase s, famMass t
+        ≤ famMass s * 1 := by
+          nlinarith [mul_nonneg (famMass_nonneg s)
+            (sub_nonneg.mpr hprod_le)]
+      _ = famMass s := mul_one _
+
+lemma famC1_le_three : famC1 ≤ 3 / 64 := min_le_left _ _
+
+/-- Small-displacement exit-white: displacement `J = 1` (any `s`) or
+`J = 2` with `s = l_Δ - e.2 ≥ 1`, overshoot `1 ≤ d ≤ 5`, endpoint
+white. For `s ≥ 7` this is the typical-displacement lemma
+(`2 ≤ 3s/10`); for `s ≤ 6`, `|θ(e.1, l_Δ)| ≤ 1/(100·2^s)` (no wrap
+from `e`), maximality forces `θ(e.1, l_Δ+1) ≈ ±1/2`, hence
+`|θ(e.1+J, l_Δ+1)| ≥ 1/2 - 9^J/(200·2^s) > 16/100`, contradicting
+the descent seed if the endpoint were black. -/
+lemma isWhite_exit_smallJ {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {Δ : ℕ × ℤ × ℝ} (hΔ : Δ ∈ cornerSet n ξ)
+    {e : ℕ × ℤ} (he : e ∈ triangle Δ.1 Δ.2.1 Δ.2.2)
+    (he_strip : e.1 ≤ n / 2) {J d : ℕ}
+    (hJ : J = 1 ∨ (J = 2 ∧ 1 ≤ Δ.2.1 - e.2))
+    (hd1 : 1 ≤ d) (hd5 : d ≤ 5) :
+    isWhite n ξ (e.1 + J) (Δ.2.1 + d) := by
+  have he2 : e.2 ≤ Δ.2.1 := he.2.1
+  by_cases hs7 : 7 ≤ Δ.2.1 - e.2
+  · -- typical displacement
+    apply isWhite_exit_of_typical hξ hΔ he he_strip (by omega) _ hd1 hd5
+    have hJ2 : J ≤ 2 := by
+      rcases hJ with rfl | ⟨rfl, -⟩ <;> norm_num
+    have hsR : (7 : ℝ) ≤ (Δ.2.1 : ℝ) - e.2 := by
+      have h : (7 : ℤ) ≤ Δ.2.1 - e.2 := hs7
+      have h' : ((7 : ℤ) : ℝ) ≤ ((Δ.2.1 - e.2 : ℤ) : ℝ) := by
+        exact_mod_cast h
+      push_cast at h'
+      linarith
+    have hJR : (J : ℝ) ≤ 2 := by exact_mod_cast hJ2
+    have hx : ((e.1 + J : ℕ) : ℝ) - e.1 = J := by
+      push_cast
+      ring
+    rw [hx]
+    linarith
+  · -- θ argument, s ≤ 6
+    intro hblack
+    have hs6 : Δ.2.1 - e.2 ≤ 6 := by omega
+    have he1 : 1 ≤ e.1 := by
+      have hΔ1 := (cornerSet_spec hξ hΔ).1
+      have : Δ.1 ≤ e.1 := he.1
+      omega
+    -- top row black at e.1, white above (maximality)
+    have htop_black : isBlack n ξ e.1 Δ.2.1 := by
+      apply isBlack_top_row_of_entry hξ hΔ he le_rfl
+      have hs : (0 : ℝ) ≤ (Δ.2.1 : ℝ) - e.2 := by
+        have h : (0 : ℤ) ≤ Δ.2.1 - e.2 := by omega
+        have h' : ((0 : ℤ) : ℝ) ≤ ((Δ.2.1 - e.2 : ℤ) : ℝ) := by
+          exact_mod_cast h
+        push_cast at h'
+        linarith
+      simp only [sub_self]
+      positivity
+    have htop_white : ¬ isBlack n ξ e.1 (Δ.2.1 + 1) := by
+      have he_black : isBlack n ξ e.1 e.2 :=
+        triangle_subset_black hξ Δ hΔ e he
+      obtain ⟨p₀, hp₀, hp₀eq⟩ := hΔ
+      obtain ⟨hp01, hp02, hp0black⟩ := hp₀
+      have hcorner : cornerOf n ξ e = Δ := by
+        have h := cornerOf_eq_of_mem_triangle hξ hp01 hp02 hp0black
+          (p := p₀) (q := e)
+        rw [hp₀eq] at h
+        exact h he
+      have hspec := cornerOf_spec hξ he1 he_strip he_black
+      rw [hcorner] at hspec
+      exact hspec.2.2.2.2.2.2.1
+    -- descent seed at x = e.1 + J
+    have hseed : |theta n ξ (e.1 + J) (Δ.2.1 + 1)| ≤ 16 / 100 :=
+      abs_theta_top_succ_of_black n ξ hd1 hd5 hblack
+    -- θ values and bounds
+    set ht : ℚ := theta n ξ e.1 Δ.2.1 with hht
+    set hu : ℚ := theta n ξ e.1 (Δ.2.1 + 1) with hhu
+    set hx : ℚ := theta n ξ (e.1 + J) (Δ.2.1 + 1) with hhx
+    have ht_bound : |ht| ≤ 1 / 100 := isBlack_iff.mp htop_black
+    have hu_white : 1 / 100 < |hu| := by
+      by_contra h
+      push Not at h
+      exact htop_white (isBlack_iff.mpr h)
+    have hu_range : -1 / 2 < hu ∧ hu ≤ 1 / 2 :=
+      ⟨neg_half_lt_theta n ξ e.1 (Δ.2.1 + 1),
+        theta_le_half n ξ e.1 (Δ.2.1 + 1)⟩
+    have hx_range : -1 / 2 < hx ∧ hx ≤ 1 / 2 :=
+      ⟨neg_half_lt_theta n ξ (e.1 + J) (Δ.2.1 + 1),
+        theta_le_half n ξ (e.1 + J) (Δ.2.1 + 1)⟩
+    -- refined bound |ht| ≤ 1/(100 * 2^s), s = (Δ.2.1 - e.2).toNat ≤ 6
+    set s : ℕ := (Δ.2.1 - e.2).toNat with hsdef
+    have hs_le : s ≤ 6 := by
+      rw [hsdef]
+      omega
+    have hs_eq : Δ.2.1 - (s : ℤ) = e.2 := by
+      rw [hsdef, Int.toNat_of_nonneg (by omega : (0 : ℤ) ≤ Δ.2.1 - e.2)]
+      ring
+    have he_bound : |theta n ξ e.1 e.2| ≤ 1 / 100 :=
+      isBlack_iff.mp (triangle_subset_black hξ Δ hΔ e he)
+    obtain ⟨k2, hk2⟩ := theta_sub_l n ξ e.1 Δ.2.1 s
+    rw [hs_eq] at hk2
+    have hpow_s : (2 : ℚ) ^ s ≤ 64 := by
+      calc (2 : ℚ) ^ s ≤ 2 ^ 6 :=
+            pow_le_pow_right₀ (by norm_num) hs_le
+        _ = 64 := by norm_num
+    have hk2_zero : k2 = 0 := by
+      by_contra hne
+      have hk2abs : (1 : ℚ) ≤ |(k2 : ℚ)| := by
+        have h : (1 : ℤ) ≤ |k2| := Int.one_le_abs hne
+        have h' : ((|k2| : ℤ) : ℚ) = |(k2 : ℚ)| := by push_cast; ring
+        have h'' : ((1 : ℤ) : ℚ) ≤ ((|k2| : ℤ) : ℚ) := by
+          exact_mod_cast h
+        rw [h'] at h''
+        simpa using h''
+      have htri : |(k2 : ℚ)| ≤ |theta n ξ e.1 e.2|
+          + |(2 : ℚ) ^ s * ht| := by
+        have h : (k2 : ℚ) = theta n ξ e.1 e.2 - (2 : ℚ) ^ s * ht := by
+          rw [hk2]
+          ring
+        rw [h]
+        exact abs_sub _ _
+      have h2ht : |(2 : ℚ) ^ s * ht| ≤ 64 / 100 := by
+        rw [abs_mul, abs_of_nonneg (by positivity)]
+        calc (2 : ℚ) ^ s * |ht| ≤ 64 * (1 / 100) :=
+              mul_le_mul hpow_s ht_bound (abs_nonneg _) (by norm_num)
+          _ = 64 / 100 := by norm_num
+      linarith
+    rw [hk2_zero] at hk2
+    simp only [Int.cast_zero, add_zero] at hk2
+    have ht_refined : |ht| ≤ 1 / (100 * (2 : ℚ) ^ s) := by
+      have hpos : (0 : ℚ) < (2 : ℚ) ^ s := by positivity
+      rw [le_div_iff₀ (by positivity : (0 : ℚ) < 100 * (2 : ℚ) ^ s)]
+      have h : |(2 : ℚ) ^ s * ht| ≤ 1 / 100 := by
+        rw [← hk2]
+        exact he_bound
+      rw [abs_mul, abs_of_nonneg hpos.le] at h
+      calc |ht| * (100 * (2 : ℚ) ^ s)
+          = 100 * ((2 : ℚ) ^ s * |ht|) := by ring
+        _ ≤ 100 * (1 / 100) := by linarith
+        _ = 1 := by norm_num
+    -- hu ≈ ±1/2: ht = 2 hu + k1, k1 = ±1
+    obtain ⟨k1, hk1⟩ := theta_pred_l n ξ e.1 (Δ.2.1 + 1)
+    rw [show Δ.2.1 + 1 - 1 = Δ.2.1 by ring] at hk1
+    change ht = 2 * hu + k1 at hk1
+    have hk1_pm : k1 = 1 ∨ k1 = -1 := by
+      by_contra hcon
+      push Not at hcon
+      obtain ⟨h1ne, h2ne⟩ := hcon
+      by_cases hk10 : k1 = 0
+      · rw [hk10] at hk1
+        simp only [Int.cast_zero, add_zero] at hk1
+        have : |hu| ≤ 1 / 200 := by
+          have h : |ht| = 2 * |hu| := by
+            rw [hk1, abs_mul]
+            norm_num
+          linarith
+        linarith
+      · have hk1abs : (2 : ℚ) ≤ |(k1 : ℚ)| := by
+          have h : (2 : ℤ) ≤ |k1| := by
+            rcases (by omega : k1 ≤ -2 ∨ 2 ≤ k1) with h | h
+            · rw [abs_of_nonpos (by omega)]
+              omega
+            · rw [abs_of_nonneg (by omega)]
+              omega
+          have h' : ((|k1| : ℤ) : ℚ) = |(k1 : ℚ)| := by
+            push_cast; ring
+          have h'' : ((2 : ℤ) : ℚ) ≤ ((|k1| : ℤ) : ℚ) := by
+            exact_mod_cast h
+          rw [h'] at h''
+          simpa using h''
+        have htri : |(k1 : ℚ)| ≤ |ht| + |2 * hu| := by
+          have h : (k1 : ℚ) = ht - 2 * hu := by
+            rw [hk1]
+            ring
+          rw [h]
+          exact abs_sub _ _
+        have hhu2 : |2 * hu| ≤ 1 := by
+          have hhu_abs : |hu| ≤ 1 / 2 :=
+            abs_le.mpr ⟨by linarith [hu_range.1], hu_range.2⟩
+          rw [abs_mul]
+          norm_num
+          linarith
+        linarith
+    -- hx = 9^J hu + k3 = ε - k1/2 + K, |ε| ≤ 81/400
+    obtain ⟨k3, hk3⟩ := theta_add_j n ξ he1 (Δ.2.1 + 1) J
+    change hx = (9 : ℚ) ^ J * hu + k3 at hk3
+    have h9J_odd : ∃ m : ℕ, (9 : ℚ) ^ J = 2 * m + 1 := by
+      obtain ⟨m, hm⟩ : ∃ m : ℕ, 9 ^ J = 2 * m + 1 := by
+        have hodd : Odd (9 ^ J) := Odd.pow (by norm_num)
+        obtain ⟨m, hm⟩ := hodd
+        exact ⟨m, by omega⟩
+      exact ⟨m, by exact_mod_cast hm⟩
+    obtain ⟨m, hm⟩ := h9J_odd
+    set ε : ℚ := (9 : ℚ) ^ J * ht / 2 with hεdef
+    have hε_bound : |ε| ≤ 81 / 400 := by
+      have hε_eq : |ε| = (9 : ℚ) ^ J * |ht| / 2 := by
+        rw [hεdef, abs_div, abs_mul,
+          abs_of_nonneg (by positivity : (0:ℚ) ≤ (9:ℚ) ^ J)]
+        norm_num
+      rw [hε_eq]
+      rcases hJ with rfl | ⟨rfl, hs1⟩
+      · have h9 : (9 : ℚ) ^ (1 : ℕ) = 9 := by norm_num
+        rw [h9]
+        have h2s : (1 : ℚ) ≤ (2 : ℚ) ^ s := by
+          calc (1 : ℚ) = 2 ^ 0 := by norm_num
+            _ ≤ (2 : ℚ) ^ s :=
+                pow_le_pow_right₀ (by norm_num) (Nat.zero_le s)
+        have hht' : |ht| ≤ 1 / 100 :=
+          le_trans ht_refined (by
+            apply div_le_div_of_nonneg_left (by norm_num)
+              (by norm_num) (by nlinarith [h2s]))
+        linarith
+      · have hs1' : 1 ≤ s := by
+          rw [hsdef]
+          omega
+        have h2s : (2 : ℚ) ≤ (2 : ℚ) ^ s := by
+          calc (2 : ℚ) = 2 ^ 1 := by norm_num
+            _ ≤ (2 : ℚ) ^ s :=
+                pow_le_pow_right₀ (by norm_num) hs1'
+        have h81 : (9 : ℚ) ^ (2 : ℕ) = 81 := by norm_num
+        rw [h81]
+        have hht' : |ht| ≤ 1 / 200 := by
+          refine le_trans ht_refined ?_
+          apply div_le_div_of_nonneg_left (by norm_num) (by norm_num)
+          nlinarith [h2s]
+        linarith [abs_nonneg ht]
+    have hhx_eq : hx = ε - (k1 : ℚ) / 2
+        + ((k3 : ℚ) - m * k1) := by
+      have hhu_eq : hu = (ht - k1) / 2 := by
+        have h := hk1
+        linarith [h]
+      calc hx = ε - (9 : ℚ) ^ J * k1 / 2 + k3 := by
+            rw [hk3, hhu_eq, hεdef]
+            ring
+        _ = ε - (k1 : ℚ) / 2 + ((k3 : ℚ) - m * k1) := by
+            rw [hm]
+            push_cast
+            ring
+    -- integer K = k3 - m*k1 is in {-1, 0, 1}; case bash
+    set K : ℤ := k3 - m * k1 with hKdef
+    have hK_bound : -1 ≤ K ∧ K ≤ 1 := by
+      have hK_eq : (K : ℚ) = hx - ε + (k1 : ℚ) / 2 := by
+        rw [hKdef]
+        push_cast
+        linarith [hhx_eq]
+      have hk1abs : |(k1 : ℚ)| = 1 := by
+        rcases hk1_pm with rfl | rfl <;> norm_num
+      have hKabs : |(K : ℚ)| < 3 / 2 := by
+        have hε_abs := abs_le.mp hε_bound
+        rw [hK_eq, abs_lt]
+        rcases hk1_pm with rfl | rfl <;>
+          simp only [Int.cast_one, Int.cast_neg] <;>
+          constructor <;> linarith [hx_range.1, hx_range.2]
+      have hK_lt := abs_lt.mp hKabs
+      constructor
+      · by_contra h
+        push Not at h
+        have h2 : K ≤ -2 := by omega
+        have h' : ((K : ℤ) : ℚ) ≤ -2 := by exact_mod_cast h2
+        linarith
+      · by_contra h
+        push Not at h
+        have h2 : 2 ≤ K := by omega
+        have h' : (2 : ℚ) ≤ ((K : ℤ) : ℚ) := by exact_mod_cast h2
+        linarith
+    have hseed' : |hx| ≤ 16 / 100 := hseed
+    obtain ⟨hK1, hK2⟩ := hK_bound
+    have hhx_eq2 : hx = ε - (k1 : ℚ) / 2 + K := by
+      rw [hhx_eq, hKdef]
+      push_cast
+      ring
+    rcases hk1_pm with rfl | rfl <;>
+      interval_cases K <;>
+      simp only [Int.cast_one, Int.cast_neg, Int.cast_zero] at hhx_eq2 <;>
+      have hε_abs := abs_le.mp hε_bound <;>
+      have hx_abs := abs_le.mp hseed' <;>
+      linarith [hx_range.1, hx_range.2]
+
+/-- Entry prefix: ends exactly at the first generalized stop, all
+points in the strip. -/
+def entryCond (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (L : Option ℤ) (pre : List (ℕ × ℕ)) : Prop :=
+  (∃ Δ₀, triStopFrom n ξ j l pre L 0 = some (pre.length, Δ₀)) ∧
+    ∀ p ∈ pathPoints j 0 pre, p.1 ≤ n / 2
+
+/-- The entry triangle of an entry prefix (junk if not entry). -/
+noncomputable def entryDelta (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ)
+    (l : ℤ) (L : Option ℤ) (pre : List (ℕ × ℕ)) : ℕ × ℤ × ℝ :=
+  if h : ∃ Δ₀, triStopFrom n ξ j l pre L 0 = some (pre.length, Δ₀)
+  then Classical.choose h else (0, 0, 0)
+
+lemma entryDelta_spec {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {L : Option ℤ} {pre : List (ℕ × ℕ)}
+    (h : entryCond n ξ j l L pre) :
+    triStopFrom n ξ j l pre L 0
+      = some (pre.length, entryDelta n ξ j l L pre) := by
+  unfold entryDelta
+  rw [dif_pos h.1]
+  exact Classical.choose_spec h.1
+
+/-- Entry data: triangle, entry point in it, strip. -/
+lemma entryCond_spec {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {L : Option ℤ} {pre : List (ℕ × ℕ)}
+    (h : entryCond n ξ j l L pre) :
+    entryDelta n ξ j l L pre ∈ cornerSet n ξ ∧
+    (j + pre.sum.1, l + (pre.sum.2 : ℤ)) ∈
+      triangle (entryDelta n ξ j l L pre).1
+        (entryDelta n ξ j l L pre).2.1
+        (entryDelta n ξ j l L pre).2.2 ∧
+    j + pre.sum.1 ≤ n / 2 ∧ pre ≠ [] := by
+  have hstop := entryDelta_spec h
+  obtain ⟨h1, hlen, hΔ, q, hq, hqΔ⟩ := triStopFrom_spec hstop
+  have hne : pre ≠ [] := by
+    intro hnil
+    rw [hnil] at h1
+    simp at h1
+  have hq_eq : q = (j + pre.sum.1, l + (pre.sum.2 : ℤ)) := by
+    have hlast := pathPoints_getElem?_last j l hne
+    rw [hlast] at hq
+    injection hq with hqq
+    exact hqq.symm
+  refine ⟨hΔ, hq_eq ▸ hqΔ, ?_, hne⟩
+  -- endpoint in strip: it is a path point at height 0
+  have hmem : (j + pre.sum.1, (0 : ℤ) + (pre.sum.2 : ℤ))
+      ∈ pathPoints j 0 pre := by
+    have hlast := pathPoints_getLast?_endpoint (j := j) (l := (0 : ℤ)) hne
+    exact List.mem_of_getLast? hlast
+  have := h.2 _ hmem
+  simpa using this
+
+/-- `nextTriStop` from least-index data. -/
+lemma nextTriStop_eq_of_least {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {j : ℕ} {l : ℤ} {vs : List (ℕ × ℕ)}
+    {L : Option ℤ} {p : ℕ} {Δ : ℕ × ℤ × ℝ} {q : ℕ × ℤ}
+    (hat : triStopAt n ξ j l vs L p)
+    (hmin : ∀ p', p' < p → ¬ triStopAt n ξ j l vs L p')
+    (hΔ : Δ ∈ cornerSet n ξ)
+    (hq : (pathPoints j l vs)[p - 1]? = some q)
+    (hqΔ : q ∈ triangle Δ.1 Δ.2.1 Δ.2.2)
+    (hL : ∀ L', L = some L' → L' < q.2) :
+    nextTriStop n ξ j l vs L = some (p, Δ) := by
+  obtain ⟨p', Δ', h'⟩ : ∃ p' Δ',
+      nextTriStop n ξ j l vs L = some (p', Δ') := by
+    cases hcase : nextTriStop n ξ j l vs L with
+    | none =>
+      rw [nextTriStop_eq_none_iff] at hcase
+      exact absurd hat (hcase p)
+    | some x => exact ⟨x.1, x.2, by rw [Prod.mk.eta]⟩
+  obtain ⟨hat', hmin', hΔ', q', hq', hq'Δ', -⟩ := nextTriStop_spec h'
+  have hp' : p' = p := by
+    by_contra hne
+    rcases lt_or_gt_of_ne hne with h | h
+    · exact hmin p' h hat'
+    · exact hmin' p h hat
+  subst hp'
+  rw [hq] at hq'
+  injection hq' with hqq
+  subst hqq
+  have hΔeq : Δ' = Δ := triangle_unique hξ hΔ' hΔ hq'Δ' hqΔ
+  rw [h', hΔeq]
+
+/-- Stop indices shift over a cons. -/
+lemma triStopAt_cons_succ {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {v : ℕ × ℕ} {pre : List (ℕ × ℕ)} {L : Option ℤ} {p : ℕ}
+    (hp : 1 ≤ p) :
+    triStopAt n ξ j l (v :: pre) L (p + 1) ↔
+      triStopAt n ξ (j + v.1) (l + (v.2 : ℤ)) pre L p := by
+  unfold triStopAt
+  rw [pathPoints_cons]
+  constructor
+  · rintro ⟨-, hlen, q, Δ, hq, hΔ, hqΔ, hL⟩
+    refine ⟨hp, by simpa using hlen, q, Δ, ?_, hΔ, hqΔ, hL⟩
+    have hidx : p + 1 - 1 = p := by omega
+    rw [hidx] at hq
+    cases p with
+    | zero => omega
+    | succ p =>
+      rw [List.getElem?_cons_succ] at hq
+      have hidx2 : p + 1 - 1 = p := by omega
+      rw [hidx2]
+      exact hq
+  · rintro ⟨-, hlen, q, Δ, hq, hΔ, hqΔ, hL⟩
+    refine ⟨by omega, by simpa using hlen, q, Δ, ?_, hΔ, hqΔ, hL⟩
+    have hidx : p + 1 - 1 = p := by omega
+    rw [hidx]
+    cases p with
+    | zero => omega
+    | succ p =>
+      rw [List.getElem?_cons_succ]
+      have hidx2 : p + 1 - 1 = p := by omega
+      rw [hidx2] at hq
+      exact hq
+
+/-- Entry-prefix summand. -/
+noncomputable def entryTerm (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ)
+    (l : ℤ) (L : Option ℤ) (pre : List (ℕ × ℕ)) : ℝ :=
+  if entryCond n ξ j l L pre
+  then (pre.map (fun v => holdProb v.1 v.2)).prod else 0
+
+lemma entryTerm_nonneg {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {L : Option ℤ} {pre : List (ℕ × ℕ)} :
+    0 ≤ entryTerm n ξ j l L pre := by
+  unfold entryTerm
+  split
+  · exact holdProb_prod_nonneg pre
+  · exact le_rfl
+
+lemma summable_entryTerm {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {L : Option ℤ} : Summable (entryTerm n ξ j l L) := by
+  apply Summable.of_nonneg_of_le (fun _ => entryTerm_nonneg) _
+    (summable_sum_finset_list _
+      (fun m => holdProb_list_summable m)
+      (Finset.range (n / 2 - j + 1)))
+  intro pre
+  by_cases h : entryCond n ξ j l L pre
+  · unfold entryTerm
+    rw [if_pos h]
+    by_cases hprod : (pre.map (fun v => holdProb v.1 v.2)).prod = 0
+    · calc (pre.map (fun v => holdProb v.1 v.2)).prod = 0 := hprod
+        _ ≤ ∑ m ∈ Finset.range (n / 2 - j + 1),
+            if pre.length = m
+            then (pre.map (fun v => holdProb v.1 v.2)).prod
+            else 0 := by
+          apply Finset.sum_nonneg
+          intro m _
+          split
+          · exact holdProb_prod_nonneg pre
+          · exact le_rfl
+    · have hsupp : ∀ v ∈ pre, 1 ≤ v.1 := by
+        intro v hv
+        by_contra hv1
+        push Not at hv1
+        interval_cases hv0 : v.1
+        · apply hprod
+          apply List.prod_eq_zero
+          apply List.mem_map.mpr
+          exact ⟨v, hv, by rw [hv0]; exact holdProb_zero v.2⟩
+      have hlen : pre.length ≤ n / 2 - j := by
+        have h1 := length_le_sum_fst hsupp
+        have h2 := (entryCond_spec h).2.2.1
+        omega
+      calc (pre.map (fun v => holdProb v.1 v.2)).prod
+          = (if pre.length = pre.length
+            then (pre.map (fun v => holdProb v.1 v.2)).prod
+            else 0) := (if_pos rfl).symm
+        _ ≤ ∑ m ∈ Finset.range (n / 2 - j + 1),
+            if pre.length = m
+            then (pre.map (fun v => holdProb v.1 v.2)).prod
+            else 0 := by
+          apply Finset.single_le_sum
+            (f := fun m => if pre.length = m
+              then (pre.map (fun v => holdProb v.1 v.2)).prod
+              else 0) (a := pre.length)
+          · intro m _
+            split
+            · exact holdProb_prod_nonneg pre
+            · exact le_rfl
+          · simp only [Finset.mem_range]
+            omega
+  · unfold entryTerm
+    rw [if_neg h]
+    apply Finset.sum_nonneg
+    intro m _
+    split
+    · exact holdProb_prod_nonneg pre
+    · exact le_rfl
+
+/-- Forward cons characterization of entry prefixes. -/
+lemma entryCond_cons_forward {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {j : ℕ} {l : ℤ} {L : Option ℤ}
+    {v : ℕ × ℕ} {pre : List (ℕ × ℕ)}
+    (h : entryCond n ξ j l L (v :: pre)) :
+    j + v.1 ≤ n / 2 ∧
+      ((triStopAt n ξ j l (v :: pre) L 1 ∧ pre = []) ∨
+        (¬ triStopAt n ξ j l (v :: pre) L 1 ∧
+          entryCond n ξ (j + v.1) (l + (v.2 : ℤ)) L pre)) := by
+  obtain ⟨⟨Δ₀, hstop⟩, hstrip⟩ := h
+  have hstrip_head : j + v.1 ≤ n / 2 := by
+    have hmem : (j + v.1, (0 : ℤ) + (v.2 : ℤ))
+        ∈ pathPoints j 0 (v :: pre) := by
+      rw [pathPoints_cons]
+      exact List.mem_cons_self
+    have := hstrip _ hmem
+    simpa using this
+  refine ⟨hstrip_head, ?_⟩
+  by_cases hstop1 : triStopAt n ξ j l (v :: pre) L 1
+  · left
+    refine ⟨hstop1, ?_⟩
+    obtain ⟨-, -, q, Δ₁, hq, hΔ₁, hqΔ₁, hL⟩ := hstop1
+    have hstop1' : triStopAt n ξ j l (v :: pre) L 1 :=
+      ⟨le_rfl, by simp, q, Δ₁, hq, hΔ₁, hqΔ₁, hL⟩
+    have hnext : nextTriStop n ξ j l (v :: pre) L = some (1, Δ₁) := by
+      apply nextTriStop_eq_of_least hξ hstop1' _ hΔ₁ hq hqΔ₁
+        (fun L' hL' => by subst hL'; exact hL)
+      intro p' hp'
+      simp only [Nat.lt_one_iff] at hp'
+      subst hp'
+      intro hat
+      exact absurd hat.1 (by norm_num)
+    have hlen : (v :: pre).length = 1 := by
+      have h1 : triStopFrom n ξ j l (v :: pre) L 0
+          = some (1, Δ₁) := hnext
+      rw [hstop] at h1
+      injection h1 with h2
+      exact (Prod.mk.injEq .. |>.mp h2).1
+    simp only [List.length_cons] at hlen
+    exact List.length_eq_zero_iff.mp (by omega)
+  · right
+    refine ⟨hstop1, ?_, ?_⟩
+    · -- entry stop for suffix
+      have hpre_ne : pre ≠ [] := by
+        intro hnil
+        apply hstop1
+        subst hnil
+        obtain ⟨h1, hlen, hΔ, q, hq, hqΔ⟩ := triStopFrom_spec hstop
+        have hstop' : nextTriStop n ξ j l [v] L = some (1, Δ₀) := by
+          have h := hstop
+          simp only [List.length_cons, List.length_nil] at h
+          exact h
+        obtain ⟨hat, -, -, q', hq', hq'Δ, hL⟩ :=
+          nextTriStop_spec hstop'
+        refine ⟨le_rfl, by simp, q', Δ₀, ?_, hΔ, hq'Δ, ?_⟩
+        · simpa using hq'
+        · cases L with
+          | none => trivial
+          | some L' => exact hL
+      have hpre_len : 1 ≤ pre.length := by
+        cases pre with
+        | nil => exact absurd rfl hpre_ne
+        | cons _ _ => simp
+      obtain ⟨hat, hmin, hΔ₀, q, hq, hqΔ₀, hL⟩ :=
+        nextTriStop_spec (show nextTriStop n ξ j l (v :: pre) L
+          = some ((v :: pre).length, Δ₀) from hstop)
+      refine ⟨Δ₀, ?_⟩
+      have hpoint : (pathPoints (j + v.1) (l + (v.2 : ℤ)) pre)[pre.length - 1]? = some q := by
+        have hq' : (pathPoints j l (v :: pre))[(v :: pre).length - 1]?
+            = some q := hq
+        have hlast := pathPoints_getElem?_last j l
+          (show v :: pre ≠ [] by simp)
+        rw [hlast] at hq'
+        injection hq' with hqq
+        subst hqq
+        have hlast2 := pathPoints_getElem?_last (j + v.1)
+          (l + (v.2 : ℤ)) hpre_ne
+        rw [hlast2]
+        congr 1
+        simp only [List.sum_cons]
+        apply Prod.ext <;> simp <;> omega
+      apply nextTriStop_eq_of_least hξ _ _ hΔ₀ hpoint hqΔ₀
+        (fun L' hL' => by subst hL'; exact hL)
+      · -- triStopAt suffix at pre.length
+        have hcons : triStopAt n ξ j l (v :: pre) L
+            (pre.length + 1) := by
+          have hlen : (v :: pre).length = pre.length + 1 := by simp
+          rwa [hlen] at hat
+        exact (triStopAt_cons_succ hpre_len).mp hcons
+      · intro p' hp' hat'
+        by_cases hp'0 : p' = 0
+        · subst hp'0
+          exact absurd hat'.1 (by norm_num)
+        · have hp'1 : 1 ≤ p' := by omega
+          have hcons := (triStopAt_cons_succ hp'1).mpr hat'
+          have hlt : p' + 1 < (v :: pre).length := by
+            simp only [List.length_cons]
+            omega
+          exact hmin (p' + 1) hlt hcons
+    · -- strip for suffix points
+      intro p hp
+      have hmem_fst : p.1 ∈ (pathPoints (j + v.1) 0 pre).map Prod.fst :=
+        List.mem_map.mpr ⟨p, hp, rfl⟩
+      rw [← pathPoints_map_fst (j + v.1) ((0 : ℤ) + (v.2 : ℤ)) pre]
+        at hmem_fst
+      obtain ⟨p', hp', hp'1⟩ := List.mem_map.mp hmem_fst
+      have hmem : p' ∈ pathPoints j 0 (v :: pre) := by
+        rw [pathPoints_cons]
+        exact List.mem_cons_of_mem _ hp'
+      have := hstrip p' hmem
+      rw [← hp'1]
+      exact this
+
+set_option maxHeartbeats 1600000 in
+/-- Entry-prefix mass is at most `1` (first-step recursion on the
+strip budget `n/2 - j`). -/
+lemma entryMass_le_one {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) :
+    ∀ (j : ℕ) (l : ℤ) (L : Option ℤ),
+      (∑' pre : List (ℕ × ℕ), entryTerm n ξ j l L pre) ≤ 1 := by
+  have key : ∀ d : ℕ, ∀ (j : ℕ) (l : ℤ) (L : Option ℤ),
+      n / 2 - j = d →
+      (∑' pre : List (ℕ × ℕ), entryTerm n ξ j l L pre) ≤ 1 := by
+    intro d
+    induction d using Nat.strong_induction_on with
+    | _ d ih =>
+      intro j l L hd
+      have hsumm := summable_entryTerm (n := n) (ξ := ξ) (j := j)
+        (l := l) (L := L)
+      rw [tsum_cons_pair_all hsumm]
+      have hnil : entryTerm n ξ j l L [] = 0 := by
+        unfold entryTerm
+        rw [if_neg]
+        rintro ⟨⟨Δ₀, hstop⟩, -⟩
+        obtain ⟨h1, -, -, -, -, -⟩ := triStopFrom_spec hstop
+        simp at h1
+      rw [hnil, zero_add]
+      -- bound inner sums by holdProb v
+      have hinner_summ : Summable (fun v : ℕ × ℕ =>
+          ∑' pre : List (ℕ × ℕ), entryTerm n ξ j l L (v :: pre)) :=
+        (summable_cons_pair hsumm).prod
+      calc (∑' v : ℕ × ℕ, ∑' pre : List (ℕ × ℕ),
+              entryTerm n ξ j l L (v :: pre))
+          ≤ ∑' v : ℕ × ℕ, holdProb v.1 v.2 :=
+            Summable.tsum_le_tsum (fun v => by
+                have hsumm_cons : Summable (fun pre : List (ℕ × ℕ) =>
+                    entryTerm n ξ j l L (v :: pre)) :=
+                  (summable_cons_pair hsumm).comp_injective
+                    (i := fun pre : List (ℕ × ℕ) => (v, pre))
+                    (fun a b h => (Prod.mk.injEq .. |>.mp h).2)
+                by_cases hv0 : v.1 = 0
+                · have hzero : ∀ pre : List (ℕ × ℕ),
+                      entryTerm n ξ j l L (v :: pre) = 0 := by
+                    intro pre
+                    unfold entryTerm
+                    split
+                    · simp only [List.map_cons, List.prod_cons, hv0,
+                        holdProb_zero, zero_mul]
+                    · rfl
+                  rw [tsum_congr hzero, tsum_zero, hv0, holdProb_zero]
+                · have hv1 : 1 ≤ v.1 := by omega
+                  by_cases hstrip : j + v.1 ≤ n / 2
+                  · by_cases hstop1 :
+                        triStopAt n ξ j l (v :: ([] : List (ℕ × ℕ))) L 1
+                    · -- stop at first point for the singleton;
+                      -- for longer pre, stop index 1 also holds
+                      have hpoint : ∀ pre : List (ℕ × ℕ),
+                          entryTerm n ξ j l L (v :: pre)
+                            ≤ holdProb v.1 v.2
+                              * (if pre = [] then 1 else 0) := by
+                        intro pre
+                        by_cases hentry :
+                            entryCond n ξ j l L (v :: pre)
+                        · obtain ⟨-, hcase⟩ :=
+                            entryCond_cons_forward hξ hentry
+                          unfold entryTerm
+                          rw [if_pos hentry]
+                          cases hcase with
+                          | inl h =>
+                            rw [if_pos h.2]
+                            simp only [List.map_cons, List.map_nil,
+                              List.prod_cons, List.prod_nil, mul_one]
+                            rw [h.2]
+                            simp
+                          | inr h =>
+                            -- ¬ stop at 1 in v::pre, but stop at 1
+                            -- in [v] implies stop at 1 in v::pre
+                            exfalso
+                            apply h.1
+                            obtain ⟨-, -, q, Δ₁, hq, hΔ₁, hqΔ₁, hL⟩ :=
+                              hstop1
+                            refine ⟨le_rfl, by simp, q, Δ₁, ?_,
+                              hΔ₁, hqΔ₁, hL⟩
+                            rw [pathPoints_cons] at hq ⊢
+                            simpa using hq
+                        · unfold entryTerm
+                          rw [if_neg hentry]
+                          have : (0 : ℝ) ≤ holdProb v.1 v.2
+                              * (if pre = [] then 1 else 0) := by
+                            apply mul_nonneg (holdProb_nonneg _ _)
+                            split <;> norm_num
+                          exact this
+                      refine le_trans (Summable.tsum_le_tsum hpoint
+                        hsumm_cons
+                        ((summable_of_ne_finset_zero
+                          (s := {([] : List (ℕ × ℕ))})
+                          (fun pre hpre => by
+                            simp only [Finset.mem_singleton] at hpre
+                            rw [if_neg hpre])).mul_left _))
+                        ?_
+                      rw [tsum_mul_left,
+                        tsum_eq_single [] (fun pre hpre => by
+                          rw [if_neg hpre]), if_pos rfl, mul_one]
+                    · -- no stop at first point: entry suffix bound
+                      have hpoint : ∀ pre : List (ℕ × ℕ),
+                          entryTerm n ξ j l L (v :: pre)
+                            ≤ holdProb v.1 v.2
+                              * entryTerm n ξ (j + v.1)
+                                  (l + (v.2 : ℤ)) L pre := by
+                        intro pre
+                        by_cases hentry :
+                            entryCond n ξ j l L (v :: pre)
+                        · obtain ⟨-, hcase⟩ :=
+                            entryCond_cons_forward hξ hentry
+                          cases hcase with
+                          | inl h =>
+                            exfalso
+                            apply hstop1
+                            obtain ⟨-, -, q, Δ₁, hq, hΔ₁, hqΔ₁, hL⟩ :=
+                              h.1
+                            refine ⟨le_rfl, by simp, q, Δ₁, ?_,
+                              hΔ₁, hqΔ₁, hL⟩
+                            rw [pathPoints_cons] at hq ⊢
+                            rw [h.2] at hq
+                            simpa using hq
+                          | inr h =>
+                            unfold entryTerm
+                            rw [if_pos hentry, if_pos h.2]
+                            simp only [List.map_cons, List.prod_cons]
+                            exact le_rfl
+                        · unfold entryTerm
+                          rw [if_neg hentry]
+                          have : (0 : ℝ) ≤ holdProb v.1 v.2
+                              * (if entryCond n ξ (j + v.1)
+                                    (l + (v.2 : ℤ)) L pre
+                                  then (pre.map
+                                    (fun v => holdProb v.1 v.2)).prod
+                                  else 0) := by
+                            apply mul_nonneg (holdProb_nonneg _ _)
+                            split
+                            · exact holdProb_prod_nonneg pre
+                            · exact le_rfl
+                          exact this
+                      refine le_trans (Summable.tsum_le_tsum hpoint
+                        hsumm_cons
+                        ((summable_entryTerm (n := n) (ξ := ξ)
+                          (j := j + v.1) (l := l + (v.2 : ℤ))
+                          (L := L)).mul_left _)) ?_
+                      rw [tsum_mul_left]
+                      have hIH := ih (n / 2 - (j + v.1)) (by omega)
+                        (j + v.1) (l + (v.2 : ℤ)) L rfl
+                      have hnn : (0 : ℝ) ≤ ∑' pre : List (ℕ × ℕ),
+                          entryTerm n ξ (j + v.1) (l + (v.2 : ℤ))
+                            L pre :=
+                        tsum_nonneg (fun _ => entryTerm_nonneg)
+                      nlinarith [holdProb_nonneg v.1 v.2, hIH, hnn]
+                  · -- first point outside strip: no entry prefixes
+                    have hzero : ∀ pre : List (ℕ × ℕ),
+                        entryTerm n ξ j l L (v :: pre) = 0 := by
+                      intro pre
+                      unfold entryTerm
+                      rw [if_neg]
+                      intro hentry
+                      exact hstrip
+                        (entryCond_cons_forward hξ hentry).1
+                    rw [tsum_congr hzero, tsum_zero]
+                    exact holdProb_nonneg _ _)
+              hinner_summ holdProb_summable
+        _ = 1 := holdProb_total_mass
+  intro j l L
+  exact key (n / 2 - j) j l L rfl
+
+/-- Excursion height parameter `s = l_Δ₀ - e.2` for an entry prefix. -/
+noncomputable def entryS (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (L : Option ℤ) (pre : List (ℕ × ℕ)) : ℕ :=
+  ((entryDelta n ξ j l L pre).2.1 - (l + (pre.sum.2 : ℤ))).toNat
+
+/-- Excursion condition: first passage over `s`, pre-endpoint points
+in the strip (endpoint unrestricted). -/
+def excCond (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (L : Option ℤ) (pre ws : List (ℕ × ℕ)) : Prop :=
+  firstPassIdx (entryS n ξ j l L pre) ws = some ws.length ∧
+    ∀ p ∈ (pathPoints (j + pre.sum.1) 0 ws).dropLast, p.1 ≤ n / 2
+
+/-- White endpoint of a family excursion. -/
+lemma fam_white {n : ℕ} {ξ : ZMod (3 ^ n)} (hξ : ξ.val % 3 ≠ 0)
+    {j : ℕ} {l : ℤ} {L : Option ℤ} {pre ws : List (ℕ × ℕ)}
+    (hentry : entryCond n ξ j l L pre)
+    (hfam : famCond (entryS n ξ j l L pre) ws) :
+    isWhite n ξ (j + pre.sum.1 + ws.sum.1)
+      (l + (pre.sum.2 : ℤ) + (ws.sum.2 : ℤ)) := by
+  obtain ⟨hΔ, he, he_strip, -⟩ := entryCond_spec hentry
+  set Δ := entryDelta n ξ j l L pre with hΔdef
+  set e : ℕ × ℤ := (j + pre.sum.1, l + (pre.sum.2 : ℤ)) with hedef
+  set s : ℕ := entryS n ξ j l L pre with hsdef
+  have he2 : e.2 ≤ Δ.2.1 := he.2.1
+  have hs_eq : (s : ℤ) = Δ.2.1 - e.2 := by
+    have hseq : s = (Δ.2.1 - e.2).toNat := rfl
+    rw [hseq, Int.toNat_of_nonneg (by omega)]
+  obtain ⟨hfp, hheight, hJ1, hJcase⟩ := hfam
+  have hs_lt : s < ws.sum.2 :=
+    (firstPassIdx_eq_length_iff.mp hfp).2
+  set d : ℕ := ws.sum.2 - s with hddef
+  have hd1 : 1 ≤ d := by omega
+  have hd5 : d ≤ 5 := by omega
+  have hd_eq : (d : ℤ) = (ws.sum.2 : ℤ) - s := by
+    rw [hddef]
+    omega
+  have hend : (j + pre.sum.1 + ws.sum.1,
+        l + (pre.sum.2 : ℤ) + (ws.sum.2 : ℤ))
+      = (e.1 + ws.sum.1, Δ.2.1 + (d : ℤ)) := by
+    have he2_eq : e.2 = l + (pre.sum.2 : ℤ) := rfl
+    apply Prod.ext <;> simp only [hedef] <;> omega
+  have hwhite : isWhite n ξ (e.1 + ws.sum.1) (Δ.2.1 + (d : ℤ)) := by
+    rcases hJcase with hJ | hJ | ⟨hJ, hs1⟩
+    · -- typical displacement
+      have hJreal : ((e.1 + ws.sum.1 : ℕ) : ℝ) - e.1
+          ≤ 3 / 10 * ((Δ.2.1 : ℝ) - e.2) := by
+        have h1 : ((e.1 + ws.sum.1 : ℕ) : ℝ) - e.1 = ws.sum.1 := by
+          push_cast
+          ring
+        rw [h1]
+        have h2 : (ws.sum.1 : ℝ) ≤ 3 * s / 10 := by
+          calc (ws.sum.1 : ℝ) ≤ ((3 * s / 10 : ℕ) : ℝ) := by
+                exact_mod_cast hJ
+            _ ≤ ((3 * s : ℕ) : ℝ) / 10 := Nat.cast_div_le
+            _ = 3 * s / 10 := by push_cast; ring
+        have h3 : (Δ.2.1 : ℝ) - e.2 = s := by
+          have h : ((Δ.2.1 - e.2 : ℤ) : ℝ) = ((s : ℤ) : ℝ) := by
+            rw [hs_eq]
+          push_cast at h
+          linarith
+        rw [h3]
+        linarith
+      have h := isWhite_exit_of_typical hξ hΔ he he_strip
+        (by omega : e.1 ≤ e.1 + ws.sum.1) hJreal hd1 hd5
+      simpa using h
+    · have h := isWhite_exit_smallJ hξ hΔ he he_strip
+        (J := ws.sum.1) (d := d) (Or.inl hJ) hd1 hd5
+      simpa using h
+    · have h := isWhite_exit_smallJ hξ hΔ he he_strip
+        (J := ws.sum.1) (d := d)
+        (Or.inr ⟨hJ, by omega⟩) hd1 hd5
+      simpa using h
+  have h1 : j + pre.sum.1 + ws.sum.1 = e.1 + ws.sum.1 := rfl
+  have h2 : l + (pre.sum.2 : ℤ) + (ws.sum.2 : ℤ)
+      = Δ.2.1 + (d : ℤ) := by
+    have := congrArg Prod.snd hend
+    simpa using this
+  rw [h1, h2]
+  exact hwhite
+
+set_option maxHeartbeats 1600000 in
+/-- Excursion weighted sum bound: `≤ 1 - (1 - e⁻¹)·famC1`. -/
+lemma excWeighted_le {n : ℕ} {ξ : ZMod (3 ^ n)} (hξ : ξ.val % 3 ≠ 0)
+    {j : ℕ} {l : ℤ} {L : Option ℤ} {pre : List (ℕ × ℕ)}
+    (hentry : entryCond n ξ j l L pre) :
+    (∑' ws : List (ℕ × ℕ),
+      if excCond n ξ j l L pre ws
+      then (ws.map (fun v => holdProb v.1 v.2)).prod
+        * Real.exp (-(if isWhite n ξ (j + pre.sum.1 + ws.sum.1)
+            (l + (pre.sum.2 : ℤ) + (ws.sum.2 : ℤ))
+            then (1 : ℝ) else 0))
+      else 0)
+      ≤ 1 - (1 - Real.exp (-1)) * famC1 := by
+  set s : ℕ := entryS n ξ j l L pre with hsdef
+  set k : ℝ := 1 - Real.exp (-1) with hkdef
+  have hk0 : 0 ≤ k := by
+    rw [hkdef]
+    have h : Real.exp (-1) ≤ 1 := by
+      rw [Real.exp_le_one_iff]
+      norm_num
+    linarith
+  have hk1 : k ≤ 1 := by
+    rw [hkdef]
+    have h : (0 : ℝ) < Real.exp (-1) := Real.exp_pos _
+    linarith
+  -- component sums
+  set E : ℝ := ∑' ws : List (ℕ × ℕ),
+    if excCond n ξ j l L pre ws
+    then (ws.map (fun v => holdProb v.1 v.2)).prod else 0 with hEdef
+  set W : ℝ := ∑' ws : List (ℕ × ℕ),
+    if excCond n ξ j l L pre ws ∧
+        isWhite n ξ (j + pre.sum.1 + ws.sum.1)
+          (l + (pre.sum.2 : ℤ) + (ws.sum.2 : ℤ))
+    then (ws.map (fun v => holdProb v.1 v.2)).prod else 0 with hWdef
+  set Fstrip : ℝ := ∑' ws : List (ℕ × ℕ),
+    if famCond s ws ∧
+        ∀ p ∈ (pathPoints (j + pre.sum.1) 0 ws).dropLast,
+          p.1 ≤ n / 2
+    then (ws.map (fun v => holdProb v.1 v.2)).prod else 0
+    with hFstripdef
+  set Fviol : ℝ := ∑' ws : List (ℕ × ℕ),
+    if famCond s ws ∧
+        ¬ ∀ p ∈ (pathPoints (j + pre.sum.1) 0 ws).dropLast,
+          p.1 ≤ n / 2
+    then (ws.map (fun v => holdProb v.1 v.2)).prod else 0
+    with hFvioldef
+  have hsumm_fp := summable_firstPass_indicator s
+  have hdom : ∀ (P : List (ℕ × ℕ) → Prop),
+      (∀ ws, P ws → firstPassIdx s ws = some ws.length) →
+      Summable (fun ws : List (ℕ × ℕ) =>
+        if P ws then (ws.map (fun v => holdProb v.1 v.2)).prod
+        else 0) := by
+    intro P hP
+    apply Summable.of_nonneg_of_le _ _ hsumm_fp
+    · intro ws
+      split
+      · exact holdProb_prod_nonneg ws
+      · exact le_rfl
+    · intro ws
+      by_cases h : P ws
+      · rw [if_pos h, if_pos (hP ws h)]
+      · rw [if_neg h]
+        split
+        · exact holdProb_prod_nonneg ws
+        · exact le_rfl
+  have hsumm_E : Summable (fun ws : List (ℕ × ℕ) =>
+      if excCond n ξ j l L pre ws
+      then (ws.map (fun v => holdProb v.1 v.2)).prod else 0) :=
+    hdom (excCond n ξ j l L pre) (fun ws h => h.1)
+  have hsumm_W : Summable (fun ws : List (ℕ × ℕ) =>
+      if excCond n ξ j l L pre ws ∧
+          isWhite n ξ (j + pre.sum.1 + ws.sum.1)
+            (l + (pre.sum.2 : ℤ) + (ws.sum.2 : ℤ))
+      then (ws.map (fun v => holdProb v.1 v.2)).prod else 0) :=
+    (hdom (fun ws => excCond n ξ j l L pre ws ∧
+        isWhite n ξ (j + pre.sum.1 + ws.sum.1)
+          (l + (pre.sum.2 : ℤ) + (ws.sum.2 : ℤ)))
+      (fun ws h => h.1.1)).congr (fun ws => by
+        by_cases h : excCond n ξ j l L pre ws ∧
+            isWhite n ξ (j + pre.sum.1 + ws.sum.1)
+              (l + (pre.sum.2 : ℤ) + (ws.sum.2 : ℤ)) <;>
+          split_ifs with h1 h2 <;> simp_all)
+  have hsumm_Fstrip : Summable (fun ws : List (ℕ × ℕ) =>
+      if famCond s ws ∧
+          ∀ p ∈ (pathPoints (j + pre.sum.1) 0 ws).dropLast,
+            p.1 ≤ n / 2
+      then (ws.map (fun v => holdProb v.1 v.2)).prod else 0) :=
+    (hdom (fun ws => famCond s ws ∧
+            ∀ p ∈ (pathPoints (j + pre.sum.1) 0 ws).dropLast,
+              p.1 ≤ n / 2)
+      (fun ws h => h.1.1)).congr
+      (fun ws => by
+        by_cases h : famCond s ws ∧
+            ∀ p ∈ (pathPoints (j + pre.sum.1) 0 ws).dropLast,
+              p.1 ≤ n / 2 <;>
+          split_ifs with h1 h2 <;> simp_all)
+  have hsumm_Fviol : Summable (fun ws : List (ℕ × ℕ) =>
+      if famCond s ws ∧
+          ¬ ∀ p ∈ (pathPoints (j + pre.sum.1) 0 ws).dropLast,
+            p.1 ≤ n / 2
+      then (ws.map (fun v => holdProb v.1 v.2)).prod else 0) :=
+    (hdom (fun ws => famCond s ws ∧
+            ¬ ∀ p ∈ (pathPoints (j + pre.sum.1) 0 ws).dropLast,
+              p.1 ≤ n / 2)
+      (fun ws h => h.1.1)).congr
+      (fun ws => by
+        by_cases h : famCond s ws ∧
+            ¬ ∀ p ∈ (pathPoints (j + pre.sum.1) 0 ws).dropLast,
+              p.1 ≤ n / 2 <;>
+          split_ifs with h1 h2 <;> simp_all)
+  have hFviol_nonneg : 0 ≤ Fviol :=
+    tsum_nonneg (fun ws => by
+      split
+      · exact holdProb_prod_nonneg ws
+      · exact le_rfl)
+  -- weighted = E - k W
+  have hweighted : (∑' ws : List (ℕ × ℕ),
+        if excCond n ξ j l L pre ws
+        then (ws.map (fun v => holdProb v.1 v.2)).prod
+          * Real.exp (-(if isWhite n ξ (j + pre.sum.1 + ws.sum.1)
+              (l + (pre.sum.2 : ℤ) + (ws.sum.2 : ℤ))
+              then (1 : ℝ) else 0))
+        else 0) = E - k * W := by
+    have hpoint : ∀ ws : List (ℕ × ℕ),
+        (if excCond n ξ j l L pre ws
+          then (ws.map (fun v => holdProb v.1 v.2)).prod
+            * Real.exp (-(if isWhite n ξ (j + pre.sum.1 + ws.sum.1)
+                (l + (pre.sum.2 : ℤ) + (ws.sum.2 : ℤ))
+                then (1 : ℝ) else 0))
+          else 0)
+        = (if excCond n ξ j l L pre ws
+            then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+          - k * (if excCond n ξ j l L pre ws ∧
+                isWhite n ξ (j + pre.sum.1 + ws.sum.1)
+                  (l + (pre.sum.2 : ℤ) + (ws.sum.2 : ℤ))
+              then (ws.map (fun v => holdProb v.1 v.2)).prod
+              else 0) := by
+      intro ws
+      by_cases hexc : excCond n ξ j l L pre ws
+      · rw [if_pos hexc, if_pos hexc]
+        by_cases hwhite : isWhite n ξ (j + pre.sum.1 + ws.sum.1)
+            (l + (pre.sum.2 : ℤ) + (ws.sum.2 : ℤ))
+        · rw [if_pos hwhite, if_pos ⟨hexc, hwhite⟩, hkdef]
+          ring
+        · rw [if_neg hwhite, if_neg (fun h => hwhite h.2)]
+          simp
+      · rw [if_neg hexc, if_neg hexc,
+          if_neg (fun h => hexc h.1)]
+        simp
+    rw [tsum_congr hpoint, Summable.tsum_sub hsumm_E
+      (hsumm_W.mul_left k), tsum_mul_left]
+  -- E + Fviol ≤ 1
+  have hE_Fviol : E + Fviol ≤ 1 := by
+    refine le_trans ?_ (firstPassMass_le_one s)
+    have hsum : E + Fviol = ∑' ws : List (ℕ × ℕ),
+        ((if excCond n ξ j l L pre ws
+          then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+        + (if famCond s ws ∧
+            ¬ ∀ p ∈ (pathPoints (j + pre.sum.1) 0 ws).dropLast,
+              p.1 ≤ n / 2
+          then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)) :=
+      (Summable.tsum_add hsumm_E hsumm_Fviol).symm
+    rw [hsum]
+    unfold firstPassMass
+    apply Summable.tsum_le_tsum _ (hsumm_E.add hsumm_Fviol) hsumm_fp
+    intro ws
+    by_cases hfp : firstPassIdx s ws = some ws.length
+    · rw [if_pos hfp]
+      by_cases hstrip : ∀ p ∈ (pathPoints (j + pre.sum.1) 0 ws).dropLast,
+          p.1 ≤ n / 2
+      · rw [if_neg (show ¬ (famCond s ws ∧
+              ¬ ∀ p ∈ (pathPoints (j + pre.sum.1) 0 ws).dropLast,
+                p.1 ≤ n / 2) from fun h => h.2 hstrip)]
+        by_cases hexc : excCond n ξ j l L pre ws
+        · rw [if_pos hexc]
+          simp [holdProb_prod_nonneg ws]
+        · rw [if_neg hexc]
+          simp [holdProb_prod_nonneg ws]
+      · rw [if_neg (show ¬ excCond n ξ j l L pre ws
+            from fun h => hstrip h.2)]
+        by_cases hfam : famCond s ws
+        · rw [if_pos ⟨hfam, hstrip⟩]
+          simp [holdProb_prod_nonneg ws]
+        · rw [if_neg (fun h => hfam h.1)]
+          simp [holdProb_prod_nonneg ws]
+    · rw [if_neg hfp]
+      have h1 : (if excCond n ξ j l L pre ws
+          then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+          = 0 := if_neg (fun h => hfp h.1)
+      have h2 : (if famCond s ws ∧
+            ¬ ∀ p ∈ (pathPoints (j + pre.sum.1) 0 ws).dropLast,
+              p.1 ≤ n / 2
+          then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+          = 0 := if_neg (fun h => hfp h.1.1)
+      rw [h1, h2, add_zero]
+  -- Fstrip + Fviol = famMass s
+  have hF : Fstrip + Fviol = famMass s := by
+    have hsum : Fstrip + Fviol = ∑' ws : List (ℕ × ℕ),
+        ((if famCond s ws ∧
+            ∀ p ∈ (pathPoints (j + pre.sum.1) 0 ws).dropLast,
+              p.1 ≤ n / 2
+          then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)
+        + (if famCond s ws ∧
+            ¬ ∀ p ∈ (pathPoints (j + pre.sum.1) 0 ws).dropLast,
+              p.1 ≤ n / 2
+          then (ws.map (fun v => holdProb v.1 v.2)).prod else 0)) :=
+      (Summable.tsum_add hsumm_Fstrip hsumm_Fviol).symm
+    rw [hsum]
+    unfold famMass
+    apply tsum_congr
+    intro ws
+    by_cases hfam : famCond s ws
+    · rw [if_pos hfam]
+      by_cases hstrip : ∀ p ∈ (pathPoints (j + pre.sum.1) 0 ws).dropLast,
+          p.1 ≤ n / 2
+      · rw [if_pos ⟨hfam, hstrip⟩, if_neg (fun h => h.2 hstrip),
+          add_zero]
+      · rw [if_neg (fun h => hstrip h.2), if_pos ⟨hfam, hstrip⟩,
+          zero_add]
+    · rw [if_neg hfam, if_neg (fun h => hfam h.1),
+        if_neg (fun h => hfam h.1), add_zero]
+  -- W ≥ Fstrip
+  have hW : Fstrip ≤ W := by
+    apply Summable.tsum_le_tsum _ hsumm_Fstrip hsumm_W
+    intro ws
+    by_cases h : famCond s ws ∧
+        ∀ p ∈ (pathPoints (j + pre.sum.1) 0 ws).dropLast,
+          p.1 ≤ n / 2
+    · rw [if_pos h, if_pos ⟨⟨h.1.1, h.2⟩, fam_white hξ hentry h.1⟩]
+    · rw [if_neg h]
+      split
+      · exact holdProb_prod_nonneg ws
+      · exact le_rfl
+  rw [hweighted]
+  have hfamC1 : famC1 ≤ famMass s := famC1_le s
+  have h1 : k * Fstrip ≤ k * W :=
+    mul_le_mul_of_nonneg_left hW hk0
+  have h2 : k * Fviol ≤ Fviol := by
+    calc k * Fviol ≤ 1 * Fviol :=
+          mul_le_mul_of_nonneg_right hk1 hFviol_nonneg
+      _ = Fviol := one_mul _
+  have h3 : k * famC1 ≤ k * famMass s :=
+    mul_le_mul_of_nonneg_left hfamC1 hk0
+  have h4 : k * famMass s = k * Fstrip + k * Fviol := by
+    rw [← hF]
+    ring
+  have hk_eq : k = 1 - Real.exp (-1) := rfl
+  linarith [hE_Fviol, h1, h2, h3, h4]
+
+/-- Pair summand over (entry prefix, excursion). -/
+noncomputable def pairTerm (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (L : Option ℤ) (q : List (ℕ × ℕ) × List (ℕ × ℕ)) : ℝ :=
+  if entryCond n ξ j l L q.1 ∧ excCond n ξ j l L q.1 q.2
+  then (q.1.map (fun v => holdProb v.1 v.2)).prod
+    * (q.2.map (fun v => holdProb v.1 v.2)).prod
+    * Real.exp (-(if isWhite n ξ (j + q.1.sum.1 + q.2.sum.1)
+        (l + (q.1.sum.2 : ℤ) + (q.2.sum.2 : ℤ))
+        then (1 : ℝ) else 0))
+  else 0
+
+lemma pairTerm_nonneg {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {L : Option ℤ} {q : List (ℕ × ℕ) × List (ℕ × ℕ)} :
+    0 ≤ pairTerm n ξ j l L q := by
+  unfold pairTerm
+  split
+  · exact mul_nonneg (mul_nonneg (holdProb_prod_nonneg q.1)
+      (holdProb_prod_nonneg q.2)) (Real.exp_pos _).le
+  · exact le_rfl
+
+set_option maxHeartbeats 1600000 in
+/-- Pair summand is summable (dominated by entry × first-passage). -/
+lemma summable_pairTerm {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {L : Option ℤ} : Summable (pairTerm n ξ j l L) := by
+  set g : List (ℕ × ℕ) × List (ℕ × ℕ) → ℝ := fun q =>
+    if entryCond n ξ j l L q.1 ∧
+        firstPassIdx (entryS n ξ j l L q.1) q.2 = some q.2.length
+    then (q.1.map (fun v => holdProb v.1 v.2)).prod
+      * (q.2.map (fun v => holdProb v.1 v.2)).prod
+    else 0 with hgdef
+  have hg_nonneg : ∀ q, 0 ≤ g q := by
+    intro q
+    unfold g
+    split
+    · exact mul_nonneg (holdProb_prod_nonneg q.1)
+        (holdProb_prod_nonneg q.2)
+    · exact le_rfl
+  have hg_summ : Summable g := by
+    apply (summable_prod_of_nonneg hg_nonneg).mpr
+    constructor
+    · intro pre
+      by_cases hentry : entryCond n ξ j l L pre
+      · have heq : (fun ws => g (pre, ws))
+            = fun ws => (pre.map (fun v => holdProb v.1 v.2)).prod
+              * (if firstPassIdx (entryS n ξ j l L pre) ws
+                  = some ws.length
+                then (ws.map (fun v => holdProb v.1 v.2)).prod
+                else 0) := by
+          funext ws
+          unfold g
+          by_cases hfp : firstPassIdx (entryS n ξ j l L pre) ws
+              = some ws.length
+          · rw [if_pos ⟨hentry, hfp⟩, if_pos hfp]
+          · rw [if_neg (fun h => hfp h.2), if_neg hfp, mul_zero]
+        rw [heq]
+        exact (summable_firstPass_indicator _).mul_left _
+      · have heq : (fun ws => g (pre, ws)) = fun _ => 0 := by
+          funext ws
+          unfold g
+          rw [if_neg (fun h => hentry h.1)]
+        rw [heq]
+        exact summable_zero
+    · -- outer sum dominated by entryTerm
+      apply Summable.of_nonneg_of_le _ _
+        (summable_entryTerm (n := n) (ξ := ξ) (j := j) (l := l)
+          (L := L))
+      · intro pre
+        apply tsum_nonneg
+        intro ws
+        exact hg_nonneg (pre, ws)
+      · intro pre
+        by_cases hentry : entryCond n ξ j l L pre
+        · have heq : (∑' ws, g (pre, ws))
+              = (pre.map (fun v => holdProb v.1 v.2)).prod
+                * firstPassMass (entryS n ξ j l L pre) := by
+            have hfun : (fun ws => g (pre, ws))
+                = fun ws => (pre.map (fun v => holdProb v.1 v.2)).prod
+                  * (if firstPassIdx (entryS n ξ j l L pre) ws
+                      = some ws.length
+                    then (ws.map (fun v => holdProb v.1 v.2)).prod
+                    else 0) := by
+              funext ws
+              unfold g
+              by_cases hfp : firstPassIdx (entryS n ξ j l L pre) ws
+                  = some ws.length
+              · rw [if_pos ⟨hentry, hfp⟩, if_pos hfp]
+              · rw [if_neg (fun h => hfp h.2), if_neg hfp, mul_zero]
+            rw [hfun, tsum_mul_left]
+            rfl
+          rw [heq]
+          unfold entryTerm
+          rw [if_pos hentry]
+          have hprod_nn := holdProb_prod_nonneg pre
+          have hmass := firstPassMass_le_one (entryS n ξ j l L pre)
+          have hmass_nn := firstPassMass_nonneg (entryS n ξ j l L pre)
+          nlinarith [mul_nonneg hprod_nn (sub_nonneg.mpr hmass)]
+        · have heq : (∑' ws, g (pre, ws)) = 0 := by
+            have hfun : (fun ws => g (pre, ws)) = fun _ => 0 := by
+              funext ws
+              unfold g
+              rw [if_neg (fun h => hentry h.1)]
+            rw [hfun, tsum_zero]
+          rw [heq]
+          exact entryTerm_nonneg
+  apply Summable.of_nonneg_of_le (fun _ => pairTerm_nonneg) _ hg_summ
+  intro q
+  unfold pairTerm g
+  by_cases h : entryCond n ξ j l L q.1 ∧ excCond n ξ j l L q.1 q.2
+  · have hexc := h.2
+    unfold excCond at hexc
+    rw [if_pos h, if_pos (show entryCond n ξ j l L q.1 ∧
+        firstPassIdx (entryS n ξ j l L q.1) q.2 = some q.2.length
+        from ⟨h.1, hexc.1⟩)]
+    have hexp : Real.exp (-(if isWhite n ξ (j + q.1.sum.1 + q.2.sum.1)
+          (l + (q.1.sum.2 : ℤ) + (q.2.sum.2 : ℤ))
+          then (1 : ℝ) else 0)) ≤ 1 := by
+      rw [Real.exp_le_one_iff]
+      split <;> norm_num
+    have hprod_nn : (0 : ℝ) ≤ (q.1.map (fun v => holdProb v.1 v.2)).prod
+        * (q.2.map (fun v => holdProb v.1 v.2)).prod :=
+      mul_nonneg (holdProb_prod_nonneg q.1) (holdProb_prod_nonneg q.2)
+    calc (q.1.map (fun v => holdProb v.1 v.2)).prod
+            * (q.2.map (fun v => holdProb v.1 v.2)).prod
+            * Real.exp (-(if isWhite n ξ (j + q.1.sum.1 + q.2.sum.1)
+                (l + (q.1.sum.2 : ℤ) + (q.2.sum.2 : ℤ))
+                then (1 : ℝ) else 0))
+        ≤ ((q.1.map (fun v => holdProb v.1 v.2)).prod
+            * (q.2.map (fun v => holdProb v.1 v.2)).prod) * 1 :=
+          mul_le_mul_of_nonneg_left hexp hprod_nn
+      _ = (q.1.map (fun v => holdProb v.1 v.2)).prod
+            * (q.2.map (fun v => holdProb v.1 v.2)).prod :=
+          mul_one _
+  · rw [if_neg h]
+    exact hg_nonneg q
+
+set_option maxHeartbeats 1600000 in
+set_option maxRecDepth 16384 in
+/-- Pair sum bound: `≤ 1 - (1 - e⁻¹)·famC1`. -/
+lemma pairTerm_tsum_le {n : ℕ} {ξ : ZMod (3 ^ n)} (hξ : ξ.val % 3 ≠ 0)
+    {j : ℕ} {l : ℤ} {L : Option ℤ} :
+    (∑' q : List (ℕ × ℕ) × List (ℕ × ℕ), pairTerm n ξ j l L q)
+      ≤ 1 - (1 - Real.exp (-1)) * famC1 := by
+  set ρ : ℝ := 1 - (1 - Real.exp (-1)) * famC1 with hρdef
+  have hρ_nonneg : 0 ≤ ρ := by
+    rw [hρdef]
+    have hk : 1 - Real.exp (-1) ≤ 1 := by
+      have h : (0 : ℝ) < Real.exp (-1) := Real.exp_pos _
+      linarith
+    have hk0 : (0 : ℝ) ≤ 1 - Real.exp (-1) := by
+      have h : Real.exp (-1) ≤ 1 := by
+        rw [Real.exp_le_one_iff]
+        norm_num
+      linarith
+    have hC := famC1_le_three
+    have hCpos := famC1_pos
+    have hle : (1 - Real.exp (-1)) * famC1 ≤ 1 * (3 / 64 : ℝ) :=
+      le_trans (mul_le_mul_of_nonneg_right hk hCpos.le)
+        (mul_le_mul_of_nonneg_left hC zero_le_one)
+    exact sub_nonneg.mpr (le_trans hle
+      (by norm_num : (1 : ℝ) * (3 / 64) ≤ 1))
+  have hsumm := summable_pairTerm (n := n) (ξ := ξ) (j := j) (l := l)
+    (L := L)
+  rw [hsumm.tsum_prod' (fun pre =>
+    hsumm.comp_injective (i := fun ws : List (ℕ × ℕ) => (pre, ws))
+      (fun a b h => (Prod.mk.injEq .. |>.mp h).2))]
+  calc (∑' pre : List (ℕ × ℕ), ∑' ws : List (ℕ × ℕ),
+          pairTerm n ξ j l L (pre, ws))
+      ≤ ∑' pre : List (ℕ × ℕ), ρ * entryTerm n ξ j l L pre := by
+        apply Summable.tsum_le_tsum _ _ (summable_entryTerm.mul_left ρ)
+        · intro pre
+          by_cases hentry : entryCond n ξ j l L pre
+          · have heq : (∑' ws : List (ℕ × ℕ),
+                pairTerm n ξ j l L (pre, ws))
+                = (pre.map (fun v => holdProb v.1 v.2)).prod
+                  * ∑' ws : List (ℕ × ℕ),
+                    if excCond n ξ j l L pre ws
+                    then (ws.map (fun v => holdProb v.1 v.2)).prod
+                      * Real.exp (-(if isWhite n ξ
+                          (j + pre.sum.1 + ws.sum.1)
+                          (l + (pre.sum.2 : ℤ) + (ws.sum.2 : ℤ))
+                          then (1 : ℝ) else 0))
+                    else 0 := by
+              rw [← tsum_mul_left]
+              apply tsum_congr
+              intro ws
+              unfold pairTerm
+              by_cases hexc : excCond n ξ j l L pre ws
+              · rw [if_pos ⟨hentry, hexc⟩, if_pos hexc]
+                ring
+              · rw [if_neg (fun h => hexc h.2), if_neg hexc, mul_zero]
+            rw [heq]
+            unfold entryTerm
+            rw [if_pos hentry]
+            have hprod_nn := holdProb_prod_nonneg pre
+            have hexc_le := excWeighted_le hξ hentry
+            nlinarith [mul_nonneg hprod_nn
+              (sub_nonneg.mpr hexc_le)]
+          · have heq : (∑' ws : List (ℕ × ℕ),
+                pairTerm n ξ j l L (pre, ws)) = 0 := by
+              have hfun : (fun ws => pairTerm n ξ j l L (pre, ws))
+                  = fun _ => 0 := by
+                funext ws
+                unfold pairTerm
+                rw [if_neg (fun h => hentry h.1)]
+              rw [hfun, tsum_zero]
+            rw [heq]
+            have : (0 : ℝ) ≤ ρ * entryTerm n ξ j l L pre :=
+              mul_nonneg hρ_nonneg entryTerm_nonneg
+            exact this
+        · exact hsumm.prod
+    _ = ρ * ∑' pre : List (ℕ × ℕ), entryTerm n ξ j l L pre :=
+        tsum_mul_left
+    _ ≤ ρ * 1 :=
+        mul_le_mul_of_nonneg_left (entryMass_le_one hξ j l L)
+          hρ_nonneg
+    _ = ρ := mul_one ρ
+
+/-- Split an exit prefix at its first stop time. -/
+noncomputable def splitPair (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (L : Option ℤ) (us : List (ℕ × ℕ)) :
+    List (ℕ × ℕ) × List (ℕ × ℕ) :=
+  (us.take (((triStopFrom n ξ j l us L 0).map Prod.fst).getD 0),
+    us.drop (((triStopFrom n ξ j l us L 0).map Prod.fst).getD 0))
+
+lemma splitPair_injective {n : ℕ} {ξ : ZMod (3 ^ n)} {j : ℕ} {l : ℤ}
+    {L : Option ℤ} : Function.Injective (splitPair n ξ j l L) := by
+  intro a b h
+  have h2 := congrArg (fun q : List (ℕ × ℕ) × List (ℕ × ℕ) =>
+    q.1 ++ q.2) h
+  unfold splitPair at h2
+  simpa [List.take_append_drop] using h2
+
+set_option maxHeartbeats 3200000 in
+set_option maxRecDepth 16384 in
+/-- Exit-weighted summand is dominated by the pair summand at the
+split point. -/
+lemma exitWeighted_pointwise {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {j : ℕ} {l : ℤ} {L : Option ℤ}
+    (us : List (ℕ × ℕ)) :
+    (if exitPrefixCond n ξ j l L us
+      then (us.map (fun v => holdProb v.1 v.2)).prod
+        * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+            (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+      else 0)
+    ≤ pairTerm n ξ j l L (splitPair n ξ j l L us) := by
+  by_cases hexit : exitPrefixCond n ξ j l L us
+  · obtain ⟨t₀, Δ₀, e, h0, hΔ₀, he, heΔ, -, -, htop, ht₀len⟩ :=
+      exitPrefix_entry hexit
+    obtain ⟨t₀', Δ₀', h0', -, -, -, hmin_exit⟩ :=
+      exitIdxFrom_spec hexit.1
+    rw [h0] at h0'
+    injection h0' with h0''
+    obtain ⟨rfl, rfl⟩ := Prod.mk.injEq .. |>.mp h0''
+    obtain ⟨hat_us, hmin_us, -, e', he', -, hLmatch⟩ :=
+      nextTriStop_spec h0
+    rw [he] at he'
+    injection he' with he''
+    subst he''
+    have ht1 : 1 ≤ t₀ := hat_us.1
+    set pre := us.take t₀ with hpredef
+    set ws := us.drop t₀ with hwsdef
+    have hus : pre ++ ws = us := List.take_append_drop t₀ us
+    have hpre_len : pre.length = t₀ := by
+      rw [hpredef, List.length_take, min_eq_left ht₀len.le]
+    have hws_len : ws.length = us.length - t₀ := List.length_drop
+    have hws_ne : ws ≠ [] := by
+      intro h
+      rw [h] at hws_len
+      simp at hws_len
+      omega
+    have hsplit : splitPair n ξ j l L us = (pre, ws) := by
+      unfold splitPair
+      rw [h0]
+      simp [hpredef, hwsdef]
+    -- path points split
+    have hpoints : pathPoints j 0 us
+        = pathPoints j 0 pre
+          ++ pathPoints (j + pre.sum.1) (0 + (pre.sum.2 : ℤ)) ws := by
+      conv_lhs => rw [← hus]
+      exact pathPoints_append j 0 pre ws
+    have hsuffix_ne :
+        pathPoints (j + pre.sum.1) (0 + (pre.sum.2 : ℤ)) ws ≠ [] := by
+      intro h
+      have hlen := congrArg List.length h
+      rw [pathPoints_length] at hlen
+      simp at hlen
+      exact hws_ne hlen
+    have hdrop : (pathPoints j 0 us).dropLast
+        = pathPoints j 0 pre
+          ++ (pathPoints (j + pre.sum.1)
+              (0 + (pre.sum.2 : ℤ)) ws).dropLast := by
+      rw [hpoints, dropLast_append_of_ne_nil _ _ hsuffix_ne]
+    -- entry condition for pre
+    have hat_pre : triStopAt n ξ j l pre L t₀ := by
+      have h := (triStopAt_append_left (n := n) (ξ := ξ) (j := j)
+        (l := l) (us := pre) (ws := ws) (L := L) ht1
+        (by rw [hpre_len])).mp
+      rw [hus] at h
+      exact h hat_us
+    have hmin_pre : ∀ p', p' < t₀ → ¬ triStopAt n ξ j l pre L p' := by
+      intro p' hp' hat'
+      apply hmin_us p' hp'
+      have h := (triStopAt_append_left (n := n) (ξ := ξ) (j := j)
+        (l := l) (us := pre) (ws := ws) (L := L) hat'.1
+        (by rw [hpre_len]; omega)).mpr hat'
+      rwa [hus] at h
+    have he_pre : (pathPoints j l pre)[t₀ - 1]? = some e := by
+      have h := pathPoints_getElem?_append_left (j := j) (l := l)
+        (us := pre) (ws := ws)
+        ht1 (by rw [hpre_len])
+      rw [hus] at h
+      rw [← h]
+      exact he
+    have hL : ∀ L', L = some L' → L' < e.2 := by
+      intro L' hL'
+      subst hL'
+      exact hLmatch
+    have hstop_pre : triStopFrom n ξ j l pre L 0
+        = some (pre.length, Δ₀) := by
+      have h := nextTriStop_eq_of_least hξ hat_pre hmin_pre hΔ₀
+        he_pre heΔ hL
+      rw [hpre_len]
+      exact h
+    have hentry : entryCond n ξ j l L pre := by
+      refine ⟨⟨Δ₀, hstop_pre⟩, ?_⟩
+      intro p hp
+      apply hexit.2
+      rw [hdrop]
+      exact List.mem_append_left _ hp
+    -- entry point coordinates and s
+    have he_eq : e = (j + pre.sum.1, l + (pre.sum.2 : ℤ)) := by
+      have h := pathPoints_getElem?_take (j := j) (l := l) (vs := us) ht1 ht₀len.le
+      rw [he] at h
+      injection h with hh
+    have hΔeq : entryDelta n ξ j l L pre = Δ₀ := by
+      have h := entryDelta_spec hentry
+      rw [hstop_pre] at h
+      injection h with hh
+      exact ((Prod.mk.injEq .. |>.mp hh).2).symm
+    set s := entryS n ξ j l L pre with hsdef
+    have hs_eq : (s : ℤ) = Δ₀.2.1 - e.2 := by
+      have hseq : s = (Δ₀.2.1 - e.2).toNat := by
+        rw [hsdef]
+        unfold entryS
+        rw [hΔeq, he_eq]
+      rw [hseq, Int.toNat_of_nonneg (by
+        have h := heΔ.2.1
+        omega)]
+    -- excursion condition
+    have hexc : excCond n ξ j l L pre ws := by
+      constructor
+      · rw [firstPassIdx_eq_length_iff]
+        constructor
+        · intro i hi
+          by_cases hi0 : i = 0
+          · subst hi0
+            simp
+          · have hp1 : 1 ≤ t₀ + i := by omega
+            have hplen : t₀ + i < us.length := by
+              rw [hws_len] at hi
+              omega
+            have hq := pathPoints_getElem?_take (j := j) (l := l)
+              (vs := us) hp1
+              hplen.le
+            have hle := hmin_exit (t₀ + i) hp1 hplen _ hq
+            have htake : us.take (t₀ + i) = pre ++ ws.take i :=
+              List.take_add (i := t₀) (j := i) (l := us)
+            rw [htake] at hle
+            simp only [List.sum_append, Prod.snd_add] at hle
+            have he2 : e.2 = l + (pre.sum.2 : ℤ) := by
+              rw [he_eq]
+            omega
+        · have hsum2 : us.sum.2 = pre.sum.2 + ws.sum.2 := by
+            conv_lhs => rw [← hus]
+            simp [List.sum_append]
+          have he2 : e.2 = l + (pre.sum.2 : ℤ) := by rw [he_eq]
+          omega
+      · intro p hp
+        have hmem1 : p.1 ∈ ((pathPoints (j + pre.sum.1) 0 ws).dropLast).map
+            Prod.fst := List.mem_map.mpr ⟨p, hp, rfl⟩
+        rw [List.map_dropLast, ← pathPoints_map_fst (j + pre.sum.1)
+          (0 + (pre.sum.2 : ℤ)) ws, ← List.map_dropLast] at hmem1
+        obtain ⟨q, hq, hq1⟩ := List.mem_map.mp hmem1
+        have hqstrip := hexit.2 q (by
+          rw [hdrop]
+          exact List.mem_append_right _ hq)
+        omega
+    -- term equality
+    rw [if_pos hexit, hsplit]
+    unfold pairTerm
+    dsimp only
+    rw [if_pos (show entryCond n ξ j l L pre ∧
+        excCond n ξ j l L pre ws from ⟨hentry, hexc⟩)]
+    have hsum1 : us.sum.1 = pre.sum.1 + ws.sum.1 := by
+      conv_lhs => rw [← hus]
+      simp [List.sum_append]
+    have hsum2 : us.sum.2 = pre.sum.2 + ws.sum.2 := by
+      conv_lhs => rw [← hus]
+      simp [List.sum_append]
+    have hprod : (us.map (fun v => holdProb v.1 v.2)).prod
+        = (pre.map (fun v => holdProb v.1 v.2)).prod
+          * (ws.map (fun v => holdProb v.1 v.2)).prod := by
+      conv_lhs => rw [← hus]
+      simp [List.map_append, List.prod_append]
+    rw [hsum1, hsum2, hprod]
+    have hjj : j + (pre.sum.1 + ws.sum.1)
+        = j + pre.sum.1 + ws.sum.1 := by omega
+    have hll : l + ((pre.sum.2 + ws.sum.2 : ℕ) : ℤ)
+        = l + (pre.sum.2 : ℤ) + (ws.sum.2 : ℤ) := by
+      push_cast
+      ring
+    rw [hjj, hll]
+  · rw [if_neg hexit]
+    exact pairTerm_nonneg
+
+set_option maxHeartbeats 1600000 in
+set_option maxRecDepth 16384 in
+/-- Exit-white bound: summable and `≤ 1 - (1 - e⁻¹)·famC1`. -/
+lemma exitWeighted_le {n : ℕ} {ξ : ZMod (3 ^ n)}
+    (hξ : ξ.val % 3 ≠ 0) {j : ℕ} {l : ℤ} {L : Option ℤ} :
+    Summable (fun us : List (ℕ × ℕ) =>
+      if exitPrefixCond n ξ j l L us
+      then (us.map (fun v => holdProb v.1 v.2)).prod
+        * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+            (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+      else 0) ∧
+    (∑' us : List (ℕ × ℕ),
+      if exitPrefixCond n ξ j l L us
+      then (us.map (fun v => holdProb v.1 v.2)).prod
+        * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+            (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+      else 0) ≤ 1 - (1 - Real.exp (-1)) * famC1 := by
+  have hpair := summable_pairTerm (n := n) (ξ := ξ) (j := j) (l := l)
+    (L := L)
+  have hpoint := fun us => exitWeighted_pointwise hξ (j := j) (l := l)
+    (L := L) us
+  have hsumm : Summable (fun us : List (ℕ × ℕ) =>
+      if exitPrefixCond n ξ j l L us
+      then (us.map (fun v => holdProb v.1 v.2)).prod
+        * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+            (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+      else 0) := by
+    apply Summable.of_nonneg_of_le _ hpoint
+      (hpair.comp_injective splitPair_injective)
+    intro us
+    split
+    · exact mul_nonneg (holdProb_prod_nonneg us) (Real.exp_pos _).le
+    · exact le_rfl
+  refine ⟨hsumm, ?_⟩
+  calc (∑' us : List (ℕ × ℕ),
+        if exitPrefixCond n ξ j l L us
+        then (us.map (fun v => holdProb v.1 v.2)).prod
+          * Real.exp (-(if isWhite n ξ (j + us.sum.1)
+              (l + (us.sum.2 : ℤ)) then (1 : ℝ) else 0))
+        else 0)
+      ≤ ∑' q : List (ℕ × ℕ) × List (ℕ × ℕ), pairTerm n ξ j l L q :=
+        Summable.tsum_le_tsum_of_inj _ splitPair_injective
+          (fun q _ => pairTerm_nonneg) hpoint hsumm hpair
+    _ ≤ 1 - (1 - Real.exp (-1)) * famC1 := pairTerm_tsum_le hξ
+
+set_option maxHeartbeats 1600000 in
+set_option maxRecDepth 16384 in
+/-- Lemma 7.9 (many triangles usually imply many white points,
+(7.57), `δ`-form): passing through at least `R` triangles (stopping
+times) usually means many white points by time `t_R`. The paper's
+`ε` coefficient is weakened to an existential `δ > 0` since
+`ε = 1/100` is fixed here (separation `0.46 < 1`); downstream
+chooses `R ≍ A²/(δ ε³)`. -/
+theorem lemma_7_9 :
+    ∃ δ : ℝ, 0 < δ ∧
+    ∀ (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) (R : ℕ),
+      ξ.val % 3 ≠ 0 → 1 ≤ j → 1 ≤ R →
+      renewalExp n ξ j l (fun vs =>
+        if R ≤ triStopCount n ξ j l vs
+        then Real.exp (-(whiteCountUpTo n ξ j l vs
+                (triStopTime n ξ j l vs
+                  (min (triStopCount n ξ j l vs) R - 1)) : ℝ)
+              + δ * R)
+        else 0)
+        ≤ Real.exp δ := by
+  set ρ : ℝ := 1 - (1 - Real.exp (-1)) * famC1 with hρdef
+  have hρ_pos : 0 < ρ := by
+    rw [hρdef]
+    have hk0 : (0 : ℝ) ≤ 1 - Real.exp (-1) := by
+      have h : Real.exp (-1) ≤ 1 := by
+        rw [Real.exp_le_one_iff]
+        norm_num
+      linarith
+    have hk1 : 1 - Real.exp (-1) ≤ 1 := by
+      have h : (0 : ℝ) < Real.exp (-1) := Real.exp_pos _
+      linarith
+    have hC := famC1_le_three
+    have hCpos := famC1_pos
+    have hle : (1 - Real.exp (-1)) * famC1 ≤ 1 * (3 / 64 : ℝ) :=
+      le_trans (mul_le_mul_of_nonneg_right hk1 hCpos.le)
+        (mul_le_mul_of_nonneg_left hC zero_le_one)
+    have : (1 - Real.exp (-1)) * famC1 < 1 :=
+      lt_of_le_of_lt hle (by norm_num)
+    linarith
+  have hρ_lt : ρ < 1 := by
+    rw [hρdef]
+    have hkpos : (0 : ℝ) < 1 - Real.exp (-1) := by
+      have h : Real.exp (-1) < 1 := by
+        rw [Real.exp_lt_one_iff]
+        norm_num
+      linarith
+    have hCpos := famC1_pos
+    have hpos : (0 : ℝ) < (1 - Real.exp (-1)) * famC1 :=
+      mul_pos hkpos hCpos
+    linarith
+  refine ⟨-Real.log ρ / 2, ?_, ?_⟩
+  · have hlog : Real.log ρ < 0 := Real.log_neg hρ_pos hρ_lt
+    linarith
+  · intro n ξ j l R hξ hj hR
+    have hexp : Real.exp (2 * (-Real.log ρ / 2)) * ρ ≤ 1 := by
+      have h1 : 2 * (-Real.log ρ / 2) = -Real.log ρ := by ring
+      rw [h1, Real.exp_neg, Real.exp_log hρ_pos]
+      rw [inv_mul_cancel₀ (ne_of_gt hρ_pos)]
+    have h := triZ_le_exp_of_exit_white hξ
+      (δ := -Real.log ρ / 2) (ρ := ρ)
+      (by
+        have hlog : Real.log ρ < 0 := Real.log_neg hρ_pos hρ_lt
+        linarith)
+      hexp
+      (fun L j l => exitWeighted_le hξ (j := j) (l := l) (L := L))
+      R none j l
+    rwa [triZ_none_eq n ξ _ hR j l] at h
+
 
 
 /-- Proposition 7.3 (renewal process encounters many white points, (7.10),
