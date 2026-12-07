@@ -36149,12 +36149,1693 @@ theorem prop_7_3 : ∀ A : ℝ, 0 < A → ∃ C : ℝ, ∀ (n : ℕ) (ξ : ZMod 
           nlinarith [hnn, hMnn]
 
 
+/-! ### Proposition 7.1 helpers (proved in scratch_71.lean, transplanted 2026-12-07) -/
+
+/-- Finite-horizon white-gain expectation over Pascal draws: `Ψ m j l`
+is the expected product of `whiteGain` over renewal points
+`(j + t, l + b_[1,t])` with `b_t = 3`, `t ≤ m`. -/
+noncomputable def psiGain (n : ℕ) (ξ : ZMod (3 ^ n)) : ℕ → ℕ → ℤ → ℝ
+  | 0, _, _ => 1
+  | m + 1, j, l =>
+      ∑' b : ℕ, pascalProb b *
+        ((if b = 3 then whiteGain n ξ (j + 1, l + 3) else 1) *
+          psiGain n ξ m (j + 1) (l + (b : ℤ)))
+
+lemma psiGain_zero (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) :
+    psiGain n ξ 0 j l = 1 := rfl
+
+lemma psiGain_succ (n : ℕ) (ξ : ZMod (3 ^ n)) (m j : ℕ) (l : ℤ) :
+    psiGain n ξ (m + 1) j l =
+      ∑' b : ℕ, pascalProb b *
+        ((if b = 3 then whiteGain n ξ (j + 1, l + 3) else 1) *
+          psiGain n ξ m (j + 1) (l + (b : ℤ))) := rfl
+
+lemma psiGain_nonneg (n : ℕ) (ξ : ZMod (3 ^ n)) :
+    ∀ (m j : ℕ) (l : ℤ), 0 ≤ psiGain n ξ m j l := by
+  intro m
+  induction m with
+  | zero => intro j l; rw [psiGain_zero]; norm_num
+  | succ m ih =>
+      intro j l
+      rw [psiGain_succ]
+      apply tsum_nonneg
+      intro b
+      apply mul_nonneg (pascalProb_nonneg b)
+      apply mul_nonneg _ (ih (j + 1) (l + (b : ℤ)))
+      split_ifs
+      · exact (whiteGain_pos n ξ (j + 1, l + 3)).le
+      · norm_num
+
+lemma psiGain_le_one (n : ℕ) (ξ : ZMod (3 ^ n)) :
+    ∀ (m j : ℕ) (l : ℤ), psiGain n ξ m j l ≤ 1 := by
+  intro m
+  induction m with
+  | zero => intro j l; rw [psiGain_zero]
+  | succ m ih =>
+      intro j l
+      rw [psiGain_succ]
+      have hterm : ∀ b : ℕ, pascalProb b *
+            ((if b = 3 then whiteGain n ξ (j + 1, l + 3) else 1) *
+              psiGain n ξ m (j + 1) (l + (b : ℤ))) ≤ pascalProb b := by
+        intro b
+        have hg : (if b = 3 then whiteGain n ξ (j + 1, l + 3) else 1) ≤ 1 := by
+          split_ifs
+          · exact whiteGain_le_one n ξ (j + 1, l + 3)
+          · norm_num
+        have hg0 : 0 ≤ (if b = 3 then whiteGain n ξ (j + 1, l + 3) else 1) := by
+          split_ifs
+          · exact (whiteGain_pos n ξ (j + 1, l + 3)).le
+          · norm_num
+        have hprod : (if b = 3 then whiteGain n ξ (j + 1, l + 3) else 1) *
+            psiGain n ξ m (j + 1) (l + (b : ℤ)) ≤ 1 :=
+          le_trans (mul_le_mul hg (ih (j + 1) (l + (b : ℤ)))
+            (psiGain_nonneg n ξ m (j + 1) (l + (b : ℤ))) (by norm_num)) (by norm_num)
+        calc pascalProb b *
+              ((if b = 3 then whiteGain n ξ (j + 1, l + 3) else 1) *
+                psiGain n ξ m (j + 1) (l + (b : ℤ)))
+            ≤ pascalProb b * 1 :=
+              mul_le_mul_of_nonneg_left hprod (pascalProb_nonneg b)
+          _ = pascalProb b := mul_one _
+      have hg0 : ∀ b : ℕ, 0 ≤ (if b = 3 then whiteGain n ξ (j + 1, l + 3) else 1) := by
+        intro b
+        split_ifs
+        · exact (whiteGain_pos n ξ (j + 1, l + 3)).le
+        · norm_num
+      have hsum : Summable (fun b : ℕ => pascalProb b *
+            ((if b = 3 then whiteGain n ξ (j + 1, l + 3) else 1) *
+              psiGain n ξ m (j + 1) (l + (b : ℤ)))) :=
+        Summable.of_nonneg_of_le
+          (fun b => mul_nonneg (pascalProb_nonneg b)
+            (mul_nonneg (hg0 b) (psiGain_nonneg n ξ m (j + 1) (l + (b : ℤ)))))
+          hterm summable_pascalProb
+      calc (∑' b : ℕ, pascalProb b *
+              ((if b = 3 then whiteGain n ξ (j + 1, l + 3) else 1) *
+                psiGain n ξ m (j + 1) (l + (b : ℤ))))
+          ≤ ∑' b : ℕ, pascalProb b :=
+            Summable.tsum_le_tsum hterm hsum summable_pascalProb
+        _ = 1 := tsum_pascalProb
+
+lemma holdProb_eq_zero_of_lt {j l : ℕ} (hl : l < 3) : holdProb j l = 0 := by
+  by_cases hj : 1 ≤ j
+  · rw [holdProb_eq_g76 j l hj]
+    have : (∑' bs : List ℕ,
+        (if bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3
+          then (bs.map g76).prod else 0)) = 0 := by
+      have hfun : (fun bs : List ℕ =>
+            if bs.length = j - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3
+              then (bs.map g76).prod else 0) = fun _ => (0 : ℝ) := by
+        funext bs
+        rw [ite_eq_right]
+        rintro ⟨-, hsum⟩
+        have : (0 : ℤ) ≤ (bs.sum : ℤ) := by positivity
+        omega
+      rw [hfun, tsum_zero]
+    rw [this, mul_zero]
+  · have : j = 0 := by omega
+    subst this
+    exact holdProb_zero l
+
+lemma holdProb_one (l : ℕ) : holdProb 1 l = if l = 3 then 1 / 4 else 0 := by
+  rw [holdProb_eq_g76 1 l (by norm_num)]
+  have h : (∑' bs : List ℕ,
+        (if bs.length = 1 - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3
+          then (bs.map g76).prod else 0))
+      = if l = 3 then 1 else 0 := by
+    by_cases hl : l = 3
+    · rw [ite_eq_left hl]
+      rw [tsum_eq_single []]
+      · simp [hl]
+      · intro bs hbs
+        rw [ite_eq_right]
+        rintro ⟨hlen, -⟩
+        apply hbs
+        exact List.length_eq_zero_iff.mp hlen
+    · rw [ite_eq_right hl]
+      have hfun : (fun bs : List ℕ =>
+            if bs.length = 1 - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3
+              then (bs.map g76).prod else 0) = fun _ => (0 : ℝ) := by
+        funext bs
+        rw [ite_eq_right]
+        rintro ⟨hlen, hsum⟩
+        have hbs : bs = [] := List.length_eq_zero_iff.mp hlen
+        subst hbs
+        simp at hsum
+        omega
+      rw [hfun, tsum_zero]
+  rw [h]
+  split_ifs with hl
+  · norm_num
+  · norm_num
+
+/-- First-draw recursion for `holdProb`: peel the first Pascal draw. -/
+lemma holdProb_succ {j : ℕ} (hj : 1 ≤ j) (l : ℕ) :
+    holdProb (j + 1) l = ∑' b : ℕ, g76 b * holdProb j (l - b) := by
+  by_cases hl : l < 3
+  · rw [holdProb_eq_zero_of_lt hl]
+    have hfun : (fun b : ℕ => g76 b * holdProb j (l - b)) = fun _ => (0 : ℝ) := by
+      funext b
+      rw [holdProb_eq_zero_of_lt (by omega : l - b < 3), mul_zero]
+    rw [hfun, tsum_zero]
+  · have hl : 3 ≤ l := by omega
+    have hprod_nonneg : ∀ bs : List ℕ, 0 ≤ (bs.map g76).prod := fun bs =>
+      List.prod_nonneg (fun x hx => by
+        simp only [List.mem_map] at hx
+        obtain ⟨y, -, rfl⟩ := hx
+        exact g76_nonneg y)
+    -- inner fiber sums are ≤ 1
+    have hinner_le : ∀ b : ℕ,
+        (∑' bs : List ℕ, if bs.length = j - 1 ∧ b + bs.sum = l - 3
+          then (bs.map g76).prod else 0) ≤ 1 := by
+      intro b
+      have hsum1 : Summable (fun bs : List ℕ =>
+          if bs.length = j - 1 ∧ b + bs.sum = l - 3 then (bs.map g76).prod else 0) :=
+        Summable.of_nonneg_of_le
+          (fun bs => by
+            split_ifs
+            · exact hprod_nonneg bs
+            · exact le_rfl)
+          (fun bs => by
+            by_cases h : bs.length = j - 1 ∧ b + bs.sum = l - 3
+            · rw [ite_eq_left h, ite_eq_left h.1]
+            · rw [ite_eq_right h]
+              split_ifs
+              · exact hprod_nonneg bs
+              · exact le_rfl)
+          (list_tsum_prod g76 g76_nonneg summable_g76 (j - 1)).1
+      calc (∑' bs : List ℕ, if bs.length = j - 1 ∧ b + bs.sum = l - 3
+              then (bs.map g76).prod else 0)
+          ≤ ∑' bs : List ℕ, if bs.length = j - 1 then (bs.map g76).prod else 0 :=
+            Summable.tsum_le_tsum
+              (fun bs => by
+                by_cases h : bs.length = j - 1 ∧ b + bs.sum = l - 3
+                · rw [ite_eq_left h, ite_eq_left h.1]
+                · rw [ite_eq_right h]
+                  split_ifs
+                  · exact hprod_nonneg bs
+                  · exact le_rfl)
+              hsum1 (list_tsum_prod g76 g76_nonneg summable_g76 (j - 1)).1
+        _ = (3 / 4 : ℝ) ^ (j - 1) := by
+            rw [(list_tsum_prod g76 g76_nonneg summable_g76 (j - 1)).2, tsum_g76]
+        _ ≤ 1 := pow_le_one₀ (by norm_num) (by norm_num)
+    have hinner_nonneg : ∀ b : ℕ, 0 ≤
+        (∑' bs : List ℕ, if bs.length = j - 1 ∧ b + bs.sum = l - 3
+          then (bs.map g76).prod else 0) :=
+      fun b => tsum_nonneg (fun bs => by
+        split_ifs
+        · exact hprod_nonneg bs
+        · exact le_rfl)
+    -- LHS as fiberT
+    have hLHS : holdProb (j + 1) l = (1 / 4) * fiberT g76 j (l - 3) := by
+      rw [holdProb_eq_g76 (j + 1) l (by omega)]
+      congr 1
+      apply tsum_congr
+      intro bs
+      by_cases h : bs.length = j + 1 - 1 ∧ (bs.sum : ℤ) = (l : ℤ) - 3
+      · rw [ite_eq_left h]
+        have hlen : bs.length = j := by omega
+        have hsum : bs.sum = l - 3 := by
+          have := h.2
+          omega
+        show (bs.map g76).prod =
+          if bs.length = j ∧ bs.sum = l - 3 then (bs.map g76).prod else 0
+        rw [ite_eq_left ⟨hlen, hsum⟩]
+      · rw [ite_eq_right h]
+        show (0 : ℝ) =
+          if bs.length = j ∧ bs.sum = l - 3 then (bs.map g76).prod else 0
+        rw [ite_eq_right]
+        rintro ⟨hlen, hsum⟩
+        apply h
+        constructor <;> omega
+    have hj' : j = (j - 1) + 1 := by omega
+    rw [hLHS]
+    conv_lhs => rw [hj']
+    rw [fiberT_cons g76 summable_g76 g76_nonneg (j - 1) (l - 3)]
+    -- RHS terms
+    have hRHS : ∀ b : ℕ, g76 b * holdProb j (l - b)
+        = (1 / 4) * (g76 b *
+            (∑' bs : List ℕ, if bs.length = j - 1 ∧ b + bs.sum = l - 3
+              then (bs.map g76).prod else 0)) := by
+      intro b
+      rw [holdProb_eq_g76 j (l - b) hj]
+      have hcong : (∑' bs : List ℕ,
+            if bs.length = j - 1 ∧ (bs.sum : ℤ) = ((l - b : ℕ) : ℤ) - 3
+              then (bs.map g76).prod else 0)
+          = (∑' bs : List ℕ, if bs.length = j - 1 ∧ b + bs.sum = l - 3
+              then (bs.map g76).prod else 0) := by
+        apply tsum_congr
+        intro bs
+        by_cases h1 : bs.length = j - 1 ∧ (bs.sum : ℤ) = ((l - b : ℕ) : ℤ) - 3
+        · rw [ite_eq_left h1, ite_eq_left]
+          refine ⟨h1.1, ?_⟩
+          have h2 := h1.2
+          by_cases hb : b ≤ l
+          · rw [Nat.cast_sub hb] at h2
+            omega
+          · rw [Nat.sub_eq_zero_of_le (by omega : l ≤ b)] at h2
+            simp at h2
+            omega
+        · rw [ite_eq_right h1, ite_eq_right]
+          rintro ⟨hlen, hsum⟩
+          apply h1
+          refine ⟨hlen, ?_⟩
+          by_cases hb : b ≤ l
+          · rw [Nat.cast_sub hb]
+            omega
+          · omega
+      rw [hcong]
+      ring
+    have hsumX : Summable (fun b : ℕ => g76 b *
+        (∑' bs : List ℕ, if bs.length = j - 1 ∧ b + bs.sum = l - 3
+          then (bs.map g76).prod else 0)) :=
+      Summable.of_nonneg_of_le
+        (fun b => mul_nonneg (g76_nonneg b) (hinner_nonneg b))
+        (fun b => by
+          calc g76 b * (∑' bs : List ℕ, if bs.length = j - 1 ∧ b + bs.sum = l - 3
+                  then (bs.map g76).prod else 0)
+              ≤ g76 b * 1 := mul_le_mul_of_nonneg_left (hinner_le b) (g76_nonneg b)
+            _ = g76 b := mul_one _)
+        summable_g76
+    rw [tsum_congr hRHS, ← hsumX.tsum_mul_left (1 / 4 : ℝ)]
+
+lemma holdProb_le_one (j l : ℕ) : holdProb j l ≤ 1 := by
+  by_cases hj : 1 ≤ j
+  · calc holdProb j l ≤ ∑' l' : ℕ, holdProb j l' :=
+          (holdProb_summable_j j hj).le_tsum l
+            (fun l' _ => holdProb_nonneg j l')
+      _ = (1 / 4) * (3 / 4 : ℝ) ^ (j - 1) := holdProb_mass_j j hj
+      _ ≤ 1 := by
+          have h : (3 / 4 : ℝ) ^ (j - 1) ≤ 1 := pow_le_one₀ (by norm_num) (by norm_num)
+          linarith
+  · have : j = 0 := by omega
+    subst this
+    rw [holdProb_zero]
+    norm_num
+
+/-- Bounded functionals are `holdProb`-summable. -/
+lemma summable_holdProb_mul {F : ℕ × ℕ → ℝ}
+    (hF0 : ∀ v, 0 ≤ F v) (hF1 : ∀ v, F v ≤ 1) :
+    Summable (fun v : ℕ × ℕ => holdProb v.1 v.2 * F v) :=
+  Summable.of_nonneg_of_le
+    (fun v => mul_nonneg (holdProb_nonneg v.1 v.2) (hF0 v))
+    (fun v => by
+      calc holdProb v.1 v.2 * F v ≤ holdProb v.1 v.2 * 1 :=
+            mul_le_mul_of_nonneg_left (hF1 v) (holdProb_nonneg v.1 v.2)
+        _ = holdProb v.1 v.2 := mul_one _)
+    holdProb_summable
+
+lemma holdExp_nonneg {F : ℕ × ℕ → ℝ} (hF0 : ∀ v, 0 ≤ F v) :
+    0 ≤ ∑' v : ℕ × ℕ, holdProb v.1 v.2 * F v :=
+  tsum_nonneg (fun v => mul_nonneg (holdProb_nonneg v.1 v.2) (hF0 v))
+
+lemma holdExp_le_one {F : ℕ × ℕ → ℝ}
+    (hF0 : ∀ v, 0 ≤ F v) (hF1 : ∀ v, F v ≤ 1) :
+    (∑' v : ℕ × ℕ, holdProb v.1 v.2 * F v) ≤ 1 := by
+  calc (∑' v : ℕ × ℕ, holdProb v.1 v.2 * F v)
+      ≤ ∑' v : ℕ × ℕ, holdProb v.1 v.2 :=
+        Summable.tsum_le_tsum
+          (fun v => by
+            calc holdProb v.1 v.2 * F v ≤ holdProb v.1 v.2 * 1 :=
+                  mul_le_mul_of_nonneg_left (hF1 v) (holdProb_nonneg v.1 v.2)
+              _ = holdProb v.1 v.2 := mul_one _)
+          (summable_holdProb_mul hF0 hF1) holdProb_summable
+    _ = 1 := holdProb_total_mass
+
+/-- Shift a tsum whose first `b` terms vanish. -/
+lemma tsum_shift_of_zero {g : ℕ → ℝ} {b : ℕ}
+    (hg0 : ∀ l, l < b → g l = 0) (hg : Summable g) :
+    (∑' l : ℕ, g l) = ∑' l : ℕ, g (l + b) := by
+  have h := hg.sum_add_tsum_nat_add b
+  have hfin : (∑ l ∈ Finset.range b, g l) = 0 :=
+    Finset.sum_eq_zero (fun l hl => hg0 l (Finset.mem_range.mp hl))
+  rw [hfin, zero_add] at h
+  exact h.symm
+
+set_option maxHeartbeats 1600000 in
+/-- One row of the expectation recursion: peel the first draw from
+blocks of length `j + 2`. -/
+lemma holdExp_tail {F : ℕ × ℕ → ℝ}
+    (hF0 : ∀ v, 0 ≤ F v) (hF1 : ∀ v, F v ≤ 1) (j : ℕ) :
+    (∑' l : ℕ, holdProb (j + 2) l * F (j + 2, l))
+      = ∑' b : ℕ, g76 b *
+          (∑' l' : ℕ, holdProb (j + 1) l' * F (j + 2, l' + b)) := by
+  -- pointwise expansion
+  have hexp : ∀ l : ℕ, holdProb (j + 2) l * F (j + 2, l)
+      = ∑' b : ℕ, g76 b * (holdProb (j + 1) (l - b) * F (j + 2, l)) := by
+    intro l
+    have h := holdProb_succ (j := j + 1) (by omega) l
+    rw [show j + 2 = (j + 1) + 1 from rfl, h, ← tsum_mul_right]
+    apply tsum_congr
+    intro b
+    ring
+  rw [tsum_congr hexp]
+  -- swap l and b
+  have huncurry : Summable (Function.uncurry
+      (fun l b : ℕ => g76 b * (holdProb (j + 1) (l - b) * F (j + 2, l)))) := by
+    rw [summable_prod_of_nonneg (f := Function.uncurry
+      (fun l b : ℕ => g76 b * (holdProb (j + 1) (l - b) * F (j + 2, l))))
+      (fun p => mul_nonneg (g76_nonneg p.2)
+        (mul_nonneg (holdProb_nonneg (j + 1) (p.1 - p.2)) (hF0 (j + 2, p.1))))]
+    constructor
+    · intro l
+      exact Summable.of_nonneg_of_le
+        (fun b => mul_nonneg (g76_nonneg b)
+          (mul_nonneg (holdProb_nonneg (j + 1) (l - b)) (hF0 (j + 2, l))))
+        (fun b => by
+          have h1 : holdProb (j + 1) (l - b) * F (j + 2, l) ≤ 1 :=
+            le_trans (mul_le_mul (holdProb_le_one (j + 1) (l - b)) (hF1 (j + 2, l))
+              (hF0 (j + 2, l)) (by norm_num)) (by norm_num)
+          calc g76 b * (holdProb (j + 1) (l - b) * F (j + 2, l))
+              ≤ g76 b * 1 := mul_le_mul_of_nonneg_left h1 (g76_nonneg b)
+            _ = g76 b := mul_one _)
+        summable_g76
+    · -- row sums bounded by holdProb (j+2) l
+      have hrow : ∀ l : ℕ,
+          (∑' b : ℕ, g76 b * (holdProb (j + 1) (l - b) * F (j + 2, l)))
+            ≤ holdProb (j + 2) l := by
+        intro l
+        have hsum_b : Summable (fun b : ℕ =>
+            g76 b * holdProb (j + 1) (l - b)) :=
+          Summable.of_nonneg_of_le
+            (fun b => mul_nonneg (g76_nonneg b) (holdProb_nonneg (j + 1) (l - b)))
+            (fun b => by
+              calc g76 b * holdProb (j + 1) (l - b) ≤ g76 b * 1 :=
+                    mul_le_mul_of_nonneg_left (holdProb_le_one (j + 1) (l - b))
+                      (g76_nonneg b)
+                _ = g76 b := mul_one _)
+            summable_g76
+        have hsum_bF : Summable (fun b : ℕ =>
+            g76 b * (holdProb (j + 1) (l - b) * F (j + 2, l))) :=
+          Summable.of_nonneg_of_le
+            (fun b => mul_nonneg (g76_nonneg b)
+              (mul_nonneg (holdProb_nonneg (j + 1) (l - b)) (hF0 (j + 2, l))))
+            (fun b => by
+              have h1 : holdProb (j + 1) (l - b) * F (j + 2, l) ≤ 1 :=
+                le_trans (mul_le_mul (holdProb_le_one (j + 1) (l - b))
+                  (hF1 (j + 2, l)) (hF0 (j + 2, l)) (by norm_num)) (by norm_num)
+              calc g76 b * (holdProb (j + 1) (l - b) * F (j + 2, l))
+                  ≤ g76 b * 1 := mul_le_mul_of_nonneg_left h1 (g76_nonneg b)
+                _ = g76 b := mul_one _)
+            summable_g76
+        calc (∑' b : ℕ, g76 b * (holdProb (j + 1) (l - b) * F (j + 2, l)))
+            ≤ ∑' b : ℕ, g76 b * holdProb (j + 1) (l - b) :=
+              Summable.tsum_le_tsum
+                (fun b => by
+                  have hF : holdProb (j + 1) (l - b) * F (j + 2, l)
+                      ≤ holdProb (j + 1) (l - b) := by
+                    calc holdProb (j + 1) (l - b) * F (j + 2, l)
+                        ≤ holdProb (j + 1) (l - b) * 1 :=
+                          mul_le_mul_of_nonneg_left (hF1 (j + 2, l))
+                            (holdProb_nonneg (j + 1) (l - b))
+                      _ = holdProb (j + 1) (l - b) := mul_one _
+                  exact mul_le_mul_of_nonneg_left hF (g76_nonneg b))
+                hsum_bF hsum_b
+          _ = holdProb (j + 2) l :=
+              (holdProb_succ (j := j + 1) (by omega) l).symm
+      exact Summable.of_nonneg_of_le
+        (fun l => tsum_nonneg (fun b => mul_nonneg (g76_nonneg b)
+          (mul_nonneg (holdProb_nonneg (j + 1) (l - b)) (hF0 (j + 2, l)))))
+        hrow (holdProb_summable_j (j + 2) (by omega))
+  refine (Summable.tsum_comm huncurry).symm.trans ?_
+  apply tsum_congr
+  intro b
+  have hshift : Summable (fun l : ℕ =>
+      holdProb (j + 1) l * F (j + 2, l + b)) :=
+    Summable.of_nonneg_of_le
+      (fun l => mul_nonneg (holdProb_nonneg (j + 1) l) (hF0 (j + 2, l + b)))
+      (fun l => by
+        calc holdProb (j + 1) l * F (j + 2, l + b)
+            ≤ holdProb (j + 1) l * 1 :=
+              mul_le_mul_of_nonneg_left (hF1 (j + 2, l + b))
+                (holdProb_nonneg (j + 1) l)
+          _ = holdProb (j + 1) l := mul_one _)
+      (holdProb_summable_j (j + 1) (by omega))
+  have hsumm : Summable (fun l : ℕ =>
+      holdProb (j + 1) (l - b) * F (j + 2, l)) := by
+    have hfun : (fun l : ℕ =>
+          holdProb (j + 1) ((l + b) - b) * F (j + 2, l + b))
+        = fun l : ℕ => holdProb (j + 1) l * F (j + 2, l + b) := by
+      funext l
+      rw [Nat.add_sub_cancel]
+    exact (summable_nat_add_iff b).mp (hfun ▸ hshift)
+  have hshift_eq : (∑' l : ℕ, holdProb (j + 1) (l - b) * F (j + 2, l))
+      = ∑' l' : ℕ, holdProb (j + 1) l' * F (j + 2, l' + b) := by
+    calc (∑' l : ℕ, holdProb (j + 1) (l - b) * F (j + 2, l))
+        = ∑' l : ℕ, holdProb (j + 1) ((l + b) - b) * F (j + 2, l + b) :=
+          tsum_shift_of_zero
+            (fun l hl => by
+              rw [Nat.sub_eq_zero_of_le hl.le,
+                holdProb_eq_zero_of_lt (by norm_num : 0 < 3), zero_mul])
+            hsumm
+      _ = ∑' l' : ℕ, holdProb (j + 1) l' * F (j + 2, l' + b) := by
+          apply tsum_congr
+          intro l
+          rw [Nat.add_sub_cancel]
+  calc (∑' l : ℕ, g76 b * (holdProb (j + 1) (l - b) * F (j + 2, l)))
+      = g76 b * (∑' l : ℕ, holdProb (j + 1) (l - b) * F (j + 2, l)) :=
+        hsumm.tsum_mul_left (g76 b)
+    _ = g76 b * (∑' l' : ℕ, holdProb (j + 1) l' * F (j + 2, l' + b)) := by
+        rw [hshift_eq]
+
+lemma summable_holdExp_row {F : ℕ × ℕ → ℝ}
+    (hF0 : ∀ v, 0 ≤ F v) (hF1 : ∀ v, F v ≤ 1) (j : ℕ) :
+    Summable (fun l : ℕ => holdProb j l * F (j, l)) := by
+  by_cases hj : 1 ≤ j
+  · exact Summable.of_nonneg_of_le
+      (fun l => mul_nonneg (holdProb_nonneg j l) (hF0 (j, l)))
+      (fun l => by
+        calc holdProb j l * F (j, l) ≤ holdProb j l * 1 :=
+              mul_le_mul_of_nonneg_left (hF1 (j, l)) (holdProb_nonneg j l)
+          _ = holdProb j l := mul_one _)
+      (holdProb_summable_j j hj)
+  · have hj0 : j = 0 := by omega
+    subst hj0
+    have hfun : (fun l : ℕ => holdProb 0 l * F (0, l)) = fun _ => (0 : ℝ) := by
+      funext l
+      rw [holdProb_zero, zero_mul]
+    rw [hfun]
+    exact summable_zero
+
+lemma holdExp_row_le {F : ℕ × ℕ → ℝ}
+    (hF0 : ∀ v, 0 ≤ F v) (hF1 : ∀ v, F v ≤ 1) (j : ℕ) :
+    (∑' l : ℕ, holdProb j l * F (j, l)) ≤ (3 / 4 : ℝ) ^ j := by
+  by_cases hj : 1 ≤ j
+  · calc (∑' l : ℕ, holdProb j l * F (j, l))
+        ≤ ∑' l : ℕ, holdProb j l :=
+          Summable.tsum_le_tsum
+            (fun l => by
+              calc holdProb j l * F (j, l) ≤ holdProb j l * 1 :=
+                    mul_le_mul_of_nonneg_left (hF1 (j, l)) (holdProb_nonneg j l)
+                _ = holdProb j l := mul_one _)
+            (summable_holdExp_row hF0 hF1 j) (holdProb_summable_j j hj)
+      _ = (1 / 4) * (3 / 4 : ℝ) ^ (j - 1) := holdProb_mass_j j hj
+      _ ≤ (3 / 4 : ℝ) ^ j := by
+          have h1 : (3 / 4 : ℝ) ^ j = (3 / 4) * (3 / 4 : ℝ) ^ (j - 1) := by
+            conv_lhs => rw [show j = (j - 1) + 1 from by omega]
+            rw [pow_succ]
+            ring
+          rw [h1]
+          have h2 : (0 : ℝ) ≤ (3 / 4 : ℝ) ^ (j - 1) := by positivity
+          linarith
+  · have hj0 : j = 0 := by omega
+    subst hj0
+    have hfun : (fun l : ℕ => holdProb 0 l * F (0, l)) = fun _ => (0 : ℝ) := by
+      funext l
+      rw [holdProb_zero, zero_mul]
+    rw [hfun, tsum_zero]
+    positivity
+
+lemma holdExp_eq_tsum_row {F : ℕ × ℕ → ℝ}
+    (hF0 : ∀ v, 0 ≤ F v) (hF1 : ∀ v, F v ≤ 1) :
+    (∑' v : ℕ × ℕ, holdProb v.1 v.2 * F v)
+      = ∑' j : ℕ, ∑' l : ℕ, holdProb j l * F (j, l) :=
+  holdProb_joint F hF0 (fun j => summable_holdExp_row hF0 hF1 j)
+    (Summable.of_nonneg_of_le
+      (fun j => tsum_nonneg (fun l =>
+        mul_nonneg (holdProb_nonneg j l) (hF0 (j, l))))
+      (fun j => holdExp_row_le hF0 hF1 j)
+      (summable_geometric_of_lt_one (by norm_num) (by norm_num)))
+
+set_option maxHeartbeats 1600000 in
+/-- Expectation recursion: peel the first Pascal draw. The `b = 3`
+draw ends the block (mass `1/4` at `(1, 3)`); other draws shift the
+block by `(1, b)`. -/
+lemma holdExp_rec {F : ℕ × ℕ → ℝ}
+    (hF0 : ∀ v, 0 ≤ F v) (hF1 : ∀ v, F v ≤ 1) :
+    (∑' v : ℕ × ℕ, holdProb v.1 v.2 * F v)
+      = (1 / 4) * F (1, 3)
+        + ∑' b : ℕ, g76 b *
+            (∑' v : ℕ × ℕ, holdProb v.1 v.2 * F (v.1 + 1, v.2 + b)) := by
+  have hrow_summable : Summable
+      (fun j : ℕ => ∑' l : ℕ, holdProb j l * F (j, l)) :=
+    Summable.of_nonneg_of_le
+      (fun j => tsum_nonneg (fun l =>
+        mul_nonneg (holdProb_nonneg j l) (hF0 (j, l))))
+      (fun j => holdExp_row_le hF0 hF1 j)
+      (summable_geometric_of_lt_one (by norm_num) (by norm_num))
+  have hrow0 : (∑' l : ℕ, holdProb 0 l * F (0, l)) = 0 := by
+    have hfun : (fun l : ℕ => holdProb 0 l * F (0, l)) = fun _ => (0 : ℝ) := by
+      funext l
+      rw [holdProb_zero, zero_mul]
+    rw [hfun, tsum_zero]
+  have hrow1 : (∑' l : ℕ, holdProb 1 l * F (1, l)) = (1 / 4) * F (1, 3) := by
+    have hcong : ∀ l : ℕ, holdProb 1 l * F (1, l)
+        = if l = 3 then (1 / 4) * F (1, 3) else 0 := by
+      intro l
+      rw [holdProb_one]
+      by_cases hl : l = 3
+      · rw [ite_eq_left hl, ite_eq_left hl, hl]
+      · rw [ite_eq_right hl, ite_eq_right hl, zero_mul]
+    rw [tsum_congr hcong, tsum_eq_single 3]
+    · rw [ite_eq_left rfl]
+    · intro l hl
+      exact ite_eq_right hl
+  -- tail rows via holdExp_tail, then swap j and b
+  have hS_le : ∀ j b : ℕ,
+      (∑' l' : ℕ, holdProb (j + 1) l' * F (j + 2, l' + b))
+        ≤ (3 / 4 : ℝ) ^ (j + 1) := by
+    intro j b
+    have h := holdExp_row_le (F := fun v => F (v.1 + 1, v.2 + b))
+      (fun v => hF0 (v.1 + 1, v.2 + b)) (fun v => hF1 (v.1 + 1, v.2 + b)) (j + 1)
+    exact h
+  have hS_nonneg : ∀ j b : ℕ,
+      0 ≤ ∑' l' : ℕ, holdProb (j + 1) l' * F (j + 2, l' + b) :=
+    fun j b => tsum_nonneg (fun l' =>
+      mul_nonneg (holdProb_nonneg (j + 1) l') (hF0 (j + 2, l' + b)))
+  have huncurry : Summable (Function.uncurry
+      (fun j b : ℕ => g76 b *
+        (∑' l' : ℕ, holdProb (j + 1) l' * F (j + 2, l' + b)))) := by
+    rw [summable_prod_of_nonneg (f := Function.uncurry
+      (fun j b : ℕ => g76 b *
+        (∑' l' : ℕ, holdProb (j + 1) l' * F (j + 2, l' + b))))
+      (fun p => mul_nonneg (g76_nonneg p.2) (hS_nonneg p.1 p.2))]
+    constructor
+    · intro j
+      exact Summable.of_nonneg_of_le
+        (fun b => mul_nonneg (g76_nonneg b) (hS_nonneg j b))
+        (fun b => by
+          calc g76 b * (∑' l' : ℕ, holdProb (j + 1) l' * F (j + 2, l' + b))
+              ≤ g76 b * 1 :=
+                mul_le_mul_of_nonneg_left
+                  (le_trans (hS_le j b)
+                    (pow_le_one₀ (by norm_num) (by norm_num))) (g76_nonneg b)
+            _ = g76 b := mul_one _)
+        summable_g76
+    · exact Summable.of_nonneg_of_le
+        (fun j => tsum_nonneg (fun b =>
+          mul_nonneg (g76_nonneg b) (hS_nonneg j b)))
+        (fun j => by
+          calc (∑' b : ℕ, g76 b *
+                (∑' l' : ℕ, holdProb (j + 1) l' * F (j + 2, l' + b)))
+              ≤ ∑' b : ℕ, g76 b * (3 / 4 : ℝ) ^ (j + 1) :=
+                Summable.tsum_le_tsum
+                  (fun b => mul_le_mul_of_nonneg_left (hS_le j b) (g76_nonneg b))
+                  (Summable.of_nonneg_of_le
+                    (fun b => mul_nonneg (g76_nonneg b) (hS_nonneg j b))
+                    (fun b => by
+                      calc g76 b * (∑' l' : ℕ, holdProb (j + 1) l' * F (j + 2, l' + b))
+                          ≤ g76 b * 1 :=
+                            mul_le_mul_of_nonneg_left
+                              (le_trans (hS_le j b)
+                                (pow_le_one₀ (by norm_num) (by norm_num)))
+                              (g76_nonneg b)
+                        _ = g76 b := mul_one _)
+                    summable_g76)
+                  (summable_g76.mul_right _)
+            _ = (3 / 4 : ℝ) ^ (j + 1) * (3 / 4) := by
+                rw [tsum_mul_right, tsum_g76]
+                ring
+            _ ≤ (3 / 4 : ℝ) ^ j := by
+                rw [pow_succ]
+                have h2 : (0 : ℝ) ≤ (3 / 4 : ℝ) ^ j := by positivity
+                linarith)
+        (summable_geometric_of_lt_one (by norm_num) (by norm_num))
+  have htail : (∑' j : ℕ, ∑' l : ℕ, holdProb (j + 2) l * F (j + 2, l))
+      = ∑' b : ℕ, g76 b *
+          (∑' v : ℕ × ℕ, holdProb v.1 v.2 * F (v.1 + 1, v.2 + b)) := by
+    calc (∑' j : ℕ, ∑' l : ℕ, holdProb (j + 2) l * F (j + 2, l))
+        = ∑' j : ℕ, ∑' b : ℕ, g76 b *
+            (∑' l' : ℕ, holdProb (j + 1) l' * F (j + 2, l' + b)) :=
+          tsum_congr (fun j => holdExp_tail hF0 hF1 j)
+      _ = ∑' b : ℕ, ∑' j : ℕ, g76 b *
+            (∑' l' : ℕ, holdProb (j + 1) l' * F (j + 2, l' + b)) :=
+          (Summable.tsum_comm huncurry).symm
+      _ = ∑' b : ℕ, g76 b *
+            (∑' v : ℕ × ℕ, holdProb v.1 v.2 * F (v.1 + 1, v.2 + b)) := by
+          apply tsum_congr
+          intro b
+          have hsum_j : Summable (fun j : ℕ =>
+              ∑' l' : ℕ, holdProb (j + 1) l' * F (j + 2, l' + b)) :=
+            Summable.of_nonneg_of_le (fun j => hS_nonneg j b)
+              (fun j => le_trans (hS_le j b)
+                (show (3 / 4 : ℝ) ^ (j + 1) ≤ (3 / 4 : ℝ) ^ j from by
+                  rw [pow_succ]
+                  have h2 : (0 : ℝ) ≤ (3 / 4 : ℝ) ^ j := by positivity
+                  linarith))
+              (summable_geometric_of_lt_one (r := (3 / 4 : ℝ))
+                (by norm_num) (by norm_num))
+          rw [hsum_j.tsum_mul_left (g76 b)]
+          congr 1
+          -- Σ_j S(j,b) = E of shifted F
+          have hE := holdExp_eq_tsum_row
+            (F := fun v => F (v.1 + 1, v.2 + b))
+            (fun v => hF0 (v.1 + 1, v.2 + b)) (fun v => hF1 (v.1 + 1, v.2 + b))
+          rw [hE]
+          have hrow_summable' : Summable
+              (fun j : ℕ => ∑' l : ℕ,
+                holdProb j l * F (j + 1, l + b)) :=
+            Summable.of_nonneg_of_le
+              (fun j => tsum_nonneg (fun l =>
+                mul_nonneg (holdProb_nonneg j l) (hF0 (j + 1, l + b))))
+              (fun j => holdExp_row_le
+                (F := fun v => F (v.1 + 1, v.2 + b))
+                (fun v => hF0 (v.1 + 1, v.2 + b))
+                (fun v => hF1 (v.1 + 1, v.2 + b)) j)
+              (summable_geometric_of_lt_one (by norm_num) (by norm_num))
+          have hsplit := hrow_summable'.sum_add_tsum_nat_add 1
+          rw [Finset.sum_range_one] at hsplit
+          have h0 : (∑' l : ℕ, holdProb 0 l * F (0 + 1, l + b)) = 0 := by
+            have hfun : (fun l : ℕ => holdProb 0 l * F (0 + 1, l + b))
+                = fun _ => (0 : ℝ) := by
+              funext l
+              rw [holdProb_zero, zero_mul]
+            rw [hfun, tsum_zero]
+          rw [h0, zero_add] at hsplit
+          dsimp only
+          exact hsplit
+  calc (∑' v : ℕ × ℕ, holdProb v.1 v.2 * F v)
+      = ∑' j : ℕ, ∑' l : ℕ, holdProb j l * F (j, l) :=
+        holdExp_eq_tsum_row hF0 hF1
+    _ = (∑' l : ℕ, holdProb 0 l * F (0, l))
+          + (∑' l : ℕ, holdProb 1 l * F (1, l))
+          + ∑' j : ℕ, ∑' l : ℕ, holdProb (j + 2) l * F (j + 2, l) := by
+        have hsplit := hrow_summable.sum_add_tsum_nat_add 2
+        rw [Finset.sum_range_succ, Finset.sum_range_one] at hsplit
+        rw [← hsplit]
+    _ = (1 / 4) * F (1, 3)
+          + ∑' b : ℕ, g76 b *
+              (∑' v : ℕ × ℕ, holdProb v.1 v.2 * F (v.1 + 1, v.2 + b)) := by
+        rw [hrow0, hrow1, htail]
+        ring
+
+/-- `pascalProb` splits as conditioned part plus the `b = 3` atom. -/
+lemma pascalProb_eq_g76_add (b : ℕ) :
+    pascalProb b = g76 b + (if b = 3 then 1 / 4 else 0) := by
+  by_cases hb : b = 3
+  · subst hb
+    rw [pascalProb_three]
+    unfold g76
+    rw [ite_eq_right (by norm_num), ite_eq_left rfl]
+    norm_num
+  · rw [ite_eq_right hb, add_zero]
+    unfold g76
+    by_cases hb2 : 2 ≤ b
+    · rw [ite_eq_left ⟨hb2, hb⟩]
+    · rw [ite_eq_right (fun h => hb2 h.1)]
+      unfold pascalProb
+      rw [ite_eq_right hb2]
+
+set_option maxHeartbeats 1600000 in
+/-- Finite-horizon gain expectation is dominated by the `Q` renewal
+expectation when the horizon exactly reaches the strip boundary. -/
+lemma psiGain_le_holdExp_Q (n : ℕ) (ξ : ZMod (3 ^ n)) :
+    ∀ (m j : ℕ) (l : ℤ), j + m = n / 2 →
+      psiGain n ξ m j l
+        ≤ ∑' v : ℕ × ℕ, holdProb v.1 v.2 * Q n ξ (j + v.1) (l + (v.2 : ℤ)) := by
+  intro m
+  induction m with
+  | zero =>
+      intro j l hj
+      rw [psiGain_zero]
+      have hcong : ∀ v : ℕ × ℕ,
+          holdProb v.1 v.2 * Q n ξ (j + v.1) (l + (v.2 : ℤ))
+            = holdProb v.1 v.2 := by
+        intro v
+        by_cases hv : v.1 = 0
+        · rw [hv, holdProb_zero, zero_mul]
+        · have hgt : n / 2 < j + v.1 := by omega
+          rw [Q_eq_one_of_gt hgt, mul_one]
+      rw [tsum_congr hcong, holdProb_total_mass]
+  | succ m ih =>
+      intro j l hj
+      -- abbreviations for the shifted expectations
+      set E : ℕ → ℝ := fun b : ℕ =>
+        ∑' v : ℕ × ℕ, holdProb v.1 v.2 *
+          Q n ξ (j + 1 + v.1) (l + (b : ℤ) + (v.2 : ℤ)) with hEdef
+      have hE_nonneg : ∀ b, 0 ≤ E b :=
+        fun b => holdExp_nonneg (fun v => Q_nonneg n ξ _ _)
+      have hE_le : ∀ b, E b ≤ 1 :=
+        fun b => holdExp_le_one (fun v => Q_nonneg n ξ _ _)
+          (fun v => Q_le_one n ξ _ _)
+      have hpsi_le : ∀ b : ℕ,
+          psiGain n ξ m (j + 1) (l + (b : ℤ)) ≤ E b :=
+        fun b => ih (j + 1) (l + (b : ℤ)) (by omega)
+      -- split psiGain sum into g76 part + b=3 atom
+      have hsplit : psiGain n ξ (m + 1) j l
+          = (∑' b : ℕ, g76 b * psiGain n ξ m (j + 1) (l + (b : ℤ)))
+            + (1 / 4) * (whiteGain n ξ (j + 1, l + 3) *
+                psiGain n ξ m (j + 1) (l + 3)) := by
+        rw [psiGain_succ]
+        have hterm : ∀ b : ℕ, pascalProb b *
+              ((if b = 3 then whiteGain n ξ (j + 1, l + 3) else 1) *
+                psiGain n ξ m (j + 1) (l + (b : ℤ)))
+            = g76 b * psiGain n ξ m (j + 1) (l + (b : ℤ))
+              + (if b = 3 then (1 / 4) * (whiteGain n ξ (j + 1, l + 3) *
+                  psiGain n ξ m (j + 1) (l + 3)) else 0) := by
+          intro b
+          by_cases hb : b = 3
+          · subst hb
+            rw [pascalProb_three, ite_eq_left rfl, ite_eq_left rfl]
+            have hg : g76 3 = 0 := by
+              unfold g76
+              rw [ite_eq_right (by norm_num)]
+            rw [hg]
+            norm_num
+          · rw [ite_eq_right hb, ite_eq_right hb, add_zero, one_mul]
+            have hpg : pascalProb b = g76 b := by
+              have h := pascalProb_eq_g76_add b
+              rw [ite_eq_right hb, add_zero] at h
+              exact h
+            rw [hpg]
+        rw [tsum_congr hterm]
+        rw [Summable.tsum_add]
+        · congr 1
+          rw [tsum_eq_single 3]
+          · rw [ite_eq_left rfl]
+          · intro b hb
+            exact ite_eq_right hb
+        · exact Summable.of_nonneg_of_le
+            (fun b => mul_nonneg (g76_nonneg b)
+              (psiGain_nonneg n ξ m (j + 1) (l + (b : ℤ))))
+            (fun b => by
+              calc g76 b * psiGain n ξ m (j + 1) (l + (b : ℤ))
+                  ≤ g76 b * 1 :=
+                    mul_le_mul_of_nonneg_left
+                      (psiGain_le_one n ξ m (j + 1) (l + (b : ℤ))) (g76_nonneg b)
+                _ = g76 b := mul_one _)
+            summable_g76
+        · exact summable_of_ne_finset_zero (s := {3}) (fun b hb => by
+            simp only [Finset.mem_singleton] at hb
+            exact ite_eq_right hb)
+      -- bound the two parts
+      have hpart1 : (∑' b : ℕ, g76 b * psiGain n ξ m (j + 1) (l + (b : ℤ)))
+          ≤ ∑' b : ℕ, g76 b * E b :=
+        Summable.tsum_le_tsum
+          (fun b => mul_le_mul_of_nonneg_left (hpsi_le b) (g76_nonneg b))
+          (Summable.of_nonneg_of_le
+            (fun b => mul_nonneg (g76_nonneg b)
+              (psiGain_nonneg n ξ m (j + 1) (l + (b : ℤ))))
+            (fun b => by
+              calc g76 b * psiGain n ξ m (j + 1) (l + (b : ℤ))
+                  ≤ g76 b * 1 :=
+                    mul_le_mul_of_nonneg_left
+                      (psiGain_le_one n ξ m (j + 1) (l + (b : ℤ))) (g76_nonneg b)
+                _ = g76 b := mul_one _)
+            summable_g76)
+          (Summable.of_nonneg_of_le
+            (fun b => mul_nonneg (g76_nonneg b) (hE_nonneg b))
+            (fun b => by
+              calc g76 b * E b ≤ g76 b * 1 :=
+                    mul_le_mul_of_nonneg_left (hE_le b) (g76_nonneg b)
+                _ = g76 b := mul_one _)
+            summable_g76)
+      have hpart2 : (1 / 4) * (whiteGain n ξ (j + 1, l + 3) *
+            psiGain n ξ m (j + 1) (l + 3))
+          ≤ (1 / 4) * Q n ξ (j + 1) (l + 3) := by
+        have hQ : Q n ξ (j + 1) (l + 3)
+            = whiteGain n ξ (j + 1, l + 3) * E 3 := by
+          rw [Q_recursion]
+          congr 1
+        rw [hQ]
+        apply mul_le_mul_of_nonneg_left _ (by norm_num)
+        exact mul_le_mul_of_nonneg_left (hpsi_le 3)
+          (whiteGain_pos n ξ (j + 1, l + 3)).le
+      -- assemble via holdExp_rec
+      have hrec := holdExp_rec (F := fun v => Q n ξ (j + v.1) (l + (v.2 : ℤ)))
+        (fun v => Q_nonneg n ξ _ _) (fun v => Q_le_one n ξ _ _)
+      rw [hsplit]
+      refine le_trans (add_le_add hpart1 hpart2) ?_
+      rw [hrec]
+      apply le_of_eq
+      rw [add_comm]
+      have h1 : (1 / 4) * Q n ξ (j + 1) (l + 3)
+          = (1 / 4) * Q n ξ (j + (1, 3).1) (l + ((1, 3).2 : ℤ)) := by
+        norm_num
+      have h2 : (∑' b : ℕ, g76 b * E b)
+          = ∑' b : ℕ, g76 b * (∑' v : ℕ × ℕ, holdProb v.1 v.2 *
+              Q n ξ (j + (v.1 + 1, v.2 + b).1)
+                (l + ((v.1 + 1, v.2 + b).2 : ℤ))) := by
+        apply tsum_congr
+        intro b
+        congr 1
+        simp only [hEdef]
+        apply tsum_congr
+        intro v
+        congr 2
+        · ring
+        · push_cast
+          ring
+      rw [h1, h2]
+      norm_num
+
+lemma gain_nonneg (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) (b : ℕ) :
+    0 ≤ (if b = 3 then whiteGain n ξ (j + 1, l + 3) else 1) := by
+  split_ifs
+  · exact (whiteGain_pos n ξ _).le
+  · exact zero_le_one
+
+lemma gain_le_one (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) (b : ℕ) :
+    (if b = 3 then whiteGain n ξ (j + 1, l + 3) else 1) ≤ 1 := by
+  split_ifs
+  · exact whiteGain_le_one n ξ _
+  · exact le_refl 1
+
+
+noncomputable def pairPhase (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (x b : ℕ) : ZMod (3 ^ n) :=
+  ξ * ((3 : ZMod (3 ^ n)) ^ (2 * j) * twoZPow n (-(l + (x : ℤ))) +
+    (3 : ZMod (3 ^ n)) ^ (2 * j + 1) * twoZPow n (-(l + (b : ℤ))))
+
+/-- Inner pair sum over `x = 1, …, b - 1` at fixed pair-sum `b`. -/
+noncomputable def pairInner (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (b : ℕ) : ℂ :=
+  ∑ x ∈ Finset.Icc 1 (b - 1),
+    (1 / 2 : ℂ) ^ b * ZMod.stdAddChar (-(pairPhase n ξ j l x b))
+
+/-- Generalized paired character sum over `m` pairs at offset `(j, l)`,
+with terminal functional `T`. -/
+noncomputable def pairPhi (n : ℕ) (ξ : ZMod (3 ^ n)) :
+    ℕ → ℕ → ℤ → (ℤ → ℂ) → ℂ
+  | 0, _, l, T => T l
+  | m + 1, j, l, T => ∑' b : ℕ, pairInner n ξ j l b *
+      pairPhi n ξ m (j + 1) (l + (b : ℤ)) T
+
+lemma pairInner_norm_le_triangle (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (b : ℕ) : ‖pairInner n ξ j l b‖ ≤ pascalProb b := by
+  have hterm : ∀ x : ℕ, ‖(1 / 2 : ℂ) ^ b *
+      ZMod.stdAddChar (-(pairPhase n ξ j l x b))‖ = (1 / 2 : ℝ) ^ b := by
+    intro x
+    rw [norm_mul, AddChar.norm_apply, mul_one, norm_pow]
+    norm_num
+  calc ‖pairInner n ξ j l b‖
+      ≤ ∑ x ∈ Finset.Icc 1 (b - 1), (1 / 2 : ℝ) ^ b := by
+        refine le_trans (norm_sum_le _ _) (le_of_eq ?_)
+        exact Finset.sum_congr rfl (fun x _ => hterm x)
+    _ = ((b - 1 : ℕ) : ℝ) * (1 / 2 : ℝ) ^ b := by
+        rw [Finset.sum_const, Nat.card_Icc]
+        simp [nsmul_eq_mul]
+    _ ≤ pascalProb b := by
+        by_cases hb2 : 2 ≤ b
+        · unfold pascalProb
+          rw [ite_eq_left hb2]
+          have hcast : ((b - 1 : ℕ) : ℝ) = (b : ℝ) - 1 := by
+            rw [Nat.cast_sub (by omega : 1 ≤ b)]; norm_num
+          have h1 : ((b : ℝ) - 1) * (1 / 2 : ℝ) ^ b * 2 ^ b = (b : ℝ) - 1 := by
+            rw [mul_assoc, ← mul_pow]; norm_num
+          rw [hcast, le_div_iff₀ (by positivity : (0 : ℝ) < 2 ^ b)]
+          exact le_of_eq h1
+        · have : b - 1 = 0 := by omega
+          rw [this]
+          simp [pascalProb_nonneg b]
+
+lemma chiVal_succ (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) :
+    chiVal n ξ (j + 1) (l + 3) =
+      ZMod.stdAddChar (-(ξ * ((3 : ZMod (3 ^ n)) ^ (2 * j) *
+        twoZPow n (-(l + 2))))) := by
+  unfold chiVal
+  rw [show 2 * (j + 1) - 2 = 2 * j by omega,
+    show -((l + 3) - 1) = -(l + 2) by ring]
+
+lemma pairInner_three (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ) :
+    pairInner n ξ j l 3 = (1 / 8 : ℂ) *
+      ZMod.stdAddChar (-(pairPhase n ξ j l 2 3)) *
+      (1 + chiVal n ξ (j + 1) (l + 3)) := by
+  have hstep : twoZPow n (-(l + 1)) = 2 * twoZPow n (-(l + 2)) := by
+    have h := twoZPow_succ n (-(l + 2))
+    rwa [show -(l + 2) + 1 = -(l + 1) by ring] at h
+  have hphase : -(pairPhase n ξ j l 1 3) = -(pairPhase n ξ j l 2 3) +
+      -(ξ * ((3 : ZMod (3 ^ n)) ^ (2 * j) * twoZPow n (-(l + 2)))) := by
+    unfold pairPhase
+    push_cast
+    rw [hstep]
+    ring
+  have hchar : ZMod.stdAddChar (-(pairPhase n ξ j l 1 3)) =
+      ZMod.stdAddChar (-(pairPhase n ξ j l 2 3)) *
+        chiVal n ξ (j + 1) (l + 3) := by
+    rw [hphase, AddChar.map_add_eq_mul, ← chiVal_succ]
+  have hIcc : Finset.Icc 1 (3 - 1) = {1, 2} := by decide
+  unfold pairInner
+  rw [hIcc]
+  simp only [Finset.sum_insert (by norm_num : (1 : ℕ) ∉ ({2} : Finset ℕ)),
+    Finset.sum_singleton]
+  rw [hchar]
+  norm_num
+  ring
+
+lemma norm_one_add_chiVal_div_two_le (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ)
+    (l : ℤ) : ‖(1 + chiVal n ξ (j + 1) (l + 3)) / 2‖ ≤
+      whiteGain n ξ (j + 1, l + 3) := by
+  unfold whiteGain
+  split_ifs with hw
+  · obtain ⟨hj, hwhite⟩ := hw
+    refine le_trans (lemma_7_2 n ξ (j + 1) (l + 3) (by omega) hj hwhite) ?_
+    apply Real.exp_le_exp.mpr
+    unfold fourierEps
+    norm_num
+  · have hchi : ‖chiVal n ξ (j + 1) (l + 3)‖ = 1 := by
+      unfold chiVal
+      exact AddChar.norm_apply _ _
+    rw [norm_div]
+    have h := norm_add_le (1 : ℂ) (chiVal n ξ (j + 1) (l + 3))
+    rw [hchi] at h
+    norm_num at h ⊢
+    linarith
+
+lemma pairInner_norm_le (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (b : ℕ) : ‖pairInner n ξ j l b‖ ≤ pascalProb b *
+      (if b = 3 then whiteGain n ξ (j + 1, l + 3) else 1) := by
+  by_cases hb : b = 3
+  · subst hb
+    rw [ite_eq_left rfl, pairInner_three]
+    have hnorm : ‖(1 / 8 : ℂ) * ZMod.stdAddChar (-(pairPhase n ξ j l 2 3)) *
+        (1 + chiVal n ξ (j + 1) (l + 3))‖ =
+        (1 / 4 : ℝ) * ‖(1 + chiVal n ξ (j + 1) (l + 3)) / 2‖ := by
+      rw [norm_mul, norm_mul, AddChar.norm_apply, norm_div]
+      norm_num
+      ring
+    rw [hnorm]
+    have hp : pascalProb 3 = 1 / 4 := by
+      unfold pascalProb
+      norm_num
+    rw [hp]
+    exact mul_le_mul_of_nonneg_left
+      (norm_one_add_chiVal_div_two_le n ξ j l) (by norm_num)
+  · rw [ite_eq_right hb, mul_one]
+    exact pairInner_norm_le_triangle n ξ j l b
+
+lemma pairPhi_norm_le (n : ℕ) (ξ : ZMod (3 ^ n)) (T : ℤ → ℂ)
+    (hT : ∀ l, ‖T l‖ ≤ 1) : ∀ (m j : ℕ) (l : ℤ),
+    ‖pairPhi n ξ m j l T‖ ≤ psiGain n ξ m j l := by
+  intro m
+  induction m with
+  | zero => intro j l; exact hT l
+  | succ m ih =>
+    intro j l
+    have hterm : ∀ b : ℕ, ‖pairInner n ξ j l b *
+        pairPhi n ξ m (j + 1) (l + b) T‖ ≤ pascalProb b *
+        ((if b = 3 then whiteGain n ξ (j + 1, l + 3) else 1) *
+          psiGain n ξ m (j + 1) (l + b)) := by
+      intro b
+      rw [norm_mul]
+      have h := mul_le_mul (pairInner_norm_le n ξ j l b)
+        (ih (j + 1) (l + b)) (norm_nonneg _)
+        (mul_nonneg (pascalProb_nonneg b) (gain_nonneg n ξ j l b))
+      refine le_trans h (le_of_eq ?_)
+      ring
+    have hsumterm : Summable (fun b : ℕ => pascalProb b *
+        ((if b = 3 then whiteGain n ξ (j + 1, l + 3) else 1) *
+          psiGain n ξ m (j + 1) (l + b))) := by
+      apply Summable.of_nonneg_of_le _ _ summable_pascalProb
+      · intro b
+        exact mul_nonneg (pascalProb_nonneg b)
+          (mul_nonneg (gain_nonneg n ξ j l b) (psiGain_nonneg n ξ m _ _))
+      · intro b
+        apply mul_le_of_le_one_right (pascalProb_nonneg b)
+        simpa using mul_le_mul (gain_le_one n ξ j l b)
+          (psiGain_le_one n ξ m _ _) (psiGain_nonneg n ξ m _ _) zero_le_one
+    have hsumnorm : Summable (fun b : ℕ => ‖pairInner n ξ j l b *
+        pairPhi n ξ m (j + 1) (l + b) T‖) :=
+      Summable.of_nonneg_of_le (fun b => norm_nonneg _) hterm hsumterm
+    calc ‖pairPhi n ξ (m + 1) j l T‖
+        ≤ ∑' b : ℕ, ‖pairInner n ξ j l b *
+            pairPhi n ξ m (j + 1) (l + b) T‖ :=
+          norm_tsum_le_tsum_norm hsumnorm
+      _ ≤ ∑' b : ℕ, pascalProb b *
+            ((if b = 3 then whiteGain n ξ (j + 1, l + 3) else 1) *
+              psiGain n ξ m (j + 1) (l + b)) :=
+          Summable.tsum_le_tsum hterm hsumnorm hsumterm
+      _ = psiGain n ξ (m + 1) j l := rfl
+
+lemma twoZPow_neg_natCast (n k : ℕ) :
+    twoZPow n (-(k : ℤ)) = invTwo n ^ k := by
+  induction k with
+  | zero => simp [twoZPow]
+  | succ k ih =>
+    have hstep : twoZPow n (-(k : ℤ)) = 2 * twoZPow n (-((k + 1 : ℕ) : ℤ)) := by
+      have h := twoZPow_succ n (-((k + 1 : ℕ) : ℤ))
+      rwa [show -((k + 1 : ℕ) : ℤ) + 1 = -(k : ℤ) by push_cast; ring] at h
+    rw [pow_succ', ← ih, hstep, ← mul_assoc, mul_comm (invTwo n) 2,
+      two_mul_invTwo, one_mul]
+
+lemma syracVal_eq_sum (a : List ℕ) (n : ℕ) :
+    syracVal a n = ∑ s ∈ Finset.range a.length,
+      (3 : ZMod (3 ^ n)) ^ s * invTwo n ^ (a.take (s + 1)).sum := by
+  have hterm : ∀ i : ℕ, i < a.length →
+      ((3 ^ (a.length - 1 - i) *
+        2 ^ (a.sum - (a.reverse.drop i).sum) : ℕ) : ZMod (3 ^ n)) *
+        invTwo n ^ a.sum =
+      (3 : ZMod (3 ^ n)) ^ (a.length - 1 - i) *
+        invTwo n ^ (a.take (a.length - 1 - i + 1)).sum := by
+    intro i hi
+    have hdrop : (a.reverse.drop i).sum = (a.take (a.length - i)).sum := by
+      rw [List.drop_reverse, List.sum_reverse]
+    have hPle : (a.take (a.length - i)).sum ≤ a.sum := by
+      have h := List.sum_take_add_sum_drop a (a.length - i)
+      omega
+    have hcast : ((3 ^ (a.length - 1 - i) *
+        2 ^ (a.sum - (a.reverse.drop i).sum) : ℕ) : ZMod (3 ^ n)) =
+        (3 : ZMod (3 ^ n)) ^ (a.length - 1 - i) *
+          (2 : ZMod (3 ^ n)) ^ (a.sum - (a.take (a.length - i)).sum) := by
+      rw [hdrop]
+      push_cast
+      ring
+    rw [hcast]
+    have hsplit : invTwo n ^ a.sum =
+        invTwo n ^ (a.sum - (a.take (a.length - i)).sum) *
+          invTwo n ^ (a.take (a.length - i)).sum := by
+      rw [← pow_add, Nat.sub_add_cancel hPle]
+    rw [hsplit, show a.length - 1 - i + 1 = a.length - i by omega]
+    have hcancel : (2 : ZMod (3 ^ n)) ^ (a.sum - (a.take (a.length - i)).sum) *
+        invTwo n ^ (a.sum - (a.take (a.length - i)).sum) = 1 := by
+      rw [← mul_pow, two_mul_invTwo, one_pow]
+    linear_combination
+      ((3 : ZMod (3 ^ n)) ^ (a.length - 1 - i) *
+        invTwo n ^ (a.take (a.length - i)).sum) * hcancel
+  unfold syracVal offsetNum
+  rw [List.length_reverse, List.sum_reverse, Nat.cast_sum, Finset.sum_mul]
+  rw [← Finset.sum_range_reflect
+    (fun s => (3 : ZMod (3 ^ n)) ^ s * invTwo n ^ (a.take (s + 1)).sum)
+    a.length]
+  apply Finset.sum_congr rfl
+  intro i hi
+  rw [Finset.mem_range] at hi
+  exact hterm i hi
+
+/-- Geometric weight of a positive length-`k` tuple. -/
+noncomputable def tupleWeight (k : ℕ) (a : List ℕ) : ℝ :=
+  if a.length = k ∧ (∀ x ∈ a, 1 ≤ x) then (1 / 2 : ℝ) ^ a.sum else 0
+
+lemma tupleWeight_nonneg (k : ℕ) (a : List ℕ) : 0 ≤ tupleWeight k a := by
+  unfold tupleWeight
+  split_ifs <;> positivity
+
+lemma summable_geomPos :
+    Summable (fun x : ℕ => if 1 ≤ x then (1 / 2 : ℝ) ^ x else 0) := by
+  apply Summable.of_nonneg_of_le _ _ summable_geometric_two
+  · intro x; split_ifs <;> positivity
+  · intro x; split_ifs
+    · exact le_refl _
+    · positivity
+
+lemma tsum_geomPos :
+    (∑' x : ℕ, if 1 ≤ x then (1 / 2 : ℝ) ^ x else 0) = 1 := by
+  have h := summable_geomPos.sum_add_tsum_nat_add 1
+  simp only [Finset.range_one, Finset.sum_singleton] at h
+  have h0 : (if 1 ≤ 0 then (1 / 2 : ℝ) ^ 0 else 0) = 0 := by norm_num
+  rw [h0, zero_add] at h
+  rw [← h]
+  have h2 : (∑' x : ℕ, if 1 ≤ x + 1 then (1 / 2 : ℝ) ^ (x + 1) else 0) =
+      (1 / 2 : ℝ) * ∑' x : ℕ, (1 / 2 : ℝ) ^ x := by
+    rw [← tsum_mul_left]
+    apply tsum_congr
+    intro x
+    rw [ite_eq_left (by omega), pow_succ']
+  rw [h2, tsum_geometric_two]
+  norm_num
+
+lemma summable_tupleWeight (k : ℕ) :
+    Summable (tupleWeight k) ∧ (∑' a : List ℕ, tupleWeight k a) = 1 := by
+  induction k with
+  | zero =>
+    constructor
+    · apply summable_of_ne_finset_zero (s := {[]})
+      intro a ha
+      simp only [Finset.mem_singleton] at ha
+      unfold tupleWeight
+      rw [ite_eq_right]
+      rintro ⟨hlen, -⟩
+      exact ha (List.length_eq_zero_iff.mp hlen)
+    · rw [tsum_eq_single []]
+      · unfold tupleWeight
+        simp
+      · intro a ha
+        unfold tupleWeight
+        rw [ite_eq_right]
+        rintro ⟨hlen, -⟩
+        exact ha (List.length_eq_zero_iff.mp hlen)
+  | succ k ih =>
+    set g : ℕ × List ℕ → ℝ := fun p =>
+      (if 1 ≤ p.1 then (1 / 2 : ℝ) ^ p.1 else 0) * tupleWeight k p.2 with hg
+    have hgpos : ∀ p : ℕ × List ℕ, g p ≠ 0 →
+        1 ≤ p.1 ∧ p.2.length = k ∧ (∀ x ∈ p.2, 1 ≤ x) := by
+      intro p hp
+      have h1 : (if 1 ≤ p.1 then (1 / 2 : ℝ) ^ p.1 else 0) ≠ 0 :=
+        fun h => hp (by show g p = 0; rw [hg]; simp only; rw [h, zero_mul])
+      have h2 : tupleWeight k p.2 ≠ 0 :=
+        fun h => hp (by show g p = 0; rw [hg]; simp only; rw [h, mul_zero])
+      refine ⟨?_, ?_, ?_⟩
+      · by_contra hcon
+        exact h1 (ite_eq_right hcon)
+      · by_contra hcon
+        apply h2
+        unfold tupleWeight
+        exact ite_eq_right (fun h => hcon h.1)
+      · by_contra hcon
+        apply h2
+        unfold tupleWeight
+        exact ite_eq_right (fun h => hcon h.2)
+    have hgsum : Summable g := by
+      apply summable_mul_of_summable_norm
+        (f := fun x : ℕ => if 1 ≤ x then (1 / 2 : ℝ) ^ x else 0)
+        (g := tupleWeight k)
+      · have heq : (fun x : ℕ => ‖if 1 ≤ x then (1 / 2 : ℝ) ^ x else 0‖) =
+            (fun x : ℕ => if 1 ≤ x then (1 / 2 : ℝ) ^ x else 0) := by
+          funext x
+          rw [Real.norm_eq_abs, abs_of_nonneg]
+          split_ifs <;> positivity
+        rw [heq]
+        exact summable_geomPos
+      · have heq : (fun a : List ℕ => ‖tupleWeight k a‖) = tupleWeight k := by
+          funext a
+          rw [Real.norm_eq_abs, abs_of_nonneg (tupleWeight_nonneg k a)]
+        rw [heq]
+        exact ih.1
+    have hi : Function.Injective
+        (fun p : Function.support g => p.1.1 :: p.1.2) := by
+      intro ⟨p, hp⟩ ⟨q, hq⟩ h
+      dsimp only at h
+      injection h with h1 h2
+      exact Subtype.ext (Prod.ext h1 h2)
+    have hf : Function.support (tupleWeight (k + 1)) ⊆
+        Set.range (fun p : Function.support g => p.1.1 :: p.1.2) := by
+      intro a ha
+      have hne : tupleWeight (k + 1) a ≠ 0 := ha
+      have hcond : a.length = k + 1 ∧ (∀ x ∈ a, 1 ≤ x) := by
+        by_contra hcon
+        exact hne (by unfold tupleWeight; exact ite_eq_right hcon)
+      obtain ⟨x, b, rfl⟩ : ∃ x b, a = x :: b := by
+        cases a with
+        | nil => simp at hcond
+        | cons x b => exact ⟨x, b, rfl⟩
+      have hx : 1 ≤ x := hcond.2 x (by simp)
+      have hb : b.length = k ∧ (∀ y ∈ b, 1 ≤ y) :=
+        ⟨by simpa using hcond.1, fun y hy => hcond.2 y (by simp [hy])⟩
+      have hgne : g (x, b) ≠ 0 := by
+        rw [hg]
+        simp only
+        rw [ite_eq_left hx]
+        unfold tupleWeight
+        rw [ite_eq_left hb]
+        positivity
+      exact ⟨⟨(x, b), hgne⟩, rfl⟩
+    have hfg : ∀ p : Function.support g,
+        tupleWeight (k + 1) (p.1.1 :: p.1.2) = g p.1 := by
+      intro ⟨p, hp⟩
+      obtain ⟨hx, hblen, hbpos⟩ := hgpos p hp
+      show tupleWeight (k + 1) (p.1 :: p.2) =
+        (if 1 ≤ p.1 then (1 / 2 : ℝ) ^ p.1 else 0) * tupleWeight k p.2
+      unfold tupleWeight
+      simp only [List.length_cons, List.sum_cons]
+      rw [ite_eq_left ⟨by omega, fun y hy => by
+        simp only [List.mem_cons] at hy
+        rcases hy with rfl | hy
+        · exact hx
+        · exact hbpos y hy⟩, ite_eq_left hx,
+        ite_eq_left ⟨hblen, hbpos⟩, pow_add]
+    constructor
+    · obtain ⟨s, hs⟩ := hgsum
+      exact ⟨s, (hasSum_iff_hasSum_of_ne_zero_bij
+        (fun p : Function.support g => p.1.1 :: p.1.2) hi hf hfg).mpr hs⟩
+    · rw [tsum_eq_tsum_of_ne_zero_bij
+        (fun p : Function.support g => p.1.1 :: p.1.2) hi hf hfg]
+      have hprod : (∑' p : ℕ × List ℕ, g p) =
+          (∑' x : ℕ, if 1 ≤ x then (1 / 2 : ℝ) ^ x else 0) *
+            (∑' b : List ℕ, tupleWeight k b) :=
+        (Summable.tsum_mul_tsum summable_geomPos ih.1 hgsum).symm
+      rw [hprod, tsum_geomPos, ih.2, mul_one]
+
+/-- Phase of tuple `a` at offset `(j, l)`:
+`∑_{s} ξ·3^{2j+s}·2^{-(l + a₁+…+a_{s+1})}`. -/
+noncomputable def phaseSum (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (a : List ℕ) : ZMod (3 ^ n) :=
+  ∑ s ∈ Finset.range a.length, ξ * ((3 : ZMod (3 ^ n)) ^ (2 * j + s) *
+    twoZPow n (-(l + ((a.take (s + 1)).sum : ℤ))))
+
+lemma phaseSum_zero_zero (n : ℕ) (ξ : ZMod (3 ^ n)) (a : List ℕ) :
+    phaseSum n ξ 0 0 a = ξ * syracVal a n := by
+  unfold phaseSum
+  rw [syracVal_eq_sum, Finset.mul_sum]
+  apply Finset.sum_congr rfl
+  intro s _
+  rw [show -(0 + ((a.take (s + 1)).sum : ℤ)) =
+      -(((a.take (s + 1)).sum : ℕ) : ℤ) by push_cast; ring,
+    twoZPow_neg_natCast]
+  ring
+
+/-- Paired character sum over positive length-`k` tuples at offset
+`(j, l)` with terminal functional `T`. -/
+noncomputable def listChar (n : ℕ) (ξ : ZMod (3 ^ n)) (k j : ℕ) (l : ℤ)
+    (T : ℤ → ℂ) : ℂ :=
+  ∑' a : List ℕ, if a.length = k ∧ (∀ x ∈ a, 1 ≤ x)
+    then (1 / 2 : ℂ) ^ a.sum * ZMod.stdAddChar (-(phaseSum n ξ j l a)) *
+      T (l + (a.sum : ℤ))
+    else 0
+
+lemma listChar_norm_le_one (n : ℕ) (ξ : ZMod (3 ^ n)) (k j : ℕ) (l : ℤ)
+    (T : ℤ → ℂ) (hT : ∀ l', ‖T l'‖ ≤ 1) :
+    ‖listChar n ξ k j l T‖ ≤ 1 := by
+  have hterm : ∀ a : List ℕ, ‖(if a.length = k ∧ (∀ x ∈ a, 1 ≤ x)
+      then (1 / 2 : ℂ) ^ a.sum * ZMod.stdAddChar (-(phaseSum n ξ j l a)) *
+        T (l + (a.sum : ℤ)) else 0)‖ ≤ tupleWeight k a := by
+    intro a
+    by_cases ha : a.length = k ∧ (∀ x ∈ a, 1 ≤ x)
+    · rw [ite_eq_left ha]
+      unfold tupleWeight
+      rw [ite_eq_left ha, norm_mul, norm_mul, AddChar.norm_apply, mul_one,
+        norm_pow]
+      have hhalf : ‖(1 / 2 : ℂ)‖ = 1 / 2 := by norm_num
+      rw [hhalf]
+      exact mul_le_of_le_one_right (by positivity) (hT _)
+    · rw [ite_eq_right ha, norm_zero]
+      exact tupleWeight_nonneg k a
+  have hsumnorm : Summable (fun a : List ℕ => ‖(if a.length = k ∧
+      (∀ x ∈ a, 1 ≤ x) then (1 / 2 : ℂ) ^ a.sum *
+        ZMod.stdAddChar (-(phaseSum n ξ j l a)) * T (l + (a.sum : ℤ))
+      else 0)‖) :=
+    Summable.of_nonneg_of_le (fun a => norm_nonneg _) hterm
+      (summable_tupleWeight k).1
+  calc ‖listChar n ξ k j l T‖
+      ≤ ∑' a : List ℕ, tupleWeight k a :=
+        le_trans (norm_tsum_le_tsum_norm hsumnorm)
+          (Summable.tsum_le_tsum hterm hsumnorm (summable_tupleWeight k).1)
+    _ = 1 := (summable_tupleWeight k).2
+
+lemma phaseSum_cons_cons (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (x y : ℕ) (a : List ℕ) :
+    phaseSum n ξ j l (x :: y :: a) =
+      pairPhase n ξ j l x (x + y) +
+        phaseSum n ξ (j + 1) (l + (x : ℤ) + (y : ℤ)) a := by
+  have htake : ∀ t : ℕ, ((x :: y :: a).take (t + 3)).sum =
+      x + y + (a.take (t + 1)).sum := by
+    intro t
+    show ((x :: y :: a).take (t + 2 + 1)).sum = x + y + (a.take (t + 1)).sum
+    simp only [List.take_succ_cons, List.sum_cons]
+    omega
+  unfold phaseSum pairPhase
+  simp only [List.length_cons]
+  rw [show a.length + 1 + 1 = (a.length + 1) + 1 from rfl,
+    Finset.sum_range_succ', Finset.sum_range_succ']
+  have hrest : (∑ t ∈ Finset.range a.length,
+      ξ * ((3 : ZMod (3 ^ n)) ^ (2 * j + (t + 1 + 1)) *
+        twoZPow n (-(l + (((x :: y :: a).take (t + 1 + 1 + 1)).sum : ℤ))))) =
+      ∑ t ∈ Finset.range a.length,
+        ξ * ((3 : ZMod (3 ^ n)) ^ (2 * (j + 1) + t) *
+          twoZPow n (-(l + (x : ℤ) + (y : ℤ) +
+            ((a.take (t + 1)).sum : ℤ)))) := by
+    apply Finset.sum_congr rfl
+    intro t _
+    rw [show t + 1 + 1 + 1 = t + 3 by omega, htake t]
+    congr 2
+    · congr 1
+      omega
+    · congr 1
+      push_cast
+      ring
+  rw [hrest]
+  simp only [List.take_succ_cons, List.sum_cons, List.take_zero, List.sum_nil,
+    Nat.cast_add, add_zero]
+  ring_nf
+
+lemma tsum_pair_group (F : ℕ → ℕ → ℂ)
+    (hF : Summable (Function.uncurry F)) :
+    (∑' x : ℕ, ∑' y : ℕ, F x y) =
+      ∑' b : ℕ, ∑ x ∈ Finset.range (b + 1), F x (b - x) := by
+  have hfiber : ∀ b : ℕ,
+      (∑' p : (fun p : ℕ × ℕ => p.1 + p.2) ⁻¹' {b},
+        Function.uncurry F p) =
+        ∑ x ∈ Finset.range (b + 1), F x (b - x) := by
+    intro b
+    set e : Fin (b + 1) ≃ (fun p : ℕ × ℕ => p.1 + p.2) ⁻¹' {b} :=
+      { toFun := fun i => ⟨(i.val, b - i.val), by
+          simp only [Set.mem_preimage, Set.mem_singleton_iff]
+          omega⟩
+        invFun := fun p => ⟨p.1.1, by
+          have h := p.2
+          simp only [Set.mem_preimage, Set.mem_singleton_iff] at h
+          omega⟩
+        left_inv := fun i => by ext; simp
+        right_inv := fun p => by
+          have h := p.2
+          simp only [Set.mem_preimage, Set.mem_singleton_iff] at h
+          ext <;> simp
+          omega }
+    rw [← Equiv.tsum_eq e (fun p => Function.uncurry F p), tsum_fintype]
+    have hcong : (∑ i : Fin (b + 1), Function.uncurry F ↑(e i)) =
+        ∑ i : Fin (b + 1), F i.val (b - i.val) :=
+      Finset.sum_congr rfl (fun i _ => rfl)
+    rw [hcong]
+    exact Fin.sum_univ_eq_sum_range (fun x => F x (b - x)) (b + 1)
+  have h2 := (hF.hasSum.tsum_fiberwise (fun p : ℕ × ℕ => p.1 + p.2)).tsum_eq
+  rw [tsum_congr hfiber] at h2
+  rw [h2]
+  exact (Summable.tsum_prod hF).symm
+
+/-- Triple integrand for peeling one pair `(x, y)` off a tuple. -/
+noncomputable def peelG (n : ℕ) (ξ : ZMod (3 ^ n)) (k j : ℕ) (l : ℤ)
+    (T : ℤ → ℂ) : ℕ × ℕ × List ℕ → ℂ := fun p =>
+  if 1 ≤ p.1 ∧ 1 ≤ p.2.1 ∧ p.2.2.length = k ∧ (∀ x ∈ p.2.2, 1 ≤ x)
+  then (1 / 2 : ℂ) ^ (p.1 + p.2.1 + p.2.2.sum) *
+    ZMod.stdAddChar (-(pairPhase n ξ j l p.1 (p.1 + p.2.1) +
+      phaseSum n ξ (j + 1) (l + (p.1 : ℤ) + (p.2.1 : ℤ)) p.2.2)) *
+    T (l + (p.1 : ℤ) + (p.2.1 : ℤ) + (p.2.2.sum : ℤ))
+  else 0
+
+lemma summable_peelG (n : ℕ) (ξ : ZMod (3 ^ n)) (k j : ℕ) (l : ℤ)
+    (T : ℤ → ℂ) (hT : ∀ l', ‖T l'‖ ≤ 1) :
+    Summable (peelG n ξ k j l T) := by
+  have hprod : Summable (fun p : ℕ × ℕ × List ℕ =>
+      (1 / 2 : ℝ) ^ p.1 * ((1 / 2 : ℝ) ^ p.2.1 * tupleWeight k p.2.2)) := by
+    apply summable_mul_of_summable_norm
+      (f := fun x : ℕ => (1 / 2 : ℝ) ^ x)
+      (g := fun q : ℕ × List ℕ => (1 / 2 : ℝ) ^ q.1 * tupleWeight k q.2)
+    · have heq : (fun x : ℕ => ‖(1 / 2 : ℝ) ^ x‖) =
+          (fun x : ℕ => (1 / 2 : ℝ) ^ x) := by
+        funext x
+        rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+      rw [heq]
+      exact summable_geometric_two
+    · have heq : (fun q : ℕ × List ℕ =>
+          ‖(1 / 2 : ℝ) ^ q.1 * tupleWeight k q.2‖) =
+          (fun q : ℕ × List ℕ => (1 / 2 : ℝ) ^ q.1 * tupleWeight k q.2) := by
+        funext q
+        rw [Real.norm_eq_abs, abs_of_nonneg
+          (mul_nonneg (by positivity) (tupleWeight_nonneg k q.2))]
+      rw [heq]
+      apply summable_mul_of_summable_norm
+        (f := fun x : ℕ => (1 / 2 : ℝ) ^ x) (g := tupleWeight k)
+      · have heq2 : (fun x : ℕ => ‖(1 / 2 : ℝ) ^ x‖) =
+            (fun x : ℕ => (1 / 2 : ℝ) ^ x) := by
+          funext x
+          rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+        rw [heq2]
+        exact summable_geometric_two
+      · have heq2 : (fun a : List ℕ => ‖tupleWeight k a‖) = tupleWeight k := by
+          funext a
+          rw [Real.norm_eq_abs, abs_of_nonneg (tupleWeight_nonneg k a)]
+        rw [heq2]
+        exact (summable_tupleWeight k).1
+  apply Summable.of_norm_bounded hprod
+  intro p
+  unfold peelG
+  by_cases hp : 1 ≤ p.1 ∧ 1 ≤ p.2.1 ∧ p.2.2.length = k ∧
+      (∀ x ∈ p.2.2, 1 ≤ x)
+  · rw [ite_eq_left hp, norm_mul, norm_mul, AddChar.norm_apply, mul_one,
+      norm_pow]
+    have hhalf : ‖(1 / 2 : ℂ)‖ = 1 / 2 := by norm_num
+    rw [hhalf]
+    have htw : tupleWeight k p.2.2 = (1 / 2 : ℝ) ^ p.2.2.sum := by
+      unfold tupleWeight
+      exact ite_eq_left ⟨hp.2.2.1, hp.2.2.2⟩
+    rw [htw, pow_add, pow_add]
+    have hnn : (0 : ℝ) ≤ (1 / 2) ^ p.1 * ((1 / 2) ^ p.2.1 *
+        (1 / 2) ^ p.2.2.sum) := by positivity
+    calc (1 / 2 : ℝ) ^ p.1 * (1 / 2) ^ p.2.1 * (1 / 2) ^ p.2.2.sum *
+          ‖T (l + (p.1 : ℤ) + (p.2.1 : ℤ) + (p.2.2.sum : ℤ))‖
+        ≤ ((1 / 2 : ℝ) ^ p.1 * (1 / 2) ^ p.2.1 * (1 / 2) ^ p.2.2.sum) * 1 :=
+          mul_le_mul_of_nonneg_left (hT _)
+            (mul_nonneg (mul_nonneg (pow_nonneg (show (0 : ℝ) ≤ 1 / 2 by norm_num) _)
+              (pow_nonneg (show (0 : ℝ) ≤ 1 / 2 by norm_num) _)) (pow_nonneg (show (0 : ℝ) ≤ 1 / 2 by norm_num) _))
+      _ = (1 / 2 : ℝ) ^ p.1 * ((1 / 2) ^ p.2.1 * (1 / 2) ^ p.2.2.sum) := by
+          ring
+  · rw [ite_eq_right hp, norm_zero]
+    exact mul_nonneg (by positivity)
+      (mul_nonneg (by positivity) (tupleWeight_nonneg k p.2.2))
+
+lemma listChar_term_cons_cons (n : ℕ) (ξ : ZMod (3 ^ n)) (k j : ℕ) (l : ℤ)
+    (T : ℤ → ℂ) (x y : ℕ) (b : List ℕ) :
+    (if (x :: y :: b).length = k + 2 ∧ (∀ z ∈ x :: y :: b, 1 ≤ z)
+     then (1 / 2 : ℂ) ^ (x :: y :: b).sum *
+       ZMod.stdAddChar (-(phaseSum n ξ j l (x :: y :: b))) *
+       T (l + ((x :: y :: b).sum : ℤ)) else 0) =
+    peelG n ξ k j l T (x, y, b) := by
+  by_cases hcond : 1 ≤ x ∧ 1 ≤ y ∧ b.length = k ∧ (∀ z ∈ b, 1 ≤ z)
+  · obtain ⟨hx, hy, hblen, hbpos⟩ := hcond
+    have hL : (x :: y :: b).length = k + 2 ∧ (∀ z ∈ x :: y :: b, 1 ≤ z) := by
+      refine ⟨by simp [hblen], fun z hz => ?_⟩
+      simp only [List.mem_cons] at hz
+      rcases hz with rfl | rfl | hz
+      · exact hx
+      · exact hy
+      · exact hbpos z hz
+    rw [ite_eq_left hL]
+    unfold peelG
+    dsimp only
+    rw [ite_eq_left ⟨hx, hy, hblen, hbpos⟩, phaseSum_cons_cons]
+    simp only [List.sum_cons]
+    rw [show x + (y + b.sum) = x + y + b.sum by omega, neg_add,
+      AddChar.map_add_eq_mul]
+    have hTarg : l + ((x + y + b.sum : ℕ) : ℤ) =
+        l + (x : ℤ) + (y : ℤ) + (b.sum : ℤ) := by push_cast; ring
+    rw [hTarg]
+  · unfold peelG
+    dsimp only
+    rw [ite_eq_right hcond, ite_eq_right]
+    rintro ⟨hlen, hpos⟩
+    apply hcond
+    refine ⟨hpos x (by simp), hpos y (by simp), ?_,
+      fun z hz => hpos z (by simp [hz])⟩
+    simp only [List.length_cons] at hlen
+    omega
+
+lemma listChar_peel_pair (n : ℕ) (ξ : ZMod (3 ^ n)) (k j : ℕ) (l : ℤ)
+    (T : ℤ → ℂ) (hT : ∀ l', ‖T l'‖ ≤ 1) :
+    listChar n ξ (k + 2) j l T = ∑' x : ℕ, ∑' y : ℕ,
+      if 1 ≤ x ∧ 1 ≤ y
+      then (1 / 2 : ℂ) ^ (x + y) *
+        ZMod.stdAddChar (-(pairPhase n ξ j l x (x + y))) *
+        listChar n ξ k (j + 1) (l + (x : ℤ) + (y : ℤ)) T
+      else 0 := by
+  have hi : Function.Injective
+      (fun p : Function.support (peelG n ξ k j l T) =>
+        p.1.1 :: p.1.2.1 :: p.1.2.2) := by
+    intro ⟨p, hp⟩ ⟨q, hq⟩ h
+    dsimp only at h
+    injection h with h1 h2
+    injection h2 with h3 h4
+    exact Subtype.ext (Prod.ext h1 (Prod.ext h3 h4))
+  have hf : Function.support (fun a : List ℕ =>
+        if a.length = k + 2 ∧ (∀ z ∈ a, 1 ≤ z)
+        then (1 / 2 : ℂ) ^ a.sum *
+          ZMod.stdAddChar (-(phaseSum n ξ j l a)) * T (l + (a.sum : ℤ))
+        else 0) ⊆
+      Set.range (fun p : Function.support (peelG n ξ k j l T) =>
+        p.1.1 :: p.1.2.1 :: p.1.2.2) := by
+    intro a ha
+    have hne : (if a.length = k + 2 ∧ (∀ z ∈ a, 1 ≤ z)
+        then (1 / 2 : ℂ) ^ a.sum *
+          ZMod.stdAddChar (-(phaseSum n ξ j l a)) * T (l + (a.sum : ℤ))
+        else 0) ≠ 0 := ha
+    have hcond : a.length = k + 2 ∧ (∀ z ∈ a, 1 ≤ z) := by
+      by_contra hcon
+      exact hne (ite_eq_right hcon)
+    obtain ⟨x, y, b, rfl⟩ : ∃ x y b, a = x :: y :: b := by
+      cases a with
+      | nil => simp at hcond
+      | cons x a =>
+        cases a with
+        | nil => simp at hcond
+        | cons y b => exact ⟨x, y, b, rfl⟩
+    refine ⟨⟨(x, y, b), ?_⟩, rfl⟩
+    show peelG n ξ k j l T (x, y, b) ≠ 0
+    rw [← listChar_term_cons_cons n ξ k j l T x y b]
+    exact hne
+  have hfg : ∀ p : Function.support (peelG n ξ k j l T),
+      (if (p.1.1 :: p.1.2.1 :: p.1.2.2).length = k + 2 ∧
+          (∀ z ∈ p.1.1 :: p.1.2.1 :: p.1.2.2, 1 ≤ z)
+       then (1 / 2 : ℂ) ^ (p.1.1 :: p.1.2.1 :: p.1.2.2).sum *
+         ZMod.stdAddChar (-(phaseSum n ξ j l (p.1.1 :: p.1.2.1 :: p.1.2.2))) *
+         T (l + ((p.1.1 :: p.1.2.1 :: p.1.2.2).sum : ℤ)) else 0) =
+      peelG n ξ k j l T p.1 := by
+    intro ⟨p, hp⟩
+    obtain ⟨x, y, b⟩ := p
+    exact listChar_term_cons_cons n ξ k j l T x y b
+  have hbij : listChar n ξ (k + 2) j l T =
+      ∑' p : ℕ × ℕ × List ℕ, peelG n ξ k j l T p :=
+    tsum_eq_tsum_of_ne_zero_bij
+      (fun p : Function.support (peelG n ξ k j l T) =>
+        p.1.1 :: p.1.2.1 :: p.1.2.2) hi hf hfg
+  have hinner : ∀ x y : ℕ, (∑' b : List ℕ, peelG n ξ k j l T (x, y, b)) =
+      if 1 ≤ x ∧ 1 ≤ y
+      then (1 / 2 : ℂ) ^ (x + y) *
+        ZMod.stdAddChar (-(pairPhase n ξ j l x (x + y))) *
+        listChar n ξ k (j + 1) (l + (x : ℤ) + (y : ℤ)) T
+      else 0 := by
+    intro x y
+    by_cases hxy : 1 ≤ x ∧ 1 ≤ y
+    · rw [ite_eq_left hxy]
+      unfold listChar
+      rw [← tsum_mul_left]
+      apply tsum_congr
+      intro b
+      by_cases hb : b.length = k ∧ (∀ z ∈ b, 1 ≤ z)
+      · unfold peelG
+        dsimp only
+        rw [ite_eq_left ⟨hxy.1, hxy.2, hb.1, hb.2⟩, ite_eq_left hb,
+          pow_add, neg_add, AddChar.map_add_eq_mul]
+        ring
+      · unfold peelG
+        dsimp only
+        rw [ite_eq_right (fun h => hb ⟨h.2.2.1, h.2.2.2⟩), ite_eq_right hb,
+          mul_zero]
+    · rw [ite_eq_right hxy]
+      rw [tsum_congr (g := fun _ : List ℕ => (0 : ℂ)) (fun b => by
+        unfold peelG
+        dsimp only
+        exact ite_eq_right (fun h => hxy ⟨h.1, h.2.1⟩)), tsum_zero]
+  rw [hbij, Summable.tsum_prod (summable_peelG n ξ k j l T hT)]
+  apply tsum_congr
+  intro x
+  rw [Summable.tsum_prod ((summable_peelG n ξ k j l T hT).prod_factor x)]
+  exact tsum_congr (fun y => hinner x y)
+
+lemma summable_uncurry_of_norm_le (G : ℕ → ℕ → ℂ)
+    (hG : ∀ x y, ‖G x y‖ ≤ (1 / 2 : ℝ) ^ x * (1 / 2 : ℝ) ^ y) :
+    Summable (Function.uncurry G) := by
+  have hprod : Summable (fun p : ℕ × ℕ =>
+      (1 / 2 : ℝ) ^ p.1 * (1 / 2 : ℝ) ^ p.2) := by
+    apply summable_mul_of_summable_norm
+      (f := fun x : ℕ => (1 / 2 : ℝ) ^ x)
+      (g := fun x : ℕ => (1 / 2 : ℝ) ^ x) <;>
+    · have heq : (fun x : ℕ => ‖(1 / 2 : ℝ) ^ x‖) =
+          (fun x : ℕ => (1 / 2 : ℝ) ^ x) := by
+        funext x
+        rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+      rw [heq]
+      exact summable_geometric_two
+  exact Summable.of_norm_bounded hprod (fun p => hG p.1 p.2)
+
+lemma pairInner_eq_range_sum (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : ℤ)
+    (b : ℕ) : (∑ x ∈ Finset.range (b + 1),
+      if 1 ≤ x ∧ 1 ≤ b - x
+      then (1 / 2 : ℂ) ^ b * ZMod.stdAddChar (-(pairPhase n ξ j l x b))
+      else 0) = pairInner n ξ j l b := by
+  have hsub : Finset.Icc 1 (b - 1) ⊆ Finset.range (b + 1) := by
+    intro x hx
+    rw [Finset.mem_Icc] at hx
+    rw [Finset.mem_range]
+    omega
+  have hf : ∀ x ∈ Finset.range (b + 1), x ∉ Finset.Icc 1 (b - 1) →
+      (if 1 ≤ x ∧ 1 ≤ b - x
+       then (1 / 2 : ℂ) ^ b * ZMod.stdAddChar (-(pairPhase n ξ j l x b))
+       else 0) = 0 := by
+    intro x hx hxIcc
+    rw [Finset.mem_range] at hx
+    rw [Finset.mem_Icc] at hxIcc
+    apply ite_eq_right
+    rintro ⟨hx1, hx2⟩
+    exact hxIcc ⟨hx1, by omega⟩
+  unfold pairInner
+  rw [← Finset.sum_subset hsub hf]
+  apply Finset.sum_congr rfl
+  intro x hx
+  rw [Finset.mem_Icc] at hx
+  exact ite_eq_left ⟨hx.1, by omega⟩
+
+lemma listChar_eq_pairPhi (n : ℕ) (ξ : ZMod (3 ^ n)) (T : ℤ → ℂ)
+    (hT : ∀ l', ‖T l'‖ ≤ 1) : ∀ (m r j : ℕ) (l : ℤ),
+    listChar n ξ (2 * m + r) j l T =
+      pairPhi n ξ m j l (fun l' => listChar n ξ r (j + m) l' T) := by
+  intro m
+  induction m with
+  | zero =>
+    intro r j l
+    simp only [Nat.mul_zero, Nat.zero_add, add_zero]
+    rfl
+  | succ m ih =>
+    intro r j l
+    have hT' : ∀ l', ‖listChar n ξ r (j + (m + 1)) l' T‖ ≤ 1 :=
+      fun l' => listChar_norm_le_one n ξ r _ l' T hT
+    set F : ℕ → ℕ → ℂ := fun x y =>
+      if 1 ≤ x ∧ 1 ≤ y
+      then (1 / 2 : ℂ) ^ (x + y) *
+        ZMod.stdAddChar (-(pairPhase n ξ j l x (x + y))) *
+        pairPhi n ξ m (j + 1) (l + (x : ℤ) + (y : ℤ))
+          (fun l' => listChar n ξ r (j + (m + 1)) l' T)
+      else 0 with hFdef
+    have hFsum : Summable (Function.uncurry F) := by
+      apply summable_uncurry_of_norm_le
+      intro x y
+      rw [hFdef]
+      dsimp only
+      by_cases hxy : 1 ≤ x ∧ 1 ≤ y
+      · rw [ite_eq_left hxy, norm_mul, norm_mul, AddChar.norm_apply, mul_one,
+          norm_pow]
+        have hhalf : ‖(1 / 2 : ℂ)‖ = 1 / 2 := by norm_num
+        rw [hhalf, pow_add]
+        have hphi : ‖pairPhi n ξ m (j + 1) (l + (x : ℤ) + (y : ℤ))
+            (fun l' => listChar n ξ r (j + (m + 1)) l' T)‖ ≤ 1 :=
+          le_trans (pairPhi_norm_le n ξ _ hT' m (j + 1) _)
+            (psiGain_le_one n ξ m _ _)
+        calc (1 / 2 : ℝ) ^ x * (1 / 2) ^ y *
+              ‖pairPhi n ξ m (j + 1) (l + (x : ℤ) + (y : ℤ))
+                (fun l' => listChar n ξ r (j + (m + 1)) l' T)‖
+            ≤ ((1 / 2 : ℝ) ^ x * (1 / 2) ^ y) * 1 :=
+              mul_le_mul_of_nonneg_left hphi
+                (mul_nonneg (pow_nonneg (show (0 : ℝ) ≤ 1 / 2 by norm_num) _)
+                  (pow_nonneg (show (0 : ℝ) ≤ 1 / 2 by norm_num) _))
+          _ = (1 / 2 : ℝ) ^ x * (1 / 2) ^ y := mul_one _
+      · rw [ite_eq_right hxy, norm_zero]
+        exact mul_nonneg (pow_nonneg (show (0 : ℝ) ≤ 1 / 2 by norm_num) _)
+          (pow_nonneg (show (0 : ℝ) ≤ 1 / 2 by norm_num) _)
+    have hpeel : listChar n ξ (2 * (m + 1) + r) j l T =
+        ∑' x : ℕ, ∑' y : ℕ, F x y := by
+      rw [show 2 * (m + 1) + r = (2 * m + r) + 2 by omega,
+        listChar_peel_pair n ξ (2 * m + r) j l T hT]
+      apply tsum_congr
+      intro x
+      apply tsum_congr
+      intro y
+      rw [hFdef]
+      dsimp only
+      by_cases hxy : 1 ≤ x ∧ 1 ≤ y
+      · rw [ite_eq_left hxy, ite_eq_left hxy,
+          ih r (j + 1) (l + (x : ℤ) + (y : ℤ)),
+          show j + 1 + m = j + (m + 1) by omega]
+      · rw [ite_eq_right hxy, ite_eq_right hxy]
+    rw [hpeel, tsum_pair_group F hFsum]
+    apply tsum_congr
+    intro b
+    have hterm : ∀ x ∈ Finset.range (b + 1), F x (b - x) =
+        (if 1 ≤ x ∧ 1 ≤ b - x
+         then (1 / 2 : ℂ) ^ b *
+           ZMod.stdAddChar (-(pairPhase n ξ j l x b)) else 0) *
+        pairPhi n ξ m (j + 1) (l + (b : ℤ))
+          (fun l' => listChar n ξ r (j + (m + 1)) l' T) := by
+      intro x hx
+      rw [Finset.mem_range] at hx
+      have hxb : x + (b - x) = b := by omega
+      rw [hFdef]
+      dsimp only
+      by_cases hcond : 1 ≤ x ∧ 1 ≤ b - x
+      · rw [ite_eq_left hcond, ite_eq_left hcond, hxb]
+        have harg : l + (x : ℤ) + ((b - x : ℕ) : ℤ) = l + (b : ℤ) := by
+          rw [Nat.cast_sub (by omega : x ≤ b)]
+          ring
+        rw [harg]
+      · rw [ite_eq_right hcond, ite_eq_right hcond, zero_mul]
+    rw [Finset.sum_congr rfl hterm, ← Finset.sum_mul,
+      pairInner_eq_range_sum]
+
+theorem norm_syracChar_le_psiGain (n : ℕ) (ξ : ZMod (3 ^ n)) :
+    ‖syracChar n ξ‖ ≤ psiGain n ξ (n / 2) 0 0 := by
+  have hT : ∀ l' : ℤ, ‖(fun _ : ℤ => (1 : ℂ)) l'‖ ≤ 1 := by
+    intro l'
+    simp
+  have hsyrac : syracChar n ξ = listChar n ξ n 0 0 (fun _ => 1) := by
+    unfold syracChar listChar
+    apply tsum_congr
+    intro a
+    by_cases ha : a.length = n ∧ (∀ x ∈ a, 1 ≤ x)
+    · rw [ite_eq_left ha, ite_eq_left ha, phaseSum_zero_zero, mul_one]
+    · rw [ite_eq_right ha, ite_eq_right ha]
+  have hdecomp := listChar_eq_pairPhi n ξ (fun _ => 1) hT (n / 2) (n % 2) 0 0
+  rw [show 2 * (n / 2) + n % 2 = n from Nat.div_add_mod n 2] at hdecomp
+  rw [hsyrac, hdecomp]
+  exact pairPhi_norm_le n ξ _
+    (fun l' => listChar_norm_le_one n ξ (n % 2) _ l' _ hT) (n / 2) 0 0
+
+
 /-- Proposition 7.1 (key Fourier decay estimate, §7 — Slice 3 target).
 Statement byte-identical to the one formerly in `Collatz.TaoMixing`. -/
 theorem prop_7_1 :
     ∀ A : ℝ, 0 < A → ∃ C : ℝ, ∀ n : ℕ, 1 ≤ n → ∀ ξ : ZMod (3 ^ n),
       ξ.val % 3 ≠ 0 → ‖syracChar n ξ‖ ≤ C * (n : ℝ) ^ (-A) := by
-  sorry
+  intro A hA
+  obtain ⟨C, hC⟩ := prop_7_3 A hA
+  refine ⟨C, fun n _ ξ hξ => ?_⟩
+  refine le_trans (norm_syracChar_le_psiGain n ξ) ?_
+  refine le_trans (psiGain_le_holdExp_Q n ξ (n / 2) 0 0 (Nat.zero_add _)) ?_
+  simpa only [zero_add] using hC n ξ hξ
+
 
 /-- Proposition 1.17 (decay of the characteristic function).
 Statement byte-identical to the one formerly in `Collatz.TaoMixing`. -/
