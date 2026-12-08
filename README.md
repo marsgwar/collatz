@@ -6,7 +6,7 @@ Lean 4 with Mathlib.
 The principal result is a complete formalization of Tao's theorem [1]: for
 every $f : \mathbb{N} \to \mathbb{R}$ with $f(N) \to \infty$ as $N \to \infty$,
 almost all positive integers $N$ — in the sense of logarithmic density —
-satisfy $\mathrm{Col}_{\min}(N) < f(N)$, where
+satisfy $\mathrm{Col}_{\min}(N) \lt f(N)$, where
 $\mathrm{Col}_{\min}(N)$ is the minimum of the orbit
 $N, \mathrm{Col}(N), \mathrm{Col}^2(N), \ldots$ and $\mathrm{Col}(N) = 3N+1$ for $N$ odd and $\mathrm{Col}(N) = N/2$ for $N$
 even. In particular, for almost all $N$ the orbit attains a value below
@@ -34,14 +34,14 @@ The compressed map $C(n) = n/2$ for $n$ even, $C(n) = (3n+1)/2$ for $n$ odd,
 and the parity vector of its first $m$ iterates.
 
 - `C_mod_step` - congruence mod $2^{k+1}$ steps down to congruence mod $2^k$.
-- `C_iter_parity_eq` - congruence mod $2^m$ determines the parity at each step $i < m$.
+- `C_iter_parity_eq` - congruence mod $2^m$ determines the parity at each step $i \lt m$.
 - `parityVec_bijective` - the parity-vector map $\mathbb{Z}/2^m\mathbb{Z} \to (\mathrm{Fin}\ m \to \mathrm{Bool})$ is bijective.
 
 **Part 1B - Terras's affine formula.**
 
 - `oddCount` - number of odd iterates among the first $m$ steps from $r$.
 - `C_iter_affine` - $C^m(2^m q + r) = 3^{\mathrm{oddCount}\ m\ r} q + C^m(r)$ (Terras, 1976).
-- `terras_contraction` - if $3^{\mathrm{oddCount}\ m\ r} < 2^m$, the iterate contracts for large enough $q$.
+- `terras_contraction` - if $3^{\mathrm{oddCount}\ m\ r} \lt 2^m$, the iterate contracts for large enough $q$.
 
 **Part 2 - Accelerated Syracuse map and the trailing-ones lemma.**
 With $T(n) = (3n+1)/2^{v_2(3n+1)}$:
@@ -54,15 +54,15 @@ The set of positive integers with finite stopping time has natural density 1 (Te
 
 - `parityVec_bijective` - the $k$-step parity-vector map on $\mathrm{Fin}\ (2^k)$ is bijective (transferred from Part 1).
 - `card_residues_with_oddSteps` - exactly $\binom{k}{c}$ residues below $2^k$ have $c$ odd steps.
-- `affine_drop_implies_stopping` - if $3^{\mathrm{oddSteps}\ k\ r} < 2^k$ and $8^k \le n$, then $n$ has finite stopping time.
+- `affine_drop_implies_stopping` - if $3^{\mathrm{oddSteps}\ k\ r} \lt 2^k$ and $8^k \le n$, then $n$ has finite stopping time.
 - `contracting_parity_density_tendsto_one` - the proportion of contracting parity vectors tends to 1.
 - `terras_density_theorem` - the set $\{n : \text{HasFiniteStoppingTime}\ n\}$ has natural density 1.
 
 **Part 4 - Stopping-time distribution** ([`Collatz/TerrasDistribution.lean`](Collatz/TerrasDistribution.lean)).
 For each fixed $k$, the exact density of the integers whose $k$-th iterate drops.
 
-- `drop_iff_of_large` - past the threshold $8^k$, $T^k n < n$ iff the residue mod $2^k$ is contracting.
-- `drop_density` - the set $\{n : T^k n < n\}$ has natural density $\mathrm{contractingCount}\ k / 2^k$.
+- `drop_iff_of_large` - past the threshold $8^k$, $T^k n \lt n$ iff the residue mod $2^k$ is contracting.
+- `drop_density` - the set $\{n : T^k n \lt n\}$ has natural density $\mathrm{contractingCount}\ k / 2^k$.
 - `drop_density_tendsto_one` - the per-$k$ densities tend to 1.
 
 **Part 5 - The 2-adic Collatz conjugacy** ([`Collatz/TwoAdic.lean`](Collatz/TwoAdic.lean)).
@@ -82,7 +82,7 @@ $c = 1/5$; Proposition 1.9 with $C = 5$, $c = 1/5$.
 
 - `syr_iterate_formula` - $\mathrm{Syr}^n(N) = 3^n 2^{-|a|} N + F_n(a)$ (equation (1.7) of [1]).
 - `syrValList_eq_iff_pos` - the valuation is the unique *positive* tuple $a$ with $\mathrm{Aff}_a(N)$ odd (Lemma 2.1; positivity is essential — without it the statement is false, e.g. $N = 1$, $n = 2$, $a = [1,0]$ gives $\mathrm{Aff}_a(1) = 7$ odd while the valuation is $[2,2]$).
-- `count_syrValList` - each positive tuple $a$ with $|a| < n'$ occurs for exactly $2^{n'-1-|a|}$ odd residues mod $2^{n'}$.
+- `count_syrValList` - each positive tuple $a$ with $|a| \lt n'$ occurs for exactly $2^{n'-1-|a|}$ odd residues mod $2^{n'}$.
 - `syrValList_tail` - only an exponentially small fraction of residues have $|a^{(n)}(N)| \ge n'$ (Lemma 4.1).
 - `prop_1_9` - Proposition 1.9 of [1].
 
@@ -151,8 +151,8 @@ formalized in the equivalent form of Definition 1.2 of [1]: the log-uniform
 probability over $[1,x]$ tends to $1$ as $x \to \infty$.
 
 - `thm_3_1_syr` / `thm_3_1_col` - $\mathbb{P}(\min\text{-orbit value} > N_0) \le C(\log N_0)^{-c}$, uniformly in $N_0, x \ge 2$ (Theorem 3.1).
-- `thm_1_6` - $\mathrm{Syr}_{\min}(N) < f(N)$ for almost all odd $N$, any $f \to \infty$.
-- `thm_1_3` - $\mathrm{Col}_{\min}(N) < f(N)$ for almost all $N$, any $f \to \infty$.
+- `thm_1_6` - $\mathrm{Syr}_{\min}(N) \lt f(N)$ for almost all odd $N$, any $f \to \infty$.
+- `thm_1_3` - $\mathrm{Col}_{\min}(N) \lt f(N)$ for almost all $N$, any $f \to \infty$.
 
 ## Remarks
 
