@@ -37848,12 +37848,2551 @@ theorem prop_1_17 :
   rw [fourierCoeff_eq_syracChar]
   exact hC n hn ξ hξ
 
+/-! ### Proposition 1.14 (narrow regime) helpers (proved in scratch_114n.lean, transplanted 2026-12-07) -/
+
+lemma offsetNum_append (x y : List ℕ) :
+    offsetNum (x ++ y)
+      = 3 ^ y.length * offsetNum x + 2 ^ x.sum * offsetNum y := by
+  have hdrop : ∀ i : ℕ, (x.drop i).sum ≤ x.sum := by
+    intro i
+    have h := congrArg List.sum (List.take_append_drop i x)
+    rw [List.sum_append] at h
+    omega
+  unfold offsetNum
+  rw [List.length_append, List.sum_append, Finset.sum_range_add]
+  congr 1
+  · rw [Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro i hi
+    rw [Finset.mem_range] at hi
+    have h1 : x.length + y.length - 1 - i = y.length + (x.length - 1 - i) := by
+      omega
+    have h2 : x.sum + y.sum - ((x ++ y).drop i).sum
+        = x.sum - (x.drop i).sum := by
+      rw [List.drop_append_of_le_length (le_of_lt hi), List.sum_append]
+      have := hdrop i
+      omega
+    rw [h1, h2, pow_add]
+    ring
+  · rw [Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro k hk
+    rw [Finset.mem_range] at hk
+    have h1 : x.length + y.length - 1 - (x.length + k)
+        = y.length - 1 - k := by omega
+    have h2 : x.sum + y.sum - ((x ++ y).drop (x.length + k)).sum
+        = x.sum + (y.sum - (y.drop k).sum) := by
+      rw [List.drop_append,
+        List.drop_eq_nil_of_le (by omega : x.length ≤ x.length + k),
+        Nat.add_sub_cancel_left, List.nil_append]
+      have hle : (y.drop k).sum ≤ y.sum := by
+        have h := congrArg List.sum (List.take_append_drop k y)
+        rw [List.sum_append] at h
+        omega
+      omega
+    rw [h1, h2, pow_add]
+    ring
+
+lemma syracVal_append (p t : List ℕ) (n : ℕ) :
+    syracVal (p ++ t) n
+      = syracVal p n
+        + (3 : ZMod (3 ^ n)) ^ p.length * (invTwo n) ^ p.sum
+          * syracVal t n := by
+  have h2 : (2 : ZMod (3 ^ n)) ^ t.sum * (invTwo n) ^ t.sum = 1 := by
+    rw [← mul_pow, two_mul_invTwo, one_pow]
+  unfold syracVal
+  rw [List.reverse_append, offsetNum_append, List.length_reverse,
+    List.sum_reverse, List.sum_append, pow_add]
+  push_cast
+  linear_combination
+    ((offsetNum p.reverse : ZMod (3 ^ n)) * (invTwo n) ^ p.sum) * h2
+
+lemma stdAddChar_three_pow_mul {N j : ℕ} (hj : j ≤ N) (z : ZMod (3 ^ N)) :
+    ZMod.stdAddChar ((3 : ZMod (3 ^ N)) ^ j * z)
+      = ZMod.stdAddChar
+          (ZMod.castHom (pow_dvd_pow 3 (Nat.sub_le N j)) (ZMod (3 ^ (N - j))) z) := by
+  set a := z.val with ha
+  have hz : z = (a : ZMod (3 ^ N)) := (ZMod.natCast_zmod_val z).symm
+  have hL : (3 : ZMod (3 ^ N)) ^ j * z
+      = (((3 ^ j * a : ℕ) : ℤ) : ZMod (3 ^ N)) := by
+    rw [hz]
+    push_cast
+    ring
+  have hR : ZMod.castHom (pow_dvd_pow 3 (Nat.sub_le N j)) (ZMod (3 ^ (N - j))) z
+      = ((z.val : ℤ) : ZMod (3 ^ (N - j))) := by
+    conv_lhs => rw [← ZMod.natCast_zmod_val z]
+    rw [map_natCast, Int.cast_natCast]
+  rw [hL, hR, ZMod.stdAddChar_coe, ZMod.stdAddChar_coe]
+  have hN : (3 : ℂ) ^ N = (3 : ℂ) ^ j * (3 : ℂ) ^ (N - j) := by
+    rw [← pow_add, Nat.add_sub_cancel' hj]
+  have hj0 : (3 : ℂ) ^ j ≠ 0 := pow_ne_zero _ (by norm_num)
+  have hm0 : (3 : ℂ) ^ (N - j) ≠ 0 := pow_ne_zero _ (by norm_num)
+  congr 1
+  push_cast
+  rw [hN]
+  field_simp
+  ring
+
+lemma geom_tail :
+    Summable (fun x : ℕ => if 1 ≤ x then (1 / 2 : ℝ) ^ x else 0)
+      ∧ (∑' x : ℕ, (if 1 ≤ x then (1 / 2 : ℝ) ^ x else 0)) = 1 := by
+  have hsum : Summable (fun x : ℕ => if 1 ≤ x then (1 / 2 : ℝ) ^ x else 0) := by
+    apply Summable.of_norm_bounded summable_geometric_two
+    intro x
+    by_cases hx : 1 ≤ x
+    · rw [ite_eq_left hx, Real.norm_eq_abs,
+        abs_of_nonneg (by positivity)]
+    · rw [ite_eq_right hx, norm_zero]
+      positivity
+  refine ⟨hsum, ?_⟩
+  have hshift : Summable (fun b : ℕ => (1 / 2 : ℝ) ^ (b + 1)) :=
+    (summable_nat_add_iff 1).mpr summable_geometric_two
+  have h1 : (∑' x : ℕ, (if 1 ≤ x then (1 / 2 : ℝ) ^ x else 0))
+      = ∑' b : ℕ, (1 / 2 : ℝ) ^ (b + 1) := by
+    rw [tsum_eq_zero_add' (f := fun x : ℕ =>
+      if 1 ≤ x then (1 / 2 : ℝ) ^ x else 0) ?_]
+    · rw [ite_eq_right (by norm_num : ¬ (1 : ℕ) ≤ 0), zero_add]
+      exact tsum_congr (fun b => ite_eq_left (Nat.le_add_left 1 b))
+    · have heq : (fun b : ℕ =>
+          if 1 ≤ b + 1 then (1 / 2 : ℝ) ^ (b + 1) else 0)
+          = fun b : ℕ => (1 / 2 : ℝ) ^ (b + 1) :=
+        funext (fun b => ite_eq_left (Nat.le_add_left 1 b))
+      rw [heq]; exact hshift
+  have h2 := tsum_eq_zero_add' (f := fun x : ℕ => (1 / 2 : ℝ) ^ x) hshift
+  rw [tsum_geometric_two] at h2
+  simp only [pow_zero] at h2
+  rw [h1]
+  linarith
+
+lemma tupleWeight_mass (m : ℕ) :
+    Summable (fun a : List ℕ =>
+      if a.length = m ∧ (∀ x ∈ a, 1 ≤ x) then (1 / 2 : ℝ) ^ a.sum else 0)
+    ∧ (∑' a : List ℕ,
+        if a.length = m ∧ (∀ x ∈ a, 1 ≤ x) then (1 / 2 : ℝ) ^ a.sum
+        else 0) = 1 := by
+  induction m with
+  | zero =>
+    have hzero : ∀ b : List ℕ, b ≠ [] →
+        (if b.length = 0 ∧ (∀ x ∈ b, 1 ≤ x) then (1 / 2 : ℝ) ^ b.sum
+          else 0) = 0 := by
+      intro b hb
+      rw [ite_eq_right]
+      rintro ⟨h, -⟩
+      apply hb
+      cases b with
+      | nil => rfl
+      | cons x t => simp at h
+    constructor
+    · exact summable_of_ne_finset_zero (s := {[]})
+        (fun b hb => hzero b (by simpa using hb))
+    · rw [tsum_eq_single [] hzero]
+      simp
+  | succ m ih =>
+    set f : ℕ → ℝ := fun x => if 1 ≤ x then (1 / 2 : ℝ) ^ x else 0
+      with hf_def
+    set w : List ℕ → ℝ := fun a =>
+      if a.length = m ∧ (∀ x ∈ a, 1 ≤ x) then (1 / 2 : ℝ) ^ a.sum else 0
+      with hw_def
+    set w' : List ℕ → ℝ := fun a =>
+      if a.length = m + 1 ∧ (∀ x ∈ a, 1 ≤ x) then (1 / 2 : ℝ) ^ a.sum
+      else 0 with hw'_def
+    set g : ℕ × List ℕ → ℝ := fun q => f q.1 * w q.2 with hg_def
+    have hf : Summable f := geom_tail.1
+    have hf_tsum : (∑' x : ℕ, f x) = 1 := geom_tail.2
+    have hw : Summable w := ih.1
+    have hw_tsum : (∑' a : List ℕ, w a) = 1 := ih.2
+    have hfn : (fun x => ‖f x‖) = f := by
+      funext x
+      rw [hf_def]
+      dsimp only
+      by_cases hx : 1 ≤ x
+      · rw [ite_eq_left hx, Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+      · rw [ite_eq_right hx, norm_zero]
+    have hwn : (fun a => ‖w a‖) = w := by
+      funext a
+      rw [hw_def]
+      dsimp only
+      by_cases ha : a.length = m ∧ (∀ x ∈ a, 1 ≤ x)
+      · rw [ite_eq_left ha, Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+      · rw [ite_eq_right ha, norm_zero]
+    have hsum_g : Summable g :=
+      summable_mul_of_summable_norm (f := f) (g := w)
+        (by rwa [hfn]) (by rwa [hwn])
+    set i : Function.support g → List ℕ :=
+      fun q => q.1.1 :: q.1.2 with hi_def
+    have hi : Function.Injective i := by
+      intro ⟨⟨x, a⟩, hx⟩ ⟨⟨y, b⟩, hy⟩ h
+      simp only [hi_def] at h
+      injection h with h1 h2
+      subst h1; subst h2
+      rfl
+    have hsup : Function.support w' ⊆ Set.range i := by
+      intro a ha
+      have hcond : a.length = m + 1 ∧ (∀ x ∈ a, 1 ≤ x) := by
+        by_contra hc
+        apply ha
+        rw [hw'_def]
+        dsimp only
+        exact ite_eq_right hc
+      obtain ⟨x, t, rfl⟩ := List.exists_cons_of_ne_nil (l := a) (by
+        intro hnil
+        rw [hnil] at hcond
+        simp at hcond)
+      have hx : 1 ≤ x := hcond.2 x (by simp)
+      have ht : t.length = m ∧ (∀ y ∈ t, 1 ≤ y) :=
+        ⟨by simpa using hcond.1,
+          fun y hy => hcond.2 y (List.mem_cons_of_mem x hy)⟩
+      refine ⟨⟨⟨x, t⟩, ?_⟩, rfl⟩
+      show g (x, t) ≠ 0
+      rw [hg_def, hf_def, hw_def]
+      dsimp only
+      exact mul_ne_zero
+        (by rw [ite_eq_left hx]; positivity)
+        (by rw [ite_eq_left ht]; positivity)
+    have hfg : ∀ q : Function.support g, w' (i q) = g q.1 := by
+      intro ⟨⟨x, a⟩, h⟩
+      have hfx : f x ≠ 0 := by
+        intro hc
+        apply h
+        show g (x, a) = 0
+        rw [hg_def]
+        dsimp only
+        rw [hc, zero_mul]
+      have hwa : w a ≠ 0 := by
+        intro hc
+        apply h
+        show g (x, a) = 0
+        rw [hg_def]
+        dsimp only
+        rw [hc, mul_zero]
+      have hx : 1 ≤ x := by
+        by_contra hc
+        apply hfx
+        rw [hf_def]
+        dsimp only
+        exact ite_eq_right hc
+      have ha : a.length = m ∧ (∀ y ∈ a, 1 ≤ y) := by
+        by_contra hc
+        apply hwa
+        rw [hw_def]
+        dsimp only
+        exact ite_eq_right hc
+      have hpos : ∀ y ∈ x :: a, 1 ≤ y := by
+        intro y hy
+        rw [List.mem_cons] at hy
+        rcases hy with rfl | hy
+        · exact hx
+        · exact ha.2 y hy
+      show w' (x :: a) = g (x, a)
+      rw [hw'_def, hg_def, hf_def, hw_def]
+      dsimp only
+      rw [ite_eq_left ⟨by simp [ha.1], hpos⟩, ite_eq_left hx,
+        ite_eq_left ha, List.sum_cons, pow_add]
+    have htsum : (∑' a : List ℕ, w' a) = ∑' q : ℕ × List ℕ, g q :=
+      tsum_eq_tsum_of_ne_zero_bij i hi hsup hfg
+    have hsum_w' : Summable w' := by
+      obtain ⟨s, hs⟩ := hsum_g
+      exact ⟨s, (hasSum_iff_hasSum_of_ne_zero_bij i hi hsup hfg).mpr hs⟩
+    refine ⟨hsum_w', ?_⟩
+    rw [htsum]
+    have hprod := (Summable.tsum_mul_tsum hf hw hsum_g).symm
+    rw [hf_tsum, hw_tsum, mul_one] at hprod
+    exact hprod
+
+lemma syracChar_level {N j : ℕ} (hj : j ≤ N) (u : ZMod (3 ^ N)) :
+    syracChar N ((3 : ZMod (3 ^ N)) ^ j * u)
+      = syracChar (N - j)
+          (ZMod.castHom (pow_dvd_pow 3 (Nat.sub_le N j))
+            (ZMod (3 ^ (N - j))) u) := by
+  unfold syracChar
+  set A : List ℕ → ℂ := fun p =>
+    if p.length = N - j ∧ (∀ x ∈ p, 1 ≤ x)
+    then (1 / 2 : ℂ) ^ p.sum * ZMod.stdAddChar
+      (-(ZMod.castHom (pow_dvd_pow 3 (Nat.sub_le N j))
+          (ZMod (3 ^ (N - j))) u * syracVal p (N - j)))
+    else 0 with hA_def
+  set B : List ℕ → ℂ := fun t =>
+    if t.length = j ∧ (∀ x ∈ t, 1 ≤ x) then (1 / 2 : ℂ) ^ t.sum else 0
+    with hB_def
+  set F : List ℕ × List ℕ → ℂ := fun q => A q.1 * B q.2 with hF_def
+  set termN : List ℕ → ℂ := fun a =>
+    if a.length = N ∧ (∀ x ∈ a, 1 ≤ x)
+    then (1 / 2 : ℂ) ^ a.sum
+      * ZMod.stdAddChar (-(((3 : ZMod (3 ^ N)) ^ j * u) * syracVal a N))
+    else 0 with htermN_def
+  have hchar_norm : ∀ {m : ℕ} (z : ZMod (3 ^ m)),
+      ‖ZMod.stdAddChar z‖ = 1 := by
+    intro m z
+    rw [ZMod.stdAddChar_apply]
+    exact Circle.norm_coe _
+  have hchar_ne : ∀ {m : ℕ} (z : ZMod (3 ^ m)),
+      ZMod.stdAddChar z ≠ 0 := by
+    intro m z hc
+    have h1 := hchar_norm z
+    rw [hc, norm_zero] at h1
+    exact one_ne_zero h1.symm
+  have h3N : (3 : ZMod (3 ^ N)) ^ N = 0 := by
+    have h : (3 : ZMod (3 ^ N)) ^ N = ((3 ^ N : ℕ) : ZMod (3 ^ N)) := by
+      push_cast
+      ring
+    rw [h, ZMod.natCast_self]
+  have hpoint : ∀ p t : List ℕ,
+      p.length = N - j → (∀ x ∈ p, 1 ≤ x) →
+      t.length = j → (∀ x ∈ t, 1 ≤ x) →
+      termN (p ++ t) = A p * B t := by
+    intro p t hplen hppos htlen htpos
+    have hξ : ((3 : ZMod (3 ^ N)) ^ j * u) * syracVal (p ++ t) N
+        = (3 : ZMod (3 ^ N)) ^ j * (u * syracVal p N) := by
+      have hpow : (3 : ZMod (3 ^ N)) ^ j * (3 : ZMod (3 ^ N)) ^ (N - j)
+          = 0 := by
+        rw [← pow_add, Nat.add_sub_cancel' hj]
+        exact h3N
+      rw [syracVal_append, hplen]
+      linear_combination
+        (u * (invTwo N) ^ p.sum * syracVal t N) * hpow
+    have hchar : ZMod.stdAddChar
+          (-(((3 : ZMod (3 ^ N)) ^ j * u) * syracVal (p ++ t) N))
+        = ZMod.stdAddChar
+            (-(ZMod.castHom (pow_dvd_pow 3 (Nat.sub_le N j))
+                (ZMod (3 ^ (N - j))) u * syracVal p (N - j))) := by
+      rw [hξ, show -((3 : ZMod (3 ^ N)) ^ j * (u * syracVal p N))
+          = (3 : ZMod (3 ^ N)) ^ j * (-(u * syracVal p N)) by ring,
+        stdAddChar_three_pow_mul hj, map_neg, map_mul,
+        syracVal_proj p (Nat.sub_le N j)]
+    have hcond : (p ++ t).length = N ∧ (∀ x ∈ p ++ t, 1 ≤ x) := by
+      refine ⟨by rw [List.length_append, hplen, htlen,
+        Nat.sub_add_cancel hj], ?_⟩
+      intro x hx
+      rw [List.mem_append] at hx
+      rcases hx with hx | hx
+      · exact hppos x hx
+      · exact htpos x hx
+    rw [htermN_def, hA_def, hB_def]
+    dsimp only
+    rw [ite_eq_left hcond, ite_eq_left ⟨hplen, hppos⟩,
+      ite_eq_left ⟨htlen, htpos⟩, hchar, List.sum_append, pow_add]
+    ring
+  have hboundA : ∀ p : List ℕ, ‖A p‖ ≤
+      (if p.length = N - j ∧ (∀ x ∈ p, 1 ≤ x)
+        then (1 / 2 : ℝ) ^ p.sum else 0) := by
+    intro p
+    rw [hA_def]
+    dsimp only
+    by_cases hp : p.length = N - j ∧ (∀ x ∈ p, 1 ≤ x)
+    · rw [ite_eq_left hp, ite_eq_left hp, norm_mul, hchar_norm, mul_one,
+        norm_pow]
+      norm_num
+    · rw [ite_eq_right hp, ite_eq_right hp, norm_zero]
+  have hA_sum : Summable A :=
+    Summable.of_norm_bounded (tupleWeight_mass (N - j)).1 hboundA
+  have hB_eq : B = fun t : List ℕ =>
+      ((if t.length = j ∧ (∀ x ∈ t, 1 ≤ x)
+        then (1 / 2 : ℝ) ^ t.sum else 0 : ℝ) : ℂ) := by
+    funext t
+    rw [hB_def]
+    dsimp only
+    by_cases ht : t.length = j ∧ (∀ x ∈ t, 1 ≤ x)
+    · rw [ite_eq_left ht, ite_eq_left ht]
+      push_cast
+      ring
+    · rw [ite_eq_right ht, ite_eq_right ht, Complex.ofReal_zero]
+  have hB_sum : Summable B := by
+    rw [hB_eq]
+    exact Complex.summable_ofReal.mpr (tupleWeight_mass j).1
+  have hB_tsum : (∑' t : List ℕ, B t) = 1 := by
+    rw [hB_eq, ← Complex.ofReal_tsum, (tupleWeight_mass j).2,
+      Complex.ofReal_one]
+  have hAnorm_sum : Summable (fun p => ‖A p‖) :=
+    Summable.of_norm_bounded (tupleWeight_mass (N - j)).1 (fun p => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (norm_nonneg _)]
+      exact hboundA p)
+  have hBnorm_sum : Summable (fun t => ‖B t‖) := by
+    have heq : (fun t => ‖B t‖) = fun t : List ℕ =>
+        if t.length = j ∧ (∀ x ∈ t, 1 ≤ x)
+        then (1 / 2 : ℝ) ^ t.sum else 0 := by
+      funext t
+      rw [hB_eq]
+      dsimp only
+      rw [Complex.norm_real, Real.norm_eq_abs]
+      by_cases ht : t.length = j ∧ (∀ x ∈ t, 1 ≤ x)
+      · rw [ite_eq_left ht, abs_of_nonneg (by positivity)]
+      · rw [ite_eq_right ht, abs_zero]
+    rw [heq]
+    exact (tupleWeight_mass j).1
+  have hF_sum : Summable F :=
+    summable_mul_of_summable_norm hAnorm_sum hBnorm_sum
+  have hcond_of_A : ∀ p : List ℕ, A p ≠ 0 →
+      p.length = N - j ∧ (∀ x ∈ p, 1 ≤ x) := by
+    intro p hp
+    by_contra hc
+    apply hp
+    rw [hA_def]
+    dsimp only
+    exact ite_eq_right hc
+  have hcond_of_B : ∀ t : List ℕ, B t ≠ 0 →
+      t.length = j ∧ (∀ x ∈ t, 1 ≤ x) := by
+    intro t ht
+    by_contra hc
+    apply ht
+    rw [hB_def]
+    dsimp only
+    exact ite_eq_right hc
+  have hcond_of_F : ∀ p t : List ℕ, F (p, t) ≠ 0 →
+      (p.length = N - j ∧ (∀ x ∈ p, 1 ≤ x))
+        ∧ (t.length = j ∧ (∀ x ∈ t, 1 ≤ x)) := by
+    intro p t h
+    have hAp : A p ≠ 0 := by
+      intro hc
+      apply h
+      show F (p, t) = 0
+      rw [hF_def]
+      dsimp only
+      rw [hc, zero_mul]
+    have hBt : B t ≠ 0 := by
+      intro hc
+      apply h
+      show F (p, t) = 0
+      rw [hF_def]
+      dsimp only
+      rw [hc, mul_zero]
+    exact ⟨hcond_of_A p hAp, hcond_of_B t hBt⟩
+  set i : Function.support F → List ℕ :=
+    fun q => q.1.1 ++ q.1.2 with hi_def
+  have hi : Function.Injective i := by
+    intro ⟨⟨p, t⟩, h⟩ ⟨⟨p', t'⟩, h'⟩ heq
+    simp only [hi_def] at heq
+    have hlen : p.length = p'.length := by
+      rw [(hcond_of_F p t h).1.1, (hcond_of_F p' t' h').1.1]
+    obtain ⟨rfl, rfl⟩ := List.append_inj heq hlen
+    rfl
+  have hsup : Function.support termN ⊆ Set.range i := by
+    intro a ha
+    have hcond : a.length = N ∧ (∀ x ∈ a, 1 ≤ x) := by
+      by_contra hc
+      apply ha
+      rw [htermN_def]
+      dsimp only
+      exact ite_eq_right hc
+    have hplen : (a.take (N - j)).length = N - j := by
+      rw [List.length_take, hcond.1]
+      omega
+    have htlen : (a.drop (N - j)).length = j := by
+      rw [List.length_drop, hcond.1]
+      omega
+    have hppos : ∀ x ∈ a.take (N - j), 1 ≤ x :=
+      fun x hx => hcond.2 x (List.mem_of_mem_take hx)
+    have htpos : ∀ x ∈ a.drop (N - j), 1 ≤ x :=
+      fun x hx => hcond.2 x (List.mem_of_mem_drop hx)
+    have hFne : F (a.take (N - j), a.drop (N - j)) ≠ 0 := by
+      rw [hF_def, hA_def, hB_def]
+      dsimp only
+      rw [ite_eq_left ⟨hplen, hppos⟩, ite_eq_left ⟨htlen, htpos⟩]
+      exact mul_ne_zero
+        (mul_ne_zero (pow_ne_zero _ (by norm_num)) (hchar_ne _))
+        (pow_ne_zero _ (by norm_num))
+    exact ⟨⟨⟨a.take (N - j), a.drop (N - j)⟩, hFne⟩,
+      List.take_append_drop (N - j) a⟩
+  have hfg : ∀ q : Function.support F, termN (i q) = F q.1 := by
+    intro ⟨⟨p, t⟩, h⟩
+    obtain ⟨⟨hplen, hppos⟩, ⟨htlen, htpos⟩⟩ := hcond_of_F p t h
+    show termN (p ++ t) = F (p, t)
+    rw [hF_def]
+    dsimp only
+    exact hpoint p t hplen hppos htlen htpos
+  have htsum : (∑' a : List ℕ, termN a)
+      = ∑' q : List ℕ × List ℕ, F q :=
+    tsum_eq_tsum_of_ne_zero_bij i hi hsup hfg
+  have hprod := (Summable.tsum_mul_tsum hA_sum hB_sum hF_sum).symm
+  rw [hB_tsum, mul_one] at hprod
+  rw [htsum, hprod]
+
+
+lemma osc_add_le {m n : ℕ} (c d : ZMod (3 ^ n) → ℝ) :
+    osc m n (fun Y => c Y + d Y) ≤ osc m n c + osc m n d := by
+  unfold osc
+  rw [← Finset.sum_add_distrib]
+  apply Finset.sum_le_sum
+  intro Y _
+  have h : (c Y + d Y) - (1 / 3 : ℝ) ^ (n - m) *
+        ∑ Y' ∈ Finset.univ.filter (fun Y' => Y'.val % 3 ^ m = Y.val % 3 ^ m),
+          (c Y' + d Y')
+      = (c Y - (1 / 3 : ℝ) ^ (n - m) *
+          ∑ Y' ∈ Finset.univ.filter (fun Y' => Y'.val % 3 ^ m = Y.val % 3 ^ m), c Y')
+        + (d Y - (1 / 3 : ℝ) ^ (n - m) *
+          ∑ Y' ∈ Finset.univ.filter (fun Y' => Y'.val % 3 ^ m = Y.val % 3 ^ m), d Y') := by
+    rw [Finset.sum_add_distrib]; ring
+  rw [h]
+  exact abs_add_le _ _
+
+lemma osc_le_two_mul_sum {m n : ℕ} (c : ZMod (3 ^ n) → ℝ)
+    (hnn : ∀ Y, 0 ≤ c Y) : osc m n c ≤ 2 * ∑ Y, c Y := by
+  set S := ∑ Y, c Y with hSdef
+  by_cases hS : S = 0
+  · have hc : ∀ Y, c Y = 0 := by
+      intro Y
+      exact (Finset.sum_eq_zero_iff_of_nonneg (fun Y _ => hnn Y)).mp hS Y
+        (Finset.mem_univ Y)
+    unfold osc
+    simp [hc, hS]
+  · have hSpos : 0 < S :=
+      lt_of_le_of_ne (Finset.sum_nonneg fun Y _ => hnn Y) (Ne.symm hS)
+    have h := osc_le_two (m := m) (n := n) (fun Y => c Y / S)
+      (fun Y => div_nonneg (hnn Y) hSpos.le)
+      (by rw [← Finset.sum_div]; exact div_self hS)
+    have hosc : osc m n c = S * osc m n (fun Y => c Y / S) := by
+      unfold osc
+      rw [Finset.mul_sum]
+      apply Finset.sum_congr rfl
+      intro Y _
+      have hdev : c Y - (1 / 3 : ℝ) ^ (n - m) *
+            ∑ Y' ∈ Finset.univ.filter (fun Y' => Y'.val % 3 ^ m = Y.val % 3 ^ m), c Y'
+          = S * (c Y / S - (1 / 3 : ℝ) ^ (n - m) *
+            ∑ Y' ∈ Finset.univ.filter (fun Y' => Y'.val % 3 ^ m = Y.val % 3 ^ m),
+              c Y' / S) := by
+        rw [← Finset.sum_div]; field_simp
+      rw [hdev, abs_mul, abs_of_pos hSpos]
+    rw [hosc]
+    nlinarith [h, hSpos.le]
+
+
+lemma osc_sq_le {m n : ℕ} (hmn : m ≤ n) (c : ZMod (3 ^ n) → ℝ) :
+    (osc m n c) ^ 2 ≤ ∑ ξ ∈ Finset.univ.filter
+        (fun ξ : ZMod (3 ^ n) => ¬ (3 ^ (n - m) ∣ ξ.val)),
+      ‖ZMod.dft (fun Y => (c Y : ℂ)) ξ‖ ^ 2 := by
+  have hcs := Finset.sum_mul_sq_le_sq_mul_sq (Finset.univ)
+    (fun _ : ZMod (3 ^ n) => (1 : ℝ))
+    (fun Y => |c Y - (1 / 3 : ℝ) ^ (n - m) *
+      ∑ Y' ∈ Finset.univ.filter (fun Y' => Y'.val % 3 ^ m = Y.val % 3 ^ m), c Y'|)
+  simp only [one_mul, one_pow, Finset.sum_const, Finset.card_univ, ZMod.card,
+    nsmul_eq_mul, mul_one] at hcs
+  have hnorm : ∀ Y : ZMod (3 ^ n),
+      |c Y - (1 / 3 : ℝ) ^ (n - m) *
+          ∑ Y' ∈ Finset.univ.filter (fun Y' => Y'.val % 3 ^ m = Y.val % 3 ^ m),
+            c Y'| ^ 2
+        = ‖(c Y : ℂ) - (1 / 3 : ℂ) ^ (n - m) *
+          ∑ Y' ∈ Finset.univ.filter (fun Y' => Y'.val % 3 ^ m = Y.val % 3 ^ m),
+            (c Y' : ℂ)‖ ^ 2 := by
+    intro Y
+    have hcast : ((c Y - (1 / 3 : ℝ) ^ (n - m) *
+          ∑ Y' ∈ Finset.univ.filter (fun Y' => Y'.val % 3 ^ m = Y.val % 3 ^ m),
+            c Y' : ℝ) : ℂ)
+        = (c Y : ℂ) - (1 / 3 : ℂ) ^ (n - m) *
+          ∑ Y' ∈ Finset.univ.filter (fun Y' => Y'.val % 3 ^ m = Y.val % 3 ^ m),
+            (c Y' : ℂ) := by
+      push_cast; ring
+    rw [← hcast, Complex.norm_real, Real.norm_eq_abs]
+  have hplan := plancherel_osc hmn (fun Y => (c Y : ℂ))
+  unfold osc
+  calc (∑ Y : ZMod (3 ^ n), |c Y - (1 / 3 : ℝ) ^ (n - m) *
+          ∑ Y' ∈ Finset.univ.filter (fun Y' => Y'.val % 3 ^ m = Y.val % 3 ^ m),
+            c Y'|) ^ 2
+      ≤ (3 : ℝ) ^ n * ∑ Y : ZMod (3 ^ n),
+          |c Y - (1 / 3 : ℝ) ^ (n - m) *
+            ∑ Y' ∈ Finset.univ.filter (fun Y' => Y'.val % 3 ^ m = Y.val % 3 ^ m),
+              c Y'| ^ 2 := by
+        convert hcs using 2; push_cast; ring
+    _ = (3 : ℝ) ^ n * ∑ Y : ZMod (3 ^ n),
+          ‖(c Y : ℂ) - (1 / 3 : ℂ) ^ (n - m) *
+            ∑ Y' ∈ Finset.univ.filter (fun Y' => Y'.val % 3 ^ m = Y.val % 3 ^ m),
+              (c Y' : ℂ)‖ ^ 2 := by
+        congr 1
+        exact Finset.sum_congr rfl fun Y _ => hnorm Y
+    _ = ∑ ξ ∈ Finset.univ.filter
+          (fun ξ : ZMod (3 ^ n) => ¬ (3 ^ (n - m) ∣ ξ.val)),
+        ‖ZMod.dft (fun Y => (c Y : ℂ)) ξ‖ ^ 2 := hplan
+
+
+lemma osc_nonneg {m n : ℕ} (c : ZMod (3 ^ n) → ℝ) : 0 ≤ osc m n c := by
+  unfold osc
+  exact Finset.sum_nonneg fun Y _ => abs_nonneg _
+
+noncomputable def gPiece (C T : ℝ) (n k l : ℕ) (Y : ZMod (3^n)) : ℝ :=
+  ∑' a : List ℕ, if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ goodPrefix C n k a ∧
+      ((a.take k).sum : ℝ) ≤ T ∧ (a.take (k+1)).sum = l ∧ T < (l : ℝ) ∧ syracVal a n = Y
+    then (1/2 : ℝ)^a.sum else 0
+
+noncomputable def lowProbB (C T : ℝ) (n k l : ℕ) (Y : ZMod (3^n)) : ℝ :=
+  ∑' p : List ℕ, if p.length = k+1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧
+      ((p.take k).sum : ℝ) ≤ T ∧ p.sum = l ∧ syracVal p n = Y
+    then (1/2 : ℝ)^l else 0
+
+noncomputable def lowFourierB (C T : ℝ) (n k l : ℕ) (ξ : ZMod (3^n)) : ℂ :=
+  ∑' p : List ℕ, if p.length = k+1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p ∧
+      ((p.take k).sum : ℝ) ≤ T ∧ p.sum = l
+    then ((1/2 : ℂ)^l) * ZMod.stdAddChar (-(ξ * syracVal p n)) else 0
+
+lemma stdAddChar_norm_one {m : ℕ} (z : ZMod (3 ^ m)) :
+    ‖ZMod.stdAddChar z‖ = 1 := by
+  rw [ZMod.stdAddChar_apply]
+  exact Circle.norm_coe _
+
+lemma summable_of_tupleWeight_bound {α : Type*} [NormedAddCommGroup α]
+    [CompleteSpace α]
+    {m : ℕ} {f : List ℕ → α}
+    (h : ∀ a, ‖f a‖ ≤ if a.length = m ∧ (∀ x ∈ a, 1 ≤ x)
+      then (1 / 2 : ℝ) ^ a.sum else 0) :
+    Summable f ∧ Summable (fun a => ‖f a‖) :=
+  ⟨Summable.of_norm_bounded (tupleWeight_mass m).1 h,
+    Summable.of_norm_bounded (tupleWeight_mass m).1 (fun a => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (norm_nonneg _)]
+      exact h a)⟩
+
+lemma tsum_append_mul {α : Type*} [NormedRing α] [CompleteSpace α]
+    {m₁ m₂ : ℕ} {A B term : List ℕ → α}
+    (hA : Summable A) (hB : Summable B)
+    (hAn : Summable fun p => ‖A p‖) (hBn : Summable fun t => ‖B t‖)
+    (hlenA : ∀ p, A p ≠ 0 → p.length = m₁)
+    (hlenB : ∀ t, B t ≠ 0 → t.length = m₂)
+    (hlenTerm : ∀ a, term a ≠ 0 → a.length = m₁ + m₂)
+    (hpoint : ∀ p t, p.length = m₁ → t.length = m₂ →
+      term (p ++ t) = A p * B t) :
+    (∑' a : List ℕ, term a) = (∑' p : List ℕ, A p) * (∑' t : List ℕ, B t) := by
+  set F : List ℕ × List ℕ → α := fun q => A q.1 * B q.2 with hF_def
+  have hF_sum : Summable F := summable_mul_of_summable_norm hAn hBn
+  have hneA : ∀ p t, F (p, t) ≠ 0 → A p ≠ 0 :=
+    fun p t h hc => h (by rw [hF_def]; dsimp only; rw [hc, zero_mul])
+  have hneB : ∀ p t, F (p, t) ≠ 0 → B t ≠ 0 :=
+    fun p t h hc => h (by rw [hF_def]; dsimp only; rw [hc, mul_zero])
+  set i : Function.support F → List ℕ := fun q => q.1.1 ++ q.1.2 with hi_def
+  have hi : Function.Injective i := by
+    intro ⟨⟨p, t⟩, h⟩ ⟨⟨p', t'⟩, h'⟩ heq
+    simp only [hi_def] at heq
+    have hlen : p.length = p'.length := by
+      rw [hlenA p (hneA p t h), hlenA p' (hneA p' t' h')]
+    obtain ⟨rfl, rfl⟩ := List.append_inj heq hlen
+    rfl
+  have hsup : Function.support term ⊆ Set.range i := by
+    intro a ha
+    have halen : a.length = m₁ + m₂ := hlenTerm a ha
+    have hplen : (a.take m₁).length = m₁ := by
+      rw [List.length_take, halen]; omega
+    have htlen : (a.drop m₁).length = m₂ := by
+      rw [List.length_drop, halen]; omega
+    have hFne : F (a.take m₁, a.drop m₁) ≠ 0 := by
+      rw [hF_def]; dsimp only
+      rw [← hpoint _ _ hplen htlen, List.take_append_drop]
+      exact ha
+    exact ⟨⟨⟨a.take m₁, a.drop m₁⟩, hFne⟩, List.take_append_drop m₁ a⟩
+  have hfg : ∀ q : Function.support F, term (i q) = F q.1 := by
+    intro ⟨⟨p, t⟩, h⟩
+    show term (p ++ t) = F (p, t)
+    rw [hF_def]; dsimp only
+    exact hpoint p t (hlenA p (hneA p t h)) (hlenB t (hneB p t h))
+  have htsum : (∑' a : List ℕ, term a) = ∑' q : List ℕ × List ℕ, F q :=
+    tsum_eq_tsum_of_ne_zero_bij i hi hsup hfg
+  rw [htsum, ← Summable.tsum_mul_tsum hA hB hF_sum]
+
+lemma intervalSum_take_prefix (u : List ℕ) {k i j : ℕ}
+    (hij : i < j) (hj : j ≤ k + 1) :
+    intervalSum u (i + 1) j = intervalSum (u.take (k + 1)) (i + 1) j := by
+  have e1 : i + 1 - 1 = i := by omega
+  have e2 : j - (i + 1) + 1 = j - i := by omega
+  unfold intervalSum
+  rw [e1, e2, List.drop_take, List.take_take,
+    show min (j - i) (k + 1 - i) = j - i by omega]
+
+lemma goodPrefix_take_iff {C : ℝ} {n k : ℕ} (u : List ℕ) :
+    goodPrefix C n k u ↔ goodPrefix C n k (u.take (k + 1)) := by
+  constructor <;> intro h i j hi hij hj
+  · have h' := h i j hi hij hj
+    rwa [intervalSum_take_prefix u hij hj] at h'
+  · have h' := h i j hi hij hj
+    rwa [intervalSum_take_prefix u hij hj]
+
+lemma goodPrefix_append_iff {C : ℝ} {n k : ℕ} {p t : List ℕ}
+    (hp : p.length = k + 1) :
+    goodPrefix C n k (p ++ t) ↔ goodPrefix C n k p := by
+  have htake : (p ++ t).take (k + 1) = p := by
+    rw [List.take_append_of_le_length (by omega)]
+    exact List.take_of_length_le (by omega)
+  rw [goodPrefix_take_iff, htake]
+
+lemma castHom_invTwo {m n : ℕ} (hmn : m ≤ n) :
+    ZMod.castHom (pow_dvd_pow 3 hmn) (ZMod (3 ^ m)) (invTwo n)
+      = invTwo m := by
+  have h1 : (2 : ZMod (3 ^ m)) *
+      ZMod.castHom (pow_dvd_pow 3 hmn) (ZMod (3 ^ m)) (invTwo n) = 1 := by
+    rw [← map_ofNat (ZMod.castHom (pow_dvd_pow 3 hmn) (ZMod (3 ^ m))) 2,
+      ← map_mul, two_mul_invTwo, map_one]
+  have h2 : (2 : ZMod (3 ^ m)) * invTwo m = 1 := two_mul_invTwo m
+  calc ZMod.castHom (pow_dvd_pow 3 hmn) (ZMod (3 ^ m)) (invTwo n)
+      = ((2 : ZMod (3 ^ m)) * invTwo m) *
+          ZMod.castHom (pow_dvd_pow 3 hmn) (ZMod (3 ^ m)) (invTwo n) := by
+        rw [h2, one_mul]
+    _ = ((2 : ZMod (3 ^ m)) *
+          ZMod.castHom (pow_dvd_pow 3 hmn) (ZMod (3 ^ m)) (invTwo n))
+          * invTwo m := by ring
+    _ = invTwo m := by rw [h1, one_mul]
+
+lemma parseval_dft {n : ℕ} (g : ZMod (3^n) → ℂ) :
+    ∑ ξ : ZMod (3^n), ‖ZMod.dft g ξ‖^2
+      = (3:ℝ)^n * ∑ Y : ZMod (3^n), ‖g Y‖^2 := by
+  have h1 : ∀ t : ZMod (3 ^ n),
+      (∑ i : ZMod (3 ^ n), ZMod.stdAddChar (t * i))
+        = if t = 0 then ((3 ^ n : ℕ) : ℂ) else 0 := by
+    intro t
+    split_ifs with ht
+    · simp only [ht, zero_mul, AddChar.map_zero_eq_one, Finset.sum_const,
+        Finset.card_univ, ZMod.card, nsmul_eq_mul, mul_one]
+    · exact AddChar.sum_eq_zero_of_ne_one
+        (ZMod.isPrimitive_stdAddChar (3 ^ n) ht)
+  have hbil : ∀ Φ Ψ : ZMod (3 ^ n) → ℂ,
+      (∑ ξ : ZMod (3 ^ n), ZMod.dft Φ ξ * ZMod.dft Ψ (-ξ))
+        = ((3 ^ n : ℕ) : ℂ) * ∑ j : ZMod (3 ^ n), Φ j * Ψ j := by
+    intro Φ Ψ
+    calc (∑ ξ : ZMod (3 ^ n), ZMod.dft Φ ξ * ZMod.dft Ψ (-ξ))
+        = ∑ j : ZMod (3 ^ n), ∑ k : ZMod (3 ^ n), Φ j * Ψ k
+            * (∑ ξ : ZMod (3 ^ n), ZMod.stdAddChar ((k - j) * ξ)) := by
+          simp only [ZMod.dft_apply, smul_eq_mul, Finset.sum_mul_sum]
+          rw [Finset.sum_comm, Finset.sum_congr rfl (fun j _ => Finset.sum_comm)]
+          apply Finset.sum_congr rfl
+          intro j _
+          apply Finset.sum_congr rfl
+          intro k _
+          rw [Finset.mul_sum]
+          apply Finset.sum_congr rfl
+          intro ξ _
+          have hexp : -(j * ξ) + -(k * -ξ) = (k - j) * ξ := by ring
+          calc (ZMod.stdAddChar (-(j * ξ)) * Φ j)
+                * (ZMod.stdAddChar (-(k * -ξ)) * Ψ k)
+              = (ZMod.stdAddChar (-(j * ξ))
+                  * ZMod.stdAddChar (-(k * -ξ))) * (Φ j * Ψ k) := by ring
+            _ = ZMod.stdAddChar ((k - j) * ξ) * (Φ j * Ψ k) := by
+                rw [← AddChar.map_add_eq_mul, hexp]
+            _ = Φ j * Ψ k * ZMod.stdAddChar ((k - j) * ξ) := by ring
+      _ = ∑ j : ZMod (3 ^ n), ∑ k : ZMod (3 ^ n), Φ j * Ψ k
+            * (if k - j = 0 then ((3 ^ n : ℕ) : ℂ) else 0) := by
+          apply Finset.sum_congr rfl
+          intro j _
+          apply Finset.sum_congr rfl
+          intro k _
+          rw [h1]
+      _ = ((3 ^ n : ℕ) : ℂ) * ∑ j : ZMod (3 ^ n), Φ j * Ψ j := by
+          have hcollapse : ∀ j ∈ Finset.univ,
+              (∑ k : ZMod (3 ^ n), Φ j * Ψ k
+                  * (if k - j = 0 then ((3 ^ n : ℕ) : ℂ) else 0))
+                = Φ j * Ψ j * ((3 ^ n : ℕ) : ℂ) := by
+            intro j _
+            have hterm : ∀ k ∈ Finset.univ,
+                Φ j * Ψ k * (if k - j = 0 then ((3 ^ n : ℕ) : ℂ) else 0)
+                  = if k = j then Φ j * Ψ j * ((3 ^ n : ℕ) : ℂ) else 0 := by
+              intro k _
+              by_cases hkj : k = j
+              · rw [hkj, ite_eq_left (sub_self j), ite_eq_left rfl]
+              · rw [ite_eq_right hkj,
+                  ite_eq_right (fun h => hkj (sub_eq_zero.mp h)), mul_zero]
+            rw [Finset.sum_congr rfl hterm, Finset.sum_ite_eq',
+              ite_eq_left (Finset.mem_univ j)]
+          rw [Finset.sum_congr rfl hcollapse, Finset.mul_sum]
+          apply Finset.sum_congr rfl
+          intro j _
+          ring
+  have hconjχ : ∀ x : ZMod (3 ^ n),
+      (starRingEnd ℂ) (ZMod.stdAddChar x) = ZMod.stdAddChar (-x) := by
+    intro x
+    rw [← Complex.inv_eq_conj (stdAddChar_norm_one x),
+      ← AddChar.map_neg_eq_inv]
+  have hconjDft : ∀ (Φ : ZMod (3 ^ n) → ℂ) (ξ : ZMod (3 ^ n)),
+      (starRingEnd ℂ) (ZMod.dft Φ ξ)
+        = ZMod.dft (fun j => (starRingEnd ℂ) (Φ j)) (-ξ) := by
+    intro Φ ξ
+    simp only [ZMod.dft_apply, smul_eq_mul]
+    rw [map_sum]
+    apply Finset.sum_congr rfl
+    intro j _
+    rw [map_mul, hconjχ]
+    congr 1
+    congr 1
+    ring
+  have hparsevalC : (∑ ξ : ZMod (3 ^ n),
+        ZMod.dft g ξ * (starRingEnd ℂ) (ZMod.dft g ξ))
+      = ((3 ^ n : ℕ) : ℂ)
+        * ∑ j : ZMod (3 ^ n), g j * (starRingEnd ℂ) (g j) := by
+    have h := hbil g (fun j => (starRingEnd ℂ) (g j))
+    have h2 : ∀ ξ : ZMod (3 ^ n),
+        ZMod.dft (fun j => (starRingEnd ℂ) (g j)) (-ξ)
+          = (starRingEnd ℂ) (ZMod.dft g ξ) :=
+      fun ξ => (hconjDft g ξ).symm
+    simp only [h2] at h
+    exact h
+  have hnorm : ∀ z : ℂ, z * (starRingEnd ℂ) z = ((‖z‖ ^ 2 : ℝ) : ℂ) := by
+    intro z
+    rw [Complex.mul_conj, Complex.normSq_eq_norm_sq]
+  have hL : (∑ ξ : ZMod (3 ^ n), ((‖ZMod.dft g ξ‖ ^ 2 : ℝ) : ℂ))
+      = ∑ ξ : ZMod (3 ^ n), ZMod.dft g ξ * (starRingEnd ℂ) (ZMod.dft g ξ) :=
+    Finset.sum_congr rfl fun ξ _ => (hnorm _).symm
+  have hR : (∑ j : ZMod (3 ^ n), ((‖g j‖ ^ 2 : ℝ) : ℂ))
+      = ∑ j : ZMod (3 ^ n), g j * (starRingEnd ℂ) (g j) :=
+    Finset.sum_congr rfl fun j _ => (hnorm _).symm
+  apply Complex.ofReal_inj.mp
+  rw [Complex.ofReal_sum, Complex.ofReal_mul, Complex.ofReal_pow,
+    Complex.ofReal_sum, hL, hR]
+  rw [hparsevalC]
+  push_cast
+  ring
+
+lemma summable_of_support_bound {α : Type*} [NormedAddCommGroup α]
+    [CompleteSpace α] {m : ℕ} {f : List ℕ → α}
+    (hsupp : ∀ a, f a ≠ 0 → a.length = m ∧ (∀ x ∈ a, 1 ≤ x))
+    (hbound : ∀ a, ‖f a‖ ≤ (1 / 2 : ℝ) ^ a.sum) :
+    Summable f ∧ Summable (fun a => ‖f a‖) := by
+  apply summable_of_tupleWeight_bound
+  intro a
+  by_cases h : a.length = m ∧ (∀ x ∈ a, 1 ≤ x)
+  · rw [ite_eq_left h]; exact hbound a
+  · rw [ite_eq_right h]
+    have hf : f a = 0 := by
+      by_contra hc; exact h (hsupp a hc)
+    rw [hf, norm_zero]
+
+lemma lowProb_nonneg {n k l : ℕ} {C : ℝ} (Y : ZMod (3 ^ n)) :
+    0 ≤ lowProb n k l C Y := by
+  unfold lowProb
+  exact tsum_nonneg fun a => by split_ifs <;> positivity
+
+lemma lowProbB_nonneg {C T : ℝ} {n k l : ℕ} (Y : ZMod (3 ^ n)) :
+    0 ≤ lowProbB C T n k l Y := by
+  unfold lowProbB
+  exact tsum_nonneg fun p => by split_ifs <;> positivity
+
+lemma lowProb_eq_tsum_prefix {C : ℝ} {n k l : ℕ} (hk : k + 1 ≤ n)
+    (Y : ZMod (3 ^ n)) :
+    lowProb n k l C Y = ∑' p : List ℕ,
+      if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p
+          ∧ p.sum = l ∧ syracVal p n = Y
+      then (1 / 2 : ℝ) ^ l else 0 := by
+  unfold lowProb
+  set A : List ℕ → ℝ := fun p =>
+    if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p
+        ∧ p.sum = l ∧ syracVal p n = Y
+    then (1 / 2 : ℝ) ^ l else 0 with hA_def
+  set B : List ℕ → ℝ := fun s =>
+    if s.length = n - (k + 1) ∧ (∀ x ∈ s, 1 ≤ x)
+    then (1 / 2 : ℝ) ^ s.sum else 0 with hB_def
+  set term : List ℕ → ℝ := fun a =>
+    if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ lowCond C n k l a
+        ∧ syracVal (a.take (k + 1)) n = Y
+    then (1 / 2 : ℝ) ^ a.sum else 0 with hterm_def
+  have hAcond : ∀ p, A p ≠ 0 → p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x)
+      ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y := by
+    intro p hp
+    by_contra hc
+    exact hp (by rw [hA_def]; dsimp only; exact ite_eq_right hc)
+  have hBcond : ∀ s, B s ≠ 0 →
+      s.length = n - (k + 1) ∧ (∀ x ∈ s, 1 ≤ x) := by
+    intro s hs
+    by_contra hc
+    exact hs (by rw [hB_def]; dsimp only; exact ite_eq_right hc)
+  have hAsum := summable_of_support_bound
+    (f := A) (m := k + 1)
+    (fun p hp => ⟨(hAcond p hp).1, (hAcond p hp).2.1⟩)
+    (fun p => by
+      by_cases hc : p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x)
+          ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y
+      · rw [hA_def]; dsimp only
+        rw [ite_eq_left hc, Real.norm_eq_abs,
+          abs_of_nonneg (by positivity), hc.2.2.2.1]
+      · rw [hA_def]; dsimp only
+        rw [ite_eq_right hc, norm_zero]; positivity)
+  have hBsum := summable_of_support_bound
+    (f := B) (m := n - (k + 1)) (fun s hs => hBcond s hs)
+    (fun s => by
+      by_cases hc : s.length = n - (k + 1) ∧ (∀ x ∈ s, 1 ≤ x)
+      · rw [hB_def]; dsimp only
+        rw [ite_eq_left hc, Real.norm_eq_abs,
+          abs_of_nonneg (by positivity)]
+      · rw [hB_def]; dsimp only
+        rw [ite_eq_right hc, norm_zero]; positivity)
+  have hpoint : ∀ p s, p.length = k + 1 → s.length = n - (k + 1) →
+      term (p ++ s) = A p * B s := by
+    intro p s hp hs
+    have htake : (p ++ s).take (k + 1) = p := by
+      rw [List.take_append_of_le_length (by omega)]
+      exact List.take_of_length_le (by omega)
+    have hiff : ((p ++ s).length = n ∧ (∀ x ∈ p ++ s, 1 ≤ x)
+          ∧ lowCond C n k l (p ++ s)
+          ∧ syracVal ((p ++ s).take (k + 1)) n = Y)
+        ↔ (p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p
+            ∧ p.sum = l ∧ syracVal p n = Y)
+          ∧ (s.length = n - (k + 1) ∧ (∀ x ∈ s, 1 ≤ x)) := by
+      constructor
+      · intro h
+        refine ⟨⟨hp, fun x hx => h.2.1 x (List.mem_append_left s hx),
+          (goodPrefix_append_iff hp).mp h.2.2.1.1,
+          by rw [← htake]; exact h.2.2.1.2,
+          by rw [← htake]; exact h.2.2.2⟩,
+          ⟨hs, fun x hx => h.2.1 x (List.mem_append_right p hx)⟩⟩
+      · intro h
+        refine ⟨by rw [List.length_append, hp, hs]; omega,
+          fun x hx => by
+            rw [List.mem_append] at hx
+            cases hx with
+            | inl hx => exact h.1.2.1 x hx
+            | inr hx => exact h.2.2 x hx,
+          ⟨(goodPrefix_append_iff hp).mpr h.1.2.2.1,
+            by rw [htake]; exact h.1.2.2.2.1⟩,
+          by rw [htake]; exact h.1.2.2.2.2⟩
+    rw [hterm_def, hA_def, hB_def]; dsimp only
+    by_cases hA : p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x)
+        ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y <;>
+      by_cases hB : s.length = n - (k + 1) ∧ (∀ x ∈ s, 1 ≤ x)
+    · rw [ite_eq_left (hiff.mpr ⟨hA, hB⟩), ite_eq_left hA,
+        ite_eq_left hB, List.sum_append, hA.2.2.2.1, pow_add]
+    · rw [ite_eq_right (fun h => hB (hiff.mp h).2), ite_eq_right hB,
+        mul_zero]
+    · rw [ite_eq_right (fun h => hA (hiff.mp h).1), ite_eq_right hA,
+        zero_mul]
+    · rw [ite_eq_right (fun h => hA (hiff.mp h).1), ite_eq_right hA,
+        zero_mul]
+  have hBtsum : (∑' s : List ℕ, B s) = 1 := by
+    rw [hB_def]; exact (tupleWeight_mass (n - (k + 1))).2
+  have hlenTerm : ∀ a, term a ≠ 0 → a.length = (k + 1) + (n - (k + 1)) := by
+    intro a ha
+    by_cases hc : a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ lowCond C n k l a
+        ∧ syracVal (a.take (k + 1)) n = Y
+    · rw [hc.1]; omega
+    · exfalso
+      apply ha
+      rw [hterm_def]; dsimp only
+      exact ite_eq_right hc
+  rw [tsum_append_mul hAsum.1 hBsum.1 hAsum.2 hBsum.2
+    (fun p hp => (hAcond p hp).1) (fun s hs => (hBcond s hs).1)
+    hlenTerm hpoint, hBtsum, mul_one]
+
+lemma summable_prefix_term {C : ℝ} {n k l : ℕ} (Y : ZMod (3 ^ n)) :
+    Summable fun p : List ℕ =>
+      if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p
+          ∧ p.sum = l ∧ syracVal p n = Y
+      then (1 / 2 : ℝ) ^ l else 0 := by
+  apply (summable_of_support_bound (m := k + 1) ?_ ?_).1
+  · intro p hp
+    by_cases hc : p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x)
+        ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y
+    · exact ⟨hc.1, hc.2.1⟩
+    · exfalso; exact hp (ite_eq_right hc)
+  · intro p
+    by_cases hc : p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x)
+        ∧ goodPrefix C n k p ∧ p.sum = l ∧ syracVal p n = Y
+    · rw [ite_eq_left hc, Real.norm_eq_abs,
+        abs_of_nonneg (by positivity), hc.2.2.2.1]
+    · rw [ite_eq_right hc, norm_zero]; positivity
+
+lemma summable_lowProbB_term {C T : ℝ} {n k l : ℕ} (Y : ZMod (3 ^ n)) :
+    Summable fun p : List ℕ =>
+      if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p
+          ∧ ((p.take k).sum : ℝ) ≤ T ∧ p.sum = l ∧ syracVal p n = Y
+      then (1 / 2 : ℝ) ^ l else 0 := by
+  apply (summable_of_support_bound (m := k + 1) ?_ ?_).1
+  · intro p hp
+    by_cases hc : p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x)
+        ∧ goodPrefix C n k p ∧ ((p.take k).sum : ℝ) ≤ T
+        ∧ p.sum = l ∧ syracVal p n = Y
+    · exact ⟨hc.1, hc.2.1⟩
+    · exfalso; exact hp (ite_eq_right hc)
+  · intro p
+    by_cases hc : p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x)
+        ∧ goodPrefix C n k p ∧ ((p.take k).sum : ℝ) ≤ T
+        ∧ p.sum = l ∧ syracVal p n = Y
+    · rw [ite_eq_left hc, Real.norm_eq_abs,
+        abs_of_nonneg (by positivity), hc.2.2.2.2.1]
+    · rw [ite_eq_right hc, norm_zero]; positivity
+
+lemma summable_gPiece_term {C T : ℝ} {n k l : ℕ} (Y : ZMod (3 ^ n)) :
+    Summable fun a : List ℕ =>
+      if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ goodPrefix C n k a
+          ∧ ((a.take k).sum : ℝ) ≤ T ∧ (a.take (k + 1)).sum = l
+          ∧ T < (l : ℝ) ∧ syracVal a n = Y
+      then (1 / 2 : ℝ) ^ a.sum else 0 := by
+  apply (summable_of_support_bound (m := n) ?_ ?_).1
+  · intro a ha
+    by_cases hc : a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ goodPrefix C n k a
+        ∧ ((a.take k).sum : ℝ) ≤ T ∧ (a.take (k + 1)).sum = l
+        ∧ T < (l : ℝ) ∧ syracVal a n = Y
+    · exact ⟨hc.1, hc.2.1⟩
+    · exfalso; exact ha (ite_eq_right hc)
+  · intro a
+    by_cases hc : a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ goodPrefix C n k a
+        ∧ ((a.take k).sum : ℝ) ≤ T ∧ (a.take (k + 1)).sum = l
+        ∧ T < (l : ℝ) ∧ syracVal a n = Y
+    · rw [ite_eq_left hc, Real.norm_eq_abs,
+        abs_of_nonneg (by positivity)]
+    · rw [ite_eq_right hc, norm_zero]; positivity
+
+lemma lowProbB_le_lowProb {C T : ℝ} {n k l : ℕ} (hk : k + 1 ≤ n)
+    (Y : ZMod (3 ^ n)) :
+    lowProbB C T n k l Y ≤ lowProb n k l C Y := by
+  rw [lowProb_eq_tsum_prefix hk Y]
+  unfold lowProbB
+  apply Summable.tsum_le_tsum _ (summable_lowProbB_term Y)
+    (summable_prefix_term Y)
+  intro p
+  by_cases hc : p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p
+      ∧ ((p.take k).sum : ℝ) ≤ T ∧ p.sum = l ∧ syracVal p n = Y
+  · rw [ite_eq_left hc,
+      ite_eq_left ⟨hc.1, hc.2.1, hc.2.2.1, hc.2.2.2.2.1, hc.2.2.2.2.2⟩]
+  · rw [ite_eq_right hc]
+    split_ifs <;> positivity
+
+lemma sum_lowProbB_sq_le {C : ℝ} (hC : 10 ≤ C) :
+    ∃ N₀ : ℕ, ∀ n ≥ N₀, ∀ (T : ℝ) (k l : ℕ), k + 1 ≤ n →
+      (l : ℝ) ≤ n * (Real.log 3 / Real.log 2)
+        - (99 / 100) * C ^ 2 * Real.log n →
+      ∑ Y : ZMod (3 ^ n), (lowProbB C T n k l Y) ^ 2 ≤ (1 / 2 : ℝ) ^ l := by
+  obtain ⟨N₀, hN₀⟩ := collision_bound hC
+  refine ⟨N₀, fun n hn T k l hk hl => le_trans ?_ (hN₀ n hn k l hk hl)⟩
+  apply Finset.sum_le_sum
+  intro Y _
+  exact pow_le_pow_left₀ (lowProbB_nonneg Y) (lowProbB_le_lowProb hk Y) 2
+
+lemma dft_tsum_indicator {n : ℕ} {Q : List ℕ → ZMod (3 ^ n) → Prop}
+    [∀ a Y, Decidable (Q a Y)] {P : List ℕ → Prop} [DecidablePred P]
+    {w : List ℕ → ℝ}
+    (hQ : ∀ a Y, Q a Y ↔ P a ∧ syracVal a n = Y)
+    (hsum : ∀ Y, Summable fun a => if Q a Y then w a else 0)
+    (ξ : ZMod (3 ^ n)) :
+    ZMod.dft (fun Y => (((∑' a : List ℕ,
+        if Q a Y then w a else 0) : ℝ) : ℂ)) ξ
+      = ∑' a : List ℕ, if P a
+        then (w a : ℂ) * ZMod.stdAddChar (-(ξ * syracVal a n)) else 0 := by
+  have htermY : ∀ Y : ZMod (3 ^ n),
+      ZMod.stdAddChar (-(Y * ξ))
+          • (((∑' a : List ℕ, if Q a Y then w a else 0) : ℝ) : ℂ)
+        = ∑' a : List ℕ, ZMod.stdAddChar (-(Y * ξ))
+          * ((if Q a Y then w a else 0 : ℝ) : ℂ) := by
+    intro Y
+    rw [smul_eq_mul, Complex.ofReal_tsum, ← tsum_mul_left]
+  calc ZMod.dft (fun Y => (((∑' a : List ℕ,
+          if Q a Y then w a else 0) : ℝ) : ℂ)) ξ
+      = ∑ Y : ZMod (3 ^ n), ∑' a : List ℕ,
+          ZMod.stdAddChar (-(Y * ξ))
+            * ((if Q a Y then w a else 0 : ℝ) : ℂ) := by
+        rw [ZMod.dft_apply]
+        exact Finset.sum_congr rfl fun Y _ => htermY Y
+    _ = ∑' a : List ℕ, ∑ Y : ZMod (3 ^ n),
+          ZMod.stdAddChar (-(Y * ξ))
+            * ((if Q a Y then w a else 0 : ℝ) : ℂ) :=
+        (Summable.tsum_finsetSum (s := Finset.univ) (fun Y _ =>
+          (Complex.summable_ofReal.mpr (hsum Y)).mul_left _)).symm
+    _ = ∑' a : List ℕ, if P a
+          then (w a : ℂ) * ZMod.stdAddChar (-(ξ * syracVal a n))
+          else 0 := by
+        apply tsum_congr
+        intro a
+        by_cases hP : P a
+        · rw [ite_eq_left hP, Finset.sum_eq_single (syracVal a n)]
+          · rw [ite_eq_left ((hQ a _).mpr ⟨hP, rfl⟩),
+              show ξ * syracVal a n = syracVal a n * ξ from mul_comm _ _]
+            exact mul_comm _ _
+          · intro Y _ hne
+            rw [ite_eq_right (fun h => hne ((hQ a Y).mp h).2.symm)]
+            simp
+          · intro hcon
+            exact absurd (Finset.mem_univ _) hcon
+        · rw [ite_eq_right hP]
+          apply Finset.sum_eq_zero
+          intro Y _
+          rw [ite_eq_right (fun h => hP ((hQ a Y).mp h).1)]
+          simp
+
+lemma lowFourierB_eq_dft {C T : ℝ} {n k l : ℕ} (ξ : ZMod (3 ^ n)) :
+    lowFourierB C T n k l ξ
+      = ZMod.dft (fun Y => ((lowProbB C T n k l Y : ℝ) : ℂ)) ξ := by
+  unfold lowFourierB lowProbB
+  rw [dft_tsum_indicator
+    (Q := fun p Y => p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x)
+      ∧ goodPrefix C n k p ∧ ((p.take k).sum : ℝ) ≤ T
+      ∧ p.sum = l ∧ syracVal p n = Y)
+    (P := fun p => p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x)
+      ∧ goodPrefix C n k p ∧ ((p.take k).sum : ℝ) ≤ T ∧ p.sum = l)
+    (w := fun _ => (1 / 2 : ℝ) ^ l)
+    (fun p Y => ⟨fun h => ⟨⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1,
+        h.2.2.2.2.1⟩, h.2.2.2.2.2⟩,
+      fun h => ⟨h.1.1, h.1.2.1, h.1.2.2.1, h.1.2.2.2.1,
+        h.1.2.2.2.2, h.2⟩⟩)
+    (fun Y => summable_lowProbB_term Y) ξ]
+  apply tsum_congr
+  intro p
+  split_ifs <;> push_cast <;> ring
+
+lemma norm_lowFourierB_sq_sum {C T : ℝ} {n k l : ℕ} (_hk : k + 1 ≤ n) :
+    ∑ ξ : ZMod (3 ^ n), ‖lowFourierB C T n k l ξ‖ ^ 2
+      = (3 : ℝ) ^ n * ∑ Y : ZMod (3 ^ n), (lowProbB C T n k l Y) ^ 2 := by
+  calc ∑ ξ : ZMod (3 ^ n), ‖lowFourierB C T n k l ξ‖ ^ 2
+      = ∑ ξ : ZMod (3 ^ n),
+          ‖ZMod.dft (fun Y => ((lowProbB C T n k l Y : ℝ) : ℂ)) ξ‖ ^ 2 :=
+        Finset.sum_congr rfl fun ξ _ => by rw [lowFourierB_eq_dft ξ]
+    _ = (3 : ℝ) ^ n * ∑ Y : ZMod (3 ^ n),
+          ‖((lowProbB C T n k l Y : ℝ) : ℂ)‖ ^ 2 := parseval_dft _
+    _ = (3 : ℝ) ^ n * ∑ Y : ZMod (3 ^ n), (lowProbB C T n k l Y) ^ 2 := by
+        congr 1
+        apply Finset.sum_congr rfl
+        intro Y _
+        rw [Complex.norm_real, Real.norm_eq_abs, sq_abs]
+
+/-- Fourier factorization of a piece. The hypothesis `T < l` is
+necessary: without it `gPiece` is identically `0` while the right
+hand side need not be (e.g. `n = 1, k = 0, l = 1, T = 1, ξ = 0`). -/
+lemma dft_gPiece {C T : ℝ} {n k l : ℕ} (hk : k + 1 ≤ n)
+    (hT : T < (l : ℝ)) (ξ : ZMod (3 ^ n)) :
+    ZMod.dft (fun Y => ((gPiece C T n k l Y : ℝ) : ℂ)) ξ
+      = lowFourierB C T n k l ξ * syracChar (n - (k + 1))
+          (ZMod.castHom (pow_dvd_pow 3 (Nat.sub_le n (k + 1)))
+              (ZMod (3 ^ (n - (k + 1)))) ξ
+            * (invTwo (n - (k + 1))) ^ l) := by
+  set A : List ℕ → ℂ := fun p =>
+    if p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p
+        ∧ ((p.take k).sum : ℝ) ≤ T ∧ p.sum = l
+    then ((1 / 2 : ℂ) ^ l) * ZMod.stdAddChar (-(ξ * syracVal p n))
+    else 0 with hA_def
+  set B : List ℕ → ℂ := fun t =>
+    if t.length = n - (k + 1) ∧ (∀ x ∈ t, 1 ≤ x)
+    then ((1 / 2 : ℂ) ^ t.sum) * ZMod.stdAddChar
+      (-((ZMod.castHom (pow_dvd_pow 3 (Nat.sub_le n (k + 1)))
+            (ZMod (3 ^ (n - (k + 1)))) ξ
+          * (invTwo (n - (k + 1))) ^ l)
+        * syracVal t (n - (k + 1))))
+    else 0 with hB_def
+  set term : List ℕ → ℂ := fun a =>
+    if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ goodPrefix C n k a
+        ∧ ((a.take k).sum : ℝ) ≤ T ∧ (a.take (k + 1)).sum = l
+        ∧ T < (l : ℝ)
+    then (((1 / 2 : ℝ) ^ a.sum : ℝ) : ℂ)
+      * ZMod.stdAddChar (-(ξ * syracVal a n))
+    else 0 with hterm_def
+  have hdft : ZMod.dft (fun Y => ((gPiece C T n k l Y : ℝ) : ℂ)) ξ
+      = ∑' a : List ℕ, term a := by
+    unfold gPiece
+    rw [dft_tsum_indicator
+      (Q := fun a Y => a.length = n ∧ (∀ x ∈ a, 1 ≤ x)
+        ∧ goodPrefix C n k a ∧ ((a.take k).sum : ℝ) ≤ T
+        ∧ (a.take (k + 1)).sum = l ∧ T < (l : ℝ) ∧ syracVal a n = Y)
+      (P := fun a => a.length = n ∧ (∀ x ∈ a, 1 ≤ x)
+        ∧ goodPrefix C n k a ∧ ((a.take k).sum : ℝ) ≤ T
+        ∧ (a.take (k + 1)).sum = l ∧ T < (l : ℝ))
+      (w := fun a => (1 / 2 : ℝ) ^ a.sum)
+      (fun a Y => ⟨fun h => ⟨⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1,
+          h.2.2.2.2.1, h.2.2.2.2.2.1⟩, h.2.2.2.2.2.2⟩,
+        fun h => ⟨h.1.1, h.1.2.1, h.1.2.2.1, h.1.2.2.2.1,
+          h.1.2.2.2.2.1, h.1.2.2.2.2.2, h.2⟩⟩)
+      (fun Y => summable_gPiece_term Y) ξ]
+  have hAcond : ∀ p, A p ≠ 0 → p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x)
+      ∧ goodPrefix C n k p ∧ ((p.take k).sum : ℝ) ≤ T ∧ p.sum = l := by
+    intro p hp
+    by_contra hc
+    exact hp (by rw [hA_def]; dsimp only; exact ite_eq_right hc)
+  have hBcond : ∀ t, B t ≠ 0 →
+      t.length = n - (k + 1) ∧ (∀ x ∈ t, 1 ≤ x) := by
+    intro t ht
+    by_contra hc
+    exact ht (by rw [hB_def]; dsimp only; exact ite_eq_right hc)
+  have hAsum := summable_of_support_bound (f := A) (m := k + 1)
+    (fun p hp => ⟨(hAcond p hp).1, (hAcond p hp).2.1⟩)
+    (fun p => by
+      by_cases hc : p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x)
+          ∧ goodPrefix C n k p ∧ ((p.take k).sum : ℝ) ≤ T ∧ p.sum = l
+      · rw [hA_def]; dsimp only
+        rw [ite_eq_left hc, hc.2.2.2.2, norm_mul,
+          stdAddChar_norm_one, mul_one, norm_pow]
+        norm_num
+      · rw [hA_def]; dsimp only
+        rw [ite_eq_right hc, norm_zero]; positivity)
+  have hBsum := summable_of_support_bound (f := B) (m := n - (k + 1))
+    (fun t ht => hBcond t ht)
+    (fun t => by
+      by_cases hc : t.length = n - (k + 1) ∧ (∀ x ∈ t, 1 ≤ x)
+      · rw [hB_def]; dsimp only
+        rw [ite_eq_left hc, norm_mul, stdAddChar_norm_one, mul_one,
+          norm_pow]
+        norm_num
+      · rw [hB_def]; dsimp only
+        rw [ite_eq_right hc, norm_zero]; positivity)
+  have hpoint : ∀ p t, p.length = k + 1 → t.length = n - (k + 1) →
+      term (p ++ t) = A p * B t := by
+    intro p t hp ht
+    have htake1 : (p ++ t).take (k + 1) = p := by
+      rw [List.take_append_of_le_length (by omega)]
+      exact List.take_of_length_le (by omega)
+    have htakek : (p ++ t).take k = p.take k :=
+      List.take_append_of_le_length (by omega)
+    have hiff : ((p ++ t).length = n ∧ (∀ x ∈ p ++ t, 1 ≤ x)
+          ∧ goodPrefix C n k (p ++ t)
+          ∧ (((p ++ t).take k).sum : ℝ) ≤ T
+          ∧ ((p ++ t).take (k + 1)).sum = l ∧ T < (l : ℝ))
+        ↔ (p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x) ∧ goodPrefix C n k p
+            ∧ ((p.take k).sum : ℝ) ≤ T ∧ p.sum = l)
+          ∧ (t.length = n - (k + 1) ∧ (∀ x ∈ t, 1 ≤ x)) := by
+      constructor
+      · intro h
+        refine ⟨⟨hp, fun x hx => h.2.1 x (List.mem_append_left t hx),
+          (goodPrefix_append_iff hp).mp h.2.2.1,
+          by rw [← htakek]; exact h.2.2.2.1,
+          by rw [← htake1]; exact h.2.2.2.2.1⟩,
+          ⟨ht, fun x hx => h.2.1 x (List.mem_append_right p hx)⟩⟩
+      · intro h
+        refine ⟨by rw [List.length_append, hp, ht]; omega,
+          fun x hx => by
+            rw [List.mem_append] at hx
+            cases hx with
+            | inl hx => exact h.1.2.1 x hx
+            | inr hx => exact h.2.2 x hx,
+          (goodPrefix_append_iff hp).mpr h.1.2.2.1,
+          by rw [htakek]; exact h.1.2.2.2.1,
+          by rw [htake1]; exact h.1.2.2.2.2, hT⟩
+    rw [hterm_def, hA_def, hB_def]; dsimp only
+    by_cases hA : p.length = k + 1 ∧ (∀ x ∈ p, 1 ≤ x)
+        ∧ goodPrefix C n k p ∧ ((p.take k).sum : ℝ) ≤ T ∧ p.sum = l <;>
+      by_cases hB : t.length = n - (k + 1) ∧ (∀ x ∈ t, 1 ≤ x)
+    · have hpsum : p.sum = l := hA.2.2.2.2
+      have hexp : -(ξ * syracVal (p ++ t) n)
+          = -(ξ * syracVal p n) + (3 : ZMod (3 ^ n)) ^ (k + 1)
+            * (-(ξ * (invTwo n) ^ l * syracVal t n)) := by
+        rw [syracVal_append, hp, hpsum]; ring
+      have hcast : ZMod.castHom (pow_dvd_pow 3 (Nat.sub_le n (k + 1)))
+            (ZMod (3 ^ (n - (k + 1))))
+            (-(ξ * (invTwo n) ^ l * syracVal t n))
+          = -((ZMod.castHom (pow_dvd_pow 3 (Nat.sub_le n (k + 1)))
+                (ZMod (3 ^ (n - (k + 1)))) ξ
+              * (invTwo (n - (k + 1))) ^ l)
+            * syracVal t (n - (k + 1))) := by
+        rw [map_neg, map_mul, map_mul, map_pow,
+          castHom_invTwo (Nat.sub_le n (k + 1)),
+          syracVal_proj t (Nat.sub_le n (k + 1))]
+      have hchar : ZMod.stdAddChar (-(ξ * syracVal (p ++ t) n))
+          = ZMod.stdAddChar (-(ξ * syracVal p n))
+            * ZMod.stdAddChar
+              (-((ZMod.castHom (pow_dvd_pow 3 (Nat.sub_le n (k + 1)))
+                    (ZMod (3 ^ (n - (k + 1)))) ξ
+                  * (invTwo (n - (k + 1))) ^ l)
+                * syracVal t (n - (k + 1)))) := by
+        rw [hexp, AddChar.map_add_eq_mul,
+          stdAddChar_three_pow_mul hk, hcast]
+      have hweight : (((1 / 2 : ℝ) ^ (p ++ t).sum : ℝ) : ℂ)
+          = (1 / 2 : ℂ) ^ l * (1 / 2 : ℂ) ^ t.sum := by
+        rw [List.sum_append, hpsum]; push_cast; rw [pow_add]
+      rw [ite_eq_left (hiff.mpr ⟨hA, hB⟩), ite_eq_left hA,
+        ite_eq_left hB, hweight, hchar]
+      ring
+    · rw [ite_eq_right (fun h => hB (hiff.mp h).2), ite_eq_right hB,
+        mul_zero]
+    · rw [ite_eq_right (fun h => hA (hiff.mp h).1), ite_eq_right hA,
+        zero_mul]
+    · rw [ite_eq_right (fun h => hA (hiff.mp h).1), ite_eq_right hA,
+        zero_mul]
+  have hlenTerm : ∀ a, term a ≠ 0 → a.length = (k + 1) + (n - (k + 1)) := by
+    intro a ha
+    by_cases hc : a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ goodPrefix C n k a
+        ∧ ((a.take k).sum : ℝ) ≤ T ∧ (a.take (k + 1)).sum = l
+        ∧ T < (l : ℝ)
+    · rw [hc.1]; omega
+    · exfalso
+      apply ha
+      rw [hterm_def]; dsimp only
+      exact ite_eq_right hc
+  rw [hdft, tsum_append_mul hAsum.1 hBsum.1 hAsum.2 hBsum.2
+    (fun p hp => (hAcond p hp).1) (fun t ht => (hBcond t ht).1)
+    hlenTerm hpoint]
+  unfold lowFourierB syracChar
+  rw [hA_def, hB_def]
+
+
+lemma gPiece_nonneg (C T : ℝ) (n k l : ℕ) (Y : ZMod (3^n)) :
+    0 ≤ gPiece C T n k l Y := by
+  unfold gPiece
+  apply tsum_nonneg
+  intro a
+  split_ifs <;> positivity
+
+lemma summable_tupleProb (n : ℕ) : Summable (tupleProb n) := by
+  have h := (geom_mgf 0 (by simp) n).1
+  have heq : tupleProb n = fun a : List ℕ =>
+      if a.length = n ∧ (∀ x ∈ a, 1 ≤ x)
+        then (1/2:ℝ)^a.sum * Real.exp (0 * ((a.sum:ℝ) - 2*(n:ℝ))) else 0 := by
+    funext a
+    unfold tupleProb
+    by_cases hc : a.length = n ∧ (∀ x ∈ a, 1 ≤ x)
+    · rw [ite_eq_left hc, ite_eq_left hc]; simp
+    · rw [ite_eq_right hc, ite_eq_right hc]
+  rw [heq]; exact h
+
+lemma summable_of_le_tupleProb {n : ℕ} {f : List ℕ → ℝ}
+    (h0 : ∀ a, 0 ≤ f a) (hle : ∀ a, f a ≤ tupleProb n a) : Summable f :=
+  Summable.of_nonneg_of_le h0 hle (summable_tupleProb n)
+
+lemma take_sum_mono (a : List ℕ) {m m' : ℕ} (h : m ≤ m') :
+    (a.take m).sum ≤ (a.take m').sum := by
+  obtain ⟨d, rfl⟩ := Nat.le.dest h
+  rw [List.take_add, List.sum_append]
+  exact Nat.le_add_right _ _
+
+lemma stop_unique {T : ℝ} {a : List ℕ} {k k' : ℕ}
+    (hk1 : ((a.take k).sum : ℝ) ≤ T) (hk2 : T < ((a.take (k+1)).sum : ℝ))
+    (hk1' : ((a.take k').sum : ℝ) ≤ T) (hk2' : T < ((a.take (k'+1)).sum : ℝ)) :
+    k = k' := by
+  rcases lt_trichotomy k k' with h | h | h
+  · have hmono : ((a.take (k+1)).sum : ℝ) ≤ ((a.take k').sum : ℝ) := by
+      exact_mod_cast take_sum_mono a h
+    linarith
+  · exact h
+  · have hmono : ((a.take (k'+1)).sum : ℝ) ≤ ((a.take k).sum : ℝ) := by
+      exact_mod_cast take_sum_mono a h
+    linarith
+
+lemma sum_gPiece_integrand (C T : ℝ) (n : ℕ) (a : List ℕ) (Y : ZMod (3^n)) :
+    (∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3*n+1),
+      if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ goodPrefix C n k a ∧
+          ((a.take k).sum : ℝ) ≤ T ∧ (a.take (k+1)).sum = l ∧ T < (l : ℝ) ∧
+          syracVal a n = Y
+        then (1/2 : ℝ)^a.sum else 0)
+    = if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ syracVal a n = Y ∧
+          ∃ k, k < n ∧ goodPrefix C n k a ∧ ((a.take k).sum : ℝ) ≤ T ∧
+            T < ((a.take (k+1)).sum : ℝ) ∧ (a.take (k+1)).sum ≤ 3*n
+        then (1/2 : ℝ)^a.sum else 0 := by
+  by_cases hE : a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ syracVal a n = Y ∧
+      ∃ k, k < n ∧ goodPrefix C n k a ∧ ((a.take k).sum : ℝ) ≤ T ∧
+        T < ((a.take (k+1)).sum : ℝ) ∧ (a.take (k+1)).sum ≤ 3*n
+  · obtain ⟨hlen, hpos, hval, k0, hk0, hgood, hsT, hTs, hsle⟩ := hE
+    rw [ite_eq_left ⟨hlen, hpos, hval, k0, hk0, hgood, hsT, hTs, hsle⟩]
+    refine (Finset.sum_eq_single k0 ?_ ?_).trans ?_
+    · intro k _ hkk0
+      apply Finset.sum_eq_zero; intro l _
+      rw [ite_eq_right]
+      rintro ⟨-, -, -, hsT', hsl, hTl, -⟩
+      apply hkk0
+      exact stop_unique hsT' (by rw [hsl]; exact hTl) hsT hTs
+    · intro hmem; exact absurd hk0 (by simpa using hmem)
+    · refine (Finset.sum_eq_single ((a.take (k0+1)).sum) ?_ ?_).trans ?_
+      · intro l _ hlne
+        rw [ite_eq_right]
+        rintro ⟨-, -, -, -, hsl, -, -⟩
+        exact hlne hsl.symm
+      · intro hmem
+        simp only [Finset.mem_range, not_lt] at hmem; omega
+      · rw [ite_eq_left ⟨hlen, hpos, hgood, hsT, rfl, hTs, hval⟩]
+  · rw [ite_eq_right hE]
+    apply Finset.sum_eq_zero; intro k hk
+    apply Finset.sum_eq_zero; intro l hl
+    rw [ite_eq_right]
+    rintro ⟨hlen, hpos, hgood, hsT, hsl, hTl, hval⟩
+    apply hE
+    refine ⟨hlen, hpos, hval, k, by simpa using hk, hgood, hsT,
+      by rw [hsl]; exact hTl, ?_⟩
+    have hl' : l < 3*n+1 := by simpa using hl
+    omega
+
+lemma tupleProb_nonneg (n : ℕ) (a : List ℕ) : 0 ≤ tupleProb n a := by
+  unfold tupleProb; split_ifs <;> positivity
+
+lemma summable_ite_weight {n : ℕ} {P : List ℕ → Prop} [DecidablePred P]
+    (hP : ∀ a, P a → a.length = n ∧ (∀ x ∈ a, 1 ≤ x)) :
+    Summable (fun a : List ℕ => if P a then (1/2 : ℝ)^a.sum else 0) := by
+  apply summable_of_le_tupleProb
+  · intro a; split_ifs <;> positivity
+  · intro a
+    by_cases h : P a
+    · rw [ite_eq_left h]
+      unfold tupleProb
+      rw [ite_eq_left (hP a h)]
+    · rw [ite_eq_right h]; exact tupleProb_nonneg n a
+
+lemma sum_gPiece_eq (C T : ℝ) (n : ℕ) (Y : ZMod (3^n)) :
+    (∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3*n+1), gPiece C T n k l Y)
+    = ∑' a : List ℕ, if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ syracVal a n = Y ∧
+          ∃ k, k < n ∧ goodPrefix C n k a ∧ ((a.take k).sum : ℝ) ≤ T ∧
+            T < ((a.take (k+1)).sum : ℝ) ∧ (a.take (k+1)).sum ≤ 3*n
+        then (1/2 : ℝ)^a.sum else 0 := by
+  have hsum : ∀ k l : ℕ, Summable (fun a : List ℕ =>
+      if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ goodPrefix C n k a ∧
+          ((a.take k).sum : ℝ) ≤ T ∧ (a.take (k+1)).sum = l ∧ T < (l : ℝ) ∧
+          syracVal a n = Y
+        then (1/2 : ℝ)^a.sum else 0) :=
+    fun k l => summable_ite_weight (fun a h => ⟨h.1, h.2.1⟩)
+  calc (∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3*n+1), gPiece C T n k l Y)
+      = ∑ k ∈ Finset.range n, ∑' a : List ℕ,
+          ∑ l ∈ Finset.range (3*n+1),
+            if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ goodPrefix C n k a ∧
+                ((a.take k).sum : ℝ) ≤ T ∧ (a.take (k+1)).sum = l ∧
+                T < (l : ℝ) ∧ syracVal a n = Y
+              then (1/2 : ℝ)^a.sum else 0 := by
+        apply Finset.sum_congr rfl; intro k _
+        unfold gPiece
+        exact (Summable.tsum_finsetSum (fun l _ => hsum k l)).symm
+    _ = ∑' a : List ℕ, ∑ k ∈ Finset.range n,
+          ∑ l ∈ Finset.range (3*n+1),
+            if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ goodPrefix C n k a ∧
+                ((a.take k).sum : ℝ) ≤ T ∧ (a.take (k+1)).sum = l ∧
+                T < (l : ℝ) ∧ syracVal a n = Y
+              then (1/2 : ℝ)^a.sum else 0 := by
+        refine (Summable.tsum_finsetSum (fun k _ => ?_)).symm
+        exact summable_finset_sum_apply _ (fun l _ => hsum k l)
+    _ = _ := tsum_congr (fun a => sum_gPiece_integrand C T n a Y)
+
+lemma sum_gPiece_le {C T : ℝ} {n : ℕ} (hT : 0 ≤ T) (Y : ZMod (3^n)) :
+    (∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3*n+1), gPiece C T n k l Y)
+      ≤ syracProb n Y := by
+  have _ := hT
+  rw [sum_gPiece_eq]
+  unfold syracProb
+  apply Summable.tsum_le_tsum
+  · intro a
+    by_cases h : a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ syracVal a n = Y ∧
+        ∃ k, k < n ∧ goodPrefix C n k a ∧ ((a.take k).sum : ℝ) ≤ T ∧
+          T < ((a.take (k+1)).sum : ℝ) ∧ (a.take (k+1)).sum ≤ 3*n
+    · rw [ite_eq_left h, ite_eq_left ⟨h.1, h.2.1, h.2.2.1⟩]
+    · rw [ite_eq_right h]; split_ifs <;> positivity
+  · exact summable_ite_weight (fun a h => ⟨h.1, h.2.1⟩)
+  · exact summable_ite_weight (fun a h => ⟨h.1, h.2.1⟩)
+
+lemma bad_nonneg {C T : ℝ} {n : ℕ} (hT : 0 ≤ T) (Y : ZMod (3^n)) :
+    0 ≤ syracProb n Y
+      - ∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3*n+1), gPiece C T n k l Y :=
+  sub_nonneg.mpr (sum_gPiece_le hT Y)
+
+lemma sum_syracProb_eq (n : ℕ) :
+    (∑ Y : ZMod (3^n), syracProb n Y)
+    = ∑' a : List ℕ, if a.length = n ∧ (∀ x ∈ a, 1 ≤ x)
+        then (1/2 : ℝ)^a.sum else 0 := by
+  unfold syracProb
+  rw [← Summable.tsum_finsetSum
+    (fun Y _ => summable_ite_weight (n := n) (fun a h => ⟨h.1, h.2.1⟩))]
+  apply tsum_congr; intro a
+  by_cases h : a.length = n ∧ (∀ x ∈ a, 1 ≤ x)
+  · rw [ite_eq_left h]
+    refine (Finset.sum_eq_single (syracVal a n) ?_ ?_).trans ?_
+    · intro Y _ hY
+      exact ite_eq_right (fun hc => hY hc.2.2.symm)
+    · intro hmem; simp at hmem
+    · exact ite_eq_left ⟨h.1, h.2, rfl⟩
+  · rw [ite_eq_right h]
+    apply Finset.sum_eq_zero; intro Y _
+    exact ite_eq_right (fun hc => h ⟨hc.1, hc.2.1⟩)
+
+lemma sum_sum_gPiece_eq (C T : ℝ) (n : ℕ) :
+    (∑ Y : ZMod (3^n),
+      ∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3*n+1), gPiece C T n k l Y)
+    = ∑' a : List ℕ, if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧
+          ∃ k, k < n ∧ goodPrefix C n k a ∧ ((a.take k).sum : ℝ) ≤ T ∧
+            T < ((a.take (k+1)).sum : ℝ) ∧ (a.take (k+1)).sum ≤ 3*n
+        then (1/2 : ℝ)^a.sum else 0 := by
+  rw [Finset.sum_congr rfl (fun Y _ => sum_gPiece_eq C T n Y),
+    ← Summable.tsum_finsetSum
+      (fun Y _ => summable_ite_weight (n := n) (fun a h => ⟨h.1, h.2.1⟩))]
+  apply tsum_congr; intro a
+  by_cases h : a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧
+      ∃ k, k < n ∧ goodPrefix C n k a ∧ ((a.take k).sum : ℝ) ≤ T ∧
+        T < ((a.take (k+1)).sum : ℝ) ∧ (a.take (k+1)).sum ≤ 3*n
+  · rw [ite_eq_left h]
+    refine (Finset.sum_eq_single (syracVal a n) ?_ ?_).trans ?_
+    · intro Y _ hY
+      exact ite_eq_right (fun hc => hY hc.2.2.1.symm)
+    · intro hmem; simp at hmem
+    · exact ite_eq_left ⟨h.1, h.2.1, rfl, h.2.2⟩
+  · rw [ite_eq_right h]
+    apply Finset.sum_eq_zero; intro Y _
+    exact ite_eq_right (fun hc => h ⟨hc.1, hc.2.1, hc.2.2.2⟩)
+
+lemma sum_bad_eq (C T : ℝ) (n : ℕ) :
+    (∑ Y : ZMod (3^n), (syracProb n Y
+      - ∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3*n+1), gPiece C T n k l Y))
+    = ∑' a : List ℕ, if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧
+          ¬ ∃ k, k < n ∧ goodPrefix C n k a ∧ ((a.take k).sum : ℝ) ≤ T ∧
+            T < ((a.take (k+1)).sum : ℝ) ∧ (a.take (k+1)).sum ≤ 3*n
+        then (1/2 : ℝ)^a.sum else 0 := by
+  rw [Finset.sum_sub_distrib, sum_syracProb_eq, sum_sum_gPiece_eq,
+    ← ((summable_ite_weight (n := n) (fun a h => ⟨h.1, h.2⟩)).hasSum.sub
+      (summable_ite_weight (n := n) (fun a h => ⟨h.1, h.2.1⟩)).hasSum).tsum_eq]
+  apply tsum_congr; intro a
+  by_cases hP : a.length = n ∧ (∀ x ∈ a, 1 ≤ x)
+  · by_cases hE : ∃ k, k < n ∧ goodPrefix C n k a ∧
+        ((a.take k).sum : ℝ) ≤ T ∧ T < ((a.take (k+1)).sum : ℝ) ∧
+        (a.take (k+1)).sum ≤ 3*n
+    · rw [ite_eq_left hP, ite_eq_left ⟨hP.1, hP.2, hE⟩,
+        ite_eq_right (fun hc => hc.2.2 hE), sub_self]
+    · rw [ite_eq_left hP, ite_eq_right (fun hc => hE hc.2.2),
+        ite_eq_left ⟨hP.1, hP.2, hE⟩, sub_zero]
+  · rw [ite_eq_right hP, ite_eq_right (fun hc => hP ⟨hc.1, hc.2.1⟩),
+      ite_eq_right (fun hc => hP ⟨hc.1, hc.2.1⟩), sub_self]
+
+lemma goodTuple_imp_goodPrefix {C : ℝ} {n k : ℕ} (hC : 0 ≤ C)
+    (hlog : 2 ≤ Real.log n) (a : List ℕ)
+    (h : goodTuple C n a) (hk : k + 1 ≤ n) : goodPrefix (C+1) n k a := by
+  intro i j hi hij hj
+  have h1 := h (i+1) j (by omega) hij (by omega)
+  have hd : (1:ℝ) ≤ (j:ℝ) - (i:ℝ) := by
+    have : i + 1 ≤ j := hij
+    have hcast : ((i+1 : ℕ) : ℝ) ≤ (j:ℝ) := by exact_mod_cast this
+    push_cast at hcast; linarith
+  have hsqrt : Real.sqrt (((j:ℝ) - ((i+1 : ℕ):ℝ)) * Real.log n)
+      ≤ Real.sqrt (((j:ℝ) - (i:ℝ)) * Real.log n) := by
+    apply Real.sqrt_le_sqrt
+    have hL : (0:ℝ) ≤ Real.log n := by linarith
+    push_cast
+    nlinarith [hL]
+  have htri : |(intervalSum a (i+1) j : ℝ) - 2 * ((j:ℝ) - (i:ℝ))|
+      ≤ |(intervalSum a (i+1) j : ℝ) - 2 * ((j:ℝ) - ((i+1 : ℕ):ℝ))| + 2 := by
+    have heq : (intervalSum a (i+1) j : ℝ) - 2 * ((j:ℝ) - (i:ℝ))
+        = ((intervalSum a (i+1) j : ℝ) - 2 * ((j:ℝ) - ((i+1 : ℕ):ℝ))) - 2 := by
+      push_cast; ring
+    rw [heq]
+    calc |((intervalSum a (i+1) j : ℝ) - 2 * ((j:ℝ) - ((i+1 : ℕ):ℝ))) - 2|
+        ≤ |(intervalSum a (i+1) j : ℝ) - 2 * ((j:ℝ) - ((i+1 : ℕ):ℝ))| + |(2:ℝ)| :=
+          abs_sub _ _
+      _ = _ := by norm_num
+  have hS : (0:ℝ) ≤ Real.sqrt (((j:ℝ) - (i:ℝ)) * Real.log n) :=
+    Real.sqrt_nonneg _
+  calc |(intervalSum a (i+1) j : ℝ) - 2 * ((j:ℝ) - (i:ℝ))|
+      ≤ C * (Real.sqrt (((j:ℝ) - ((i+1 : ℕ):ℝ)) * Real.log n) + Real.log n) + 2 := by
+        linarith [htri, h1]
+    _ ≤ (C+1) * (Real.sqrt (((j:ℝ) - (i:ℝ)) * Real.log n) + Real.log n) := by
+        have hmul := mul_le_mul_of_nonneg_left
+          (add_le_add_right hsqrt (Real.log n)) hC
+        nlinarith [hmul, hS, hlog]
+
+lemma goodTuple_sum_gt {C : ℝ} {n : ℕ} (hC : 0 ≤ C) (a : List ℕ)
+    (hlen : a.length = n) (h : goodTuple C n a) :
+    2*(n:ℝ) - 2 - C*(Real.sqrt (n*Real.log n) + Real.log n) ≤ (a.sum : ℝ) := by
+  rcases Nat.eq_zero_or_pos n with hn | hn
+  · subst hn
+    have ha : a = [] := List.length_eq_zero_iff.mp hlen
+    simp [ha]
+  · have h1 := h 1 n le_rfl hn le_rfl
+    have hI : intervalSum a 1 n = a.sum := by
+      unfold intervalSum
+      rw [Nat.sub_add_cancel hn]
+      simp [← hlen]
+    rw [hI] at h1
+    have hL : (0:ℝ) ≤ Real.log n := by
+      apply Real.log_nonneg
+      exact_mod_cast hn
+    have hsqrt : Real.sqrt (((n:ℝ) - 1) * Real.log n)
+        ≤ Real.sqrt ((n:ℝ) * Real.log n) := by
+      apply Real.sqrt_le_sqrt
+      nlinarith [hL]
+    have hmul := mul_le_mul_of_nonneg_left
+      (add_le_add_right hsqrt (Real.log n)) hC
+    have habs := (abs_le.mp h1).1
+    push_cast at habs ⊢
+    nlinarith [habs, hmul]
+
+lemma norm_syracChar_le_of_valuation : ∀ A' : ℝ, 0 < A' →
+    ∃ C' : ℝ, ∀ (N : ℕ) (η : ZMod (3 ^ N)) (j : ℕ),
+      j < N → 3 ^ j ∣ η.val → ¬ 3 ^ (j + 1) ∣ η.val →
+      ‖syracChar N η‖ ≤ C' * ((N - j : ℕ) : ℝ) ^ (-A') := by
+  intro A' hA
+  obtain ⟨C, hC⟩ := prop_1_17 A' hA
+  refine ⟨max C 0, fun N η j hj hdvd hndvd => ?_⟩
+  obtain ⟨w, hw⟩ := hdvd
+  have hw3 : w % 3 ≠ 0 := by
+    intro h
+    apply hndvd
+    refine ⟨w / 3, ?_⟩
+    have h3 : 3 * (w / 3) = w :=
+      Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero h)
+    rw [hw, pow_succ]
+    calc 3 ^ j * w = 3 ^ j * (3 * (w / 3)) := by rw [h3]
+      _ = 3 ^ j * 3 * (w / 3) := by ring
+  have hη : η = (3 : ZMod (3 ^ N)) ^ j * (w : ZMod (3 ^ N)) := by
+    conv_lhs => rw [← ZMod.natCast_zmod_val η, hw]
+    push_cast
+    ring
+  rw [hη, syracChar_level hj.le]
+  set ζ := ZMod.castHom (pow_dvd_pow 3 (Nat.sub_le N j))
+    (ZMod (3 ^ (N - j))) (w : ZMod (3 ^ N)) with hζdef
+  have hζ : ζ = (w : ZMod (3 ^ (N - j))) := by
+    rw [hζdef, map_natCast]
+  have hζ3 : ζ.val % 3 ≠ 0 := by
+    rw [hζ, ZMod.val_natCast,
+      Nat.mod_mod_of_dvd w (dvd_pow_self 3 (by omega : N - j ≠ 0))]
+    exact hw3
+  have hbound := hC (N - j) (by omega) ζ hζ3
+  rw [fourierCoeff_eq_syracChar] at hbound
+  refine le_trans hbound ?_
+  exact mul_le_mul_of_nonneg_right (le_max_left C 0)
+    (Real.rpow_nonneg (by positivity) _)
+
+lemma castHom_natCast_val {a b : ℕ} (h : 3 ^ a ∣ 3 ^ b)
+    (ξ : ZMod (3 ^ b)) :
+    ZMod.castHom h (ZMod (3 ^ a)) ξ = ((ξ.val : ℕ) : ZMod (3 ^ a)) := by
+  conv_lhs => rw [← ZMod.natCast_zmod_val ξ]
+  exact map_natCast _ _
+
+lemma dvd_val_iff_castHom_eq_zero {N j : ℕ} (hj : j ≤ N)
+    (η : ZMod (3 ^ N)) :
+    3 ^ j ∣ η.val ↔
+      ZMod.castHom (pow_dvd_pow 3 hj) (ZMod (3 ^ j)) η = 0 := by
+  rw [castHom_natCast_val]
+  exact (ZMod.natCast_eq_zero_iff η.val (3 ^ j)).symm
+
+lemma exists_valuation_cast_mul_invTwo {n m k l : ℕ} (hk : k < m)
+    (hmn : m ≤ n) (ξ : ZMod (3 ^ n)) (hξ : ¬ 3 ^ (n - m) ∣ ξ.val) :
+    ∃ j : ℕ, j < n - (k + 1) ∧ 3 ^ j ∣ (ZMod.castHom (pow_dvd_pow 3 (Nat.sub_le n (k + 1)))
+            (ZMod (3 ^ (n - (k + 1)))) ξ
+          * (invTwo (n - (k + 1))) ^ l).val
+      ∧ ¬ 3 ^ (j + 1) ∣ (ZMod.castHom (pow_dvd_pow 3 (Nat.sub_le n (k + 1)))
+            (ZMod (3 ^ (n - (k + 1)))) ξ
+          * (invTwo (n - (k + 1))) ^ l).val ∧ m - k ≤ n - (k + 1) - j := by
+  have hξne : ξ.val ≠ 0 := fun h => hξ (h ▸ dvd_zero _)
+  set j := ξ.val.factorization 3 with hjdef
+  have hp3 : Nat.Prime 3 := by norm_num
+  have hdvdj : 3 ^ j ∣ ξ.val :=
+    (hp3.pow_dvd_iff_le_factorization hξne).mpr le_rfl
+  have hndvdj : ¬ 3 ^ (j + 1) ∣ ξ.val := fun h => by
+    have hle := (hp3.pow_dvd_iff_le_factorization hξne).mp h
+    omega
+  have hjlt : j < n - m := by
+    by_contra h
+    push Not at h
+    exact hξ (dvd_trans (pow_dvd_pow 3 h) hdvdj)
+  refine ⟨j, by omega, ?_, ?_, by omega⟩
+  · rw [dvd_val_iff_castHom_eq_zero (by omega : j ≤ n - (k + 1)), map_mul,
+      castHom_natCast_val (pow_dvd_pow 3 (Nat.sub_le n (k + 1))) ξ,
+      map_natCast, (ZMod.natCast_eq_zero_iff ξ.val (3 ^ j)).mpr hdvdj,
+      zero_mul]
+  · intro hdvd
+    rw [dvd_val_iff_castHom_eq_zero (by omega : j + 1 ≤ n - (k + 1))] at hdvd
+    rw [map_mul, map_pow,
+      castHom_natCast_val (pow_dvd_pow 3 (Nat.sub_le n (k + 1))) ξ,
+      map_natCast, castHom_invTwo (by omega : j + 1 ≤ n - (k + 1))] at hdvd
+    apply hndvdj
+    rw [← ZMod.natCast_eq_zero_iff]
+    have h2 := congrArg (fun y : ZMod (3 ^ (j + 1)) =>
+      (2 : ZMod (3 ^ (j + 1))) ^ l * y) hdvd
+    simp only [mul_zero] at h2
+    have h3 : (2 : ZMod (3 ^ (j + 1))) ^ l *
+        (((ξ.val : ℕ) : ZMod (3 ^ (j + 1))) * invTwo (j + 1) ^ l)
+        = ((ξ.val : ℕ) : ZMod (3 ^ (j + 1))) := by
+      calc _ = ((ξ.val : ℕ) : ZMod (3 ^ (j + 1))) *
+            ((2 : ZMod (3 ^ (j + 1))) * invTwo (j + 1)) ^ l := by
+            rw [mul_pow]; ring
+        _ = _ := by rw [two_mul_invTwo, one_pow, mul_one]
+    rw [h3] at h2
+    exact h2
+
+lemma norm_syracChar_cast_mul_invTwo_le {A' C1 : ℝ} (hA : 0 < A')
+    (hC1nn : 0 ≤ C1)
+    (hbound : ∀ (N : ℕ) (η : ZMod (3 ^ N)) (j : ℕ),
+      j < N → 3 ^ j ∣ η.val → ¬ 3 ^ (j + 1) ∣ η.val →
+      ‖syracChar N η‖ ≤ C1 * ((N - j : ℕ) : ℝ) ^ (-A'))
+    {n m k l : ℕ} (hk : k < m) (hmn : m ≤ n) (ξ : ZMod (3 ^ n))
+    (hξ : ¬ 3 ^ (n - m) ∣ ξ.val) :
+    ‖syracChar (n - (k + 1))
+        (ZMod.castHom (pow_dvd_pow 3 (Nat.sub_le n (k + 1)))
+            (ZMod (3 ^ (n - (k + 1)))) ξ
+          * (invTwo (n - (k + 1))) ^ l)‖
+      ≤ C1 * ((m - k : ℕ) : ℝ) ^ (-A') := by
+  obtain ⟨j, hj, hdvd, hndvd, hlevel⟩ :=
+    exists_valuation_cast_mul_invTwo hk hmn ξ hξ
+  refine le_trans (hbound _ _ j hj hdvd hndvd) ?_
+  refine mul_le_mul_of_nonneg_left ?_ hC1nn
+  refine Real.rpow_le_rpow_of_nonpos ?_ ?_ (neg_nonpos.mpr hA.le)
+  · exact_mod_cast Nat.sub_pos_of_lt hk
+  · exact_mod_cast hlevel
+
+lemma osc_sq_le_of_char_bound {C T D : ℝ} {n m k l : ℕ}
+    (hmn : m ≤ n) (hk1 : k + 1 ≤ n) (hT : T < (l : ℝ)) (hDnn : 0 ≤ D)
+    (hchar : ∀ ξ ∈ Finset.univ.filter (fun ξ : ZMod (3 ^ n) => ¬ (3 ^ (n - m) ∣ ξ.val)),
+      ‖syracChar (n - (k + 1)) (ZMod.castHom (pow_dvd_pow 3 (Nat.sub_le n (k + 1)))
+              (ZMod (3 ^ (n - (k + 1)))) ξ
+            * (invTwo (n - (k + 1))) ^ l)‖ ≤ D)
+    (hprob : ∑ Y : ZMod (3 ^ n), (lowProbB C T n k l Y) ^ 2
+      ≤ (1 / 2 : ℝ) ^ l) :
+    (osc m n (gPiece C T n k l)) ^ 2
+      ≤ D ^ 2 * ((3 : ℝ) ^ n * (1 / 2 : ℝ) ^ l) := by
+  calc (osc m n (gPiece C T n k l)) ^ 2
+      ≤ ∑ ξ ∈ Finset.univ.filter (fun ξ : ZMod (3 ^ n) => ¬ (3 ^ (n - m) ∣ ξ.val)),
+          ‖ZMod.dft (fun Y => ((gPiece C T n k l Y : ℝ) : ℂ)) ξ‖ ^ 2 :=
+        osc_sq_le hmn _
+    _ = ∑ ξ ∈ Finset.univ.filter (fun ξ : ZMod (3 ^ n) => ¬ (3 ^ (n - m) ∣ ξ.val)),
+          ‖lowFourierB C T n k l ξ‖ ^ 2
+            * ‖syracChar (n - (k + 1)) (ZMod.castHom (pow_dvd_pow 3 (Nat.sub_le n (k + 1)))
+              (ZMod (3 ^ (n - (k + 1)))) ξ
+            * (invTwo (n - (k + 1))) ^ l)‖ ^ 2 := by
+        apply Finset.sum_congr rfl
+        intro ξ _
+        rw [dft_gPiece hk1 hT ξ, norm_mul, mul_pow]
+    _ ≤ ∑ ξ ∈ Finset.univ.filter (fun ξ : ZMod (3 ^ n) => ¬ (3 ^ (n - m) ∣ ξ.val)), ‖lowFourierB C T n k l ξ‖ ^ 2 * D ^ 2 := by
+        apply Finset.sum_le_sum
+        intro ξ hξ
+        exact mul_le_mul_of_nonneg_left
+          (pow_le_pow_left₀ (norm_nonneg _) (hchar ξ hξ) 2)
+          (pow_nonneg (norm_nonneg _) 2)
+    _ = D ^ 2 * ∑ ξ ∈ Finset.univ.filter (fun ξ : ZMod (3 ^ n) => ¬ (3 ^ (n - m) ∣ ξ.val)), ‖lowFourierB C T n k l ξ‖ ^ 2 := by
+        rw [Finset.mul_sum]
+        exact Finset.sum_congr rfl fun ξ _ => by ring
+    _ ≤ D ^ 2 * ∑ ξ : ZMod (3 ^ n), ‖lowFourierB C T n k l ξ‖ ^ 2 :=
+        mul_le_mul_of_nonneg_left
+          (Finset.sum_le_sum_of_subset_of_nonneg (Finset.filter_subset _ _)
+            (fun ξ _ _ => pow_nonneg (norm_nonneg _) 2)) (pow_nonneg hDnn 2)
+    _ = D ^ 2 * ((3 : ℝ) ^ n
+          * ∑ Y : ZMod (3 ^ n), (lowProbB C T n k l Y) ^ 2) := by
+        rw [norm_lowFourierB_sq_sum hk1]
+    _ ≤ D ^ 2 * ((3 : ℝ) ^ n * (1 / 2 : ℝ) ^ l) :=
+        mul_le_mul_of_nonneg_left
+          (mul_le_mul_of_nonneg_left hprob (by positivity))
+          (pow_nonneg hDnn 2)
+
+lemma piece_osc_sq_le : ∀ A' : ℝ, 0 < A' → ∃ C' : ℝ,
+    ∀ {C : ℝ}, 10 ≤ C → ∃ N₀ : ℕ, ∀ {T : ℝ} {n m k l : ℕ},
+      N₀ ≤ n → m ≤ n → k + 1 ≤ n → T < (l : ℝ) →
+      (l : ℝ) ≤ (n : ℝ) * (Real.log 3 / Real.log 2)
+        - (99 / 100) * C ^ 2 * Real.log n → k < m →
+      (osc m n (gPiece C T n k l)) ^ 2
+        ≤ C' ^ 2 * ((m - k : ℕ) : ℝ) ^ (-2 * A')
+          * ((3 : ℝ) ^ n * (1 / 2 : ℝ) ^ l) := by
+  intro A' hA
+  obtain ⟨C1, hC1⟩ := norm_syracChar_le_of_valuation A' hA
+  refine ⟨max C1 0, fun {C} hC => ?_⟩
+  obtain ⟨N₀, hN₀⟩ := sum_lowProbB_sq_le hC
+  refine ⟨N₀, fun {T n m k l} hn hmn hk1 hT hl hk => ?_⟩
+  set D : ℝ := max C1 0 * ((m - k : ℕ) : ℝ) ^ (-A') with hDdef
+  have hDnn : 0 ≤ D := mul_nonneg (le_max_right _ _)
+    (Real.rpow_nonneg (by positivity) _)
+  have hchar : ∀ ξ ∈ Finset.univ.filter
+        (fun ξ : ZMod (3 ^ n) => ¬ (3 ^ (n - m) ∣ ξ.val)),
+      ‖syracChar (n - (k + 1))
+          (ZMod.castHom (pow_dvd_pow 3 (Nat.sub_le n (k + 1)))
+              (ZMod (3 ^ (n - (k + 1)))) ξ
+            * (invTwo (n - (k + 1))) ^ l)‖ ≤ D := by
+    intro ξ hξ
+    exact norm_syracChar_cast_mul_invTwo_le hA (le_max_right C1 0)
+      (fun N η j hj hd hnd => le_trans (hC1 N η j hj hd hnd)
+        (mul_le_mul_of_nonneg_right (le_max_left C1 0)
+          (Real.rpow_nonneg (by positivity) _)))
+      hk hmn ξ (Finset.mem_filter.mp hξ).2
+  refine le_trans (osc_sq_le_of_char_bound hmn hk1 hT hDnn hchar
+    (hN₀ n hn T k l hk1 hl)) ?_
+  have hrw : (((m - k : ℕ) : ℝ) ^ (-A')) ^ 2
+      = ((m - k : ℕ) : ℝ) ^ (-2 * A') := by
+    rw [← Real.rpow_natCast _ 2,
+      ← Real.rpow_mul (by positivity : (0 : ℝ) ≤ ((m - k : ℕ) : ℝ))]
+    congr 1
+    ring
+  rw [hDdef, mul_pow, hrw]
+
+lemma osc_zero {m n : ℕ} : osc m n (fun _ => (0 : ℝ)) = 0 := by
+  unfold osc
+  simp
+
+lemma osc_sum_le {ι : Type*} {m n : ℕ} (s : Finset ι)
+    (c : ι → ZMod (3 ^ n) → ℝ) :
+    osc m n (fun Y => ∑ i ∈ s, c i Y) ≤ ∑ i ∈ s, osc m n (c i) := by
+  induction s using Finset.induction with
+  | empty => simp [osc_zero]
+  | insert a s ha ih =>
+    have hfun : (fun Y => ∑ i ∈ insert a s, c i Y)
+        = (fun Y => c a Y + ∑ i ∈ s, c i Y) :=
+      funext fun Y => Finset.sum_insert ha
+    rw [hfun, Finset.sum_insert ha]
+    exact le_trans (osc_add_le _ _) (by linarith [ih])
+
+lemma goodPrefix_mono {C C' : ℝ} {n k : ℕ} {a : List ℕ}
+    (hCC : C ≤ C') (hlog : 0 ≤ Real.log n)
+    (h : goodPrefix C n k a) : goodPrefix C' n k a := by
+  intro i j hi hij hj
+  refine le_trans (h i j hi hij hj) ?_
+  exact mul_le_mul_of_nonneg_right hCC
+    (add_nonneg (Real.sqrt_nonneg _) hlog)
+
+lemma log_ratio_bounds :
+    1 ≤ Real.log 3 / Real.log 2 ∧ Real.log 3 / Real.log 2 ≤ 8 / 5 := by
+  have hlog2 : 0 < Real.log 2 := Real.log_pos (by norm_num)
+  have h1 : Real.log 2 ≤ Real.log 3 :=
+    Real.log_le_log (by norm_num) (by norm_num)
+  have h2 : (5 : ℝ) * Real.log 3 ≤ 8 * Real.log 2 := by
+    have h := Real.log_le_log (show (0 : ℝ) < 3 ^ 5 by positivity)
+      (show ((3 : ℝ) ^ 5) ≤ 2 ^ 8 by norm_num)
+    rw [Real.log_pow, Real.log_pow] at h
+    push_cast at h
+    linarith
+  constructor
+  · rw [le_div_iff₀ hlog2]; linarith
+  · rw [div_le_iff₀ hlog2]; linarith
+
+lemma sum_gPiece_mass (C T : ℝ) (n k l : ℕ) :
+    (∑ Y : ZMod (3 ^ n), gPiece C T n k l Y)
+    = ∑' a : List ℕ, if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧
+          goodPrefix C n k a ∧ ((a.take k).sum : ℝ) ≤ T ∧
+          (a.take (k + 1)).sum = l ∧ T < (l : ℝ)
+        then (1 / 2 : ℝ) ^ a.sum else 0 := by
+  unfold gPiece
+  rw [← Summable.tsum_finsetSum
+    (fun Y _ => summable_ite_weight (n := n) (fun a h => ⟨h.1, h.2.1⟩))]
+  apply tsum_congr; intro a
+  by_cases h : a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ goodPrefix C n k a ∧
+      ((a.take k).sum : ℝ) ≤ T ∧ (a.take (k + 1)).sum = l ∧ T < (l : ℝ)
+  · rw [ite_eq_left h]
+    refine (Finset.sum_eq_single (syracVal a n) ?_ ?_).trans ?_
+    · intro Y _ hY
+      exact ite_eq_right (fun hc => hY hc.2.2.2.2.2.2.symm)
+    · intro hmem; simp at hmem
+    · exact ite_eq_left ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1,
+        h.2.2.2.2.2, rfl⟩
+  · rw [ite_eq_right h]
+    apply Finset.sum_eq_zero; intro Y _
+    exact ite_eq_right (fun hc => h ⟨hc.1, hc.2.1, hc.2.2.1, hc.2.2.2.1,
+      hc.2.2.2.2.1, hc.2.2.2.2.2.1⟩)
+
+lemma take_succ_sum (a : List ℕ) {k : ℕ} (hk : k < a.length) :
+    (a.take (k + 1)).sum
+      = (a.take k).sum + intervalSum a (k + 1) (k + 1) := by
+  obtain ⟨x, t, ht⟩ : ∃ x t, a.drop k = x :: t := by
+    cases h : a.drop k with
+    | nil =>
+      exfalso
+      have hlen := congrArg List.length h
+      simp [List.length_drop] at hlen
+      omega
+    | cons x t => exact ⟨x, t, rfl⟩
+  have hI : intervalSum a (k + 1) (k + 1) = x := by
+    unfold intervalSum
+    simp [ht]
+  rw [hI]
+  conv_lhs => rw [← List.take_append_drop k a, ht]
+  rw [List.take_append, List.length_take, min_eq_left hk.le,
+    List.take_of_length_le (by rw [List.length_take, min_eq_left hk.le]; omega),
+    show k + 1 - k = 1 from by omega]
+  simp [List.sum_append]
+
+lemma small_bound {CE K D δ : ℝ} {n : ℕ} (hCE : 0 < CE) (hCEK : CE ≤ K)
+    (hK : 1 ≤ K) (hD : D = 5 * K * CE + CE + 1) (hDδ : D * δ ≤ 1 / 20)
+    (hlogn : 0 ≤ Real.log n) (hlogδ : Real.log n ≤ δ * n) :
+    CE * (Real.sqrt (n * Real.log n) + Real.log n) ≤ n / 10 := by
+  have hKpos : 0 < K := by linarith
+  have hDpos : 0 < D := by
+    rw [hD]
+    have : 0 < 5 * K * CE := by positivity
+    linarith
+  have hsqrt : Real.sqrt (n * Real.log n) ≤ n / (20 * K) + 5 * K * Real.log n := by
+    rw [Real.sqrt_le_left (add_nonneg
+      (div_nonneg (Nat.cast_nonneg n) (by positivity))
+      (mul_nonneg (by positivity) hlogn))]
+    set a1 := (n : ℝ) / (10 * K) with ha1
+    set b1 := 10 * K * Real.log n with hb1
+    have hab : a1 * b1 = n * Real.log n := by
+      rw [ha1, hb1]; field_simp
+    have heq : (n : ℝ) / (20 * K) + 5 * K * Real.log n = (a1 + b1) / 2 := by
+      rw [ha1, hb1]; field_simp; ring
+    rw [heq]
+    nlinarith [sq_nonneg (a1 - b1)]
+  have h1 : CE * (n / (20 * K)) ≤ n / 20 := by
+    have hCEK1 : CE / K ≤ 1 := (div_le_one hKpos).mpr hCEK
+    have heq : CE * ((n : ℝ) / (20 * K)) = (CE / K) * (n / 20) := by
+      field_simp
+    rw [heq]
+    calc (CE / K) * (n / 20) ≤ 1 * (n / 20) :=
+          mul_le_mul_of_nonneg_right hCEK1 (by positivity)
+      _ = n / 20 := one_mul _
+  have h2 : (5 * K * CE + CE) * Real.log n ≤ n / 20 := by
+    have hDlog : D * Real.log n = (5 * K * CE + CE) * Real.log n + Real.log n := by
+      rw [hD]; ring
+    have h3 : D * Real.log n ≤ D * (δ * n) :=
+      mul_le_mul_of_nonneg_left hlogδ hDpos.le
+    have h4 : D * (δ * (n : ℝ)) = (D * δ) * n := by ring
+    have h5 : (D * δ) * (n : ℝ) ≤ (1 / 20) * n :=
+      mul_le_mul_of_nonneg_right hDδ (Nat.cast_nonneg n)
+    linarith
+  calc CE * (Real.sqrt (n * Real.log n) + Real.log n)
+      ≤ CE * (n / (20 * K) + 5 * K * Real.log n + Real.log n) :=
+        mul_le_mul_of_nonneg_left (by linarith [hsqrt]) hCE.le
+    _ = CE * (n / (20 * K)) + (5 * K * CE + CE) * Real.log n := by ring
+    _ ≤ n / 20 + n / 20 := add_le_add h1 h2
+    _ = n / 10 := by ring
+
+lemma T_bounds {CP δ : ℝ} {n : ℕ} (hCP : 10 ≤ CP) (hn : 10 ≤ n)
+    (hlogn : 2 ≤ Real.log n) (hlogδ : Real.log n ≤ δ * n)
+    (hCPδ : 2 * CP ^ 2 * δ ≤ 1 / 2) :
+    0 ≤ (n : ℝ) * (Real.log 3 / Real.log 2) - 2 * CP ^ 2 * Real.log n ∧
+    (n : ℝ) * (Real.log 3 / Real.log 2) - 2 * CP ^ 2 * Real.log n + 400
+      ≤ 8 / 5 * n := by
+  obtain ⟨hr1, hr2⟩ := log_ratio_bounds
+  have hnR : (10 : ℝ) ≤ n := by exact_mod_cast hn
+  have hCP2 : (100 : ℝ) ≤ CP ^ 2 := by
+    nlinarith [mul_nonneg (show (0 : ℝ) ≤ CP - 10 by linarith)
+      (show (0 : ℝ) ≤ CP + 10 by linarith)]
+  have hbig : (400 : ℝ) ≤ 2 * CP ^ 2 * Real.log n := by
+    have h := mul_le_mul hCP2 hlogn (by norm_num) (by positivity)
+    linarith
+  have hsmall : 2 * CP ^ 2 * Real.log n ≤ n / 2 := by
+    calc 2 * CP ^ 2 * Real.log n ≤ 2 * CP ^ 2 * (δ * n) :=
+          mul_le_mul_of_nonneg_left hlogδ (by positivity)
+      _ = (2 * CP ^ 2 * δ) * n := by ring
+      _ ≤ (1 / 2) * n := mul_le_mul_of_nonneg_right hCPδ (Nat.cast_nonneg n)
+      _ = n / 2 := by ring
+  constructor
+  · have h := mul_le_mul_of_nonneg_left hr1 (Nat.cast_nonneg n)
+    linarith
+  · have h := mul_le_mul_of_nonneg_left hr2 (Nat.cast_nonneg n)
+    linarith
+
+lemma exists_large (CE CP : ℝ) (N0 : ℕ) (hCE : 0 < CE) (hCP : 10 ≤ CP) :
+    ∃ N1 : ℕ, ∀ n : ℕ, N1 ≤ n → N0 ≤ n ∧ 10 ≤ n ∧ 2 ≤ Real.log n ∧
+      0 ≤ (n : ℝ) * (Real.log 3 / Real.log 2) - 2 * CP ^ 2 * Real.log n ∧
+      (n : ℝ) * (Real.log 3 / Real.log 2) - 2 * CP ^ 2 * Real.log n + 400
+        ≤ 8 / 5 * n ∧
+      CE * (Real.sqrt (n * Real.log n) + Real.log n) ≤ n / 10 := by
+  set K := max CE 1 with hKdef
+  set D := 5 * K * CE + CE + 1 with hDdef
+  set δ := min (1 / (20 * D)) (1 / (4 * CP ^ 2 + 4)) with hδdef
+  have hCEK : CE ≤ K := le_max_left _ _
+  have hK1 : 1 ≤ K := le_max_right _ _
+  have hDpos : 0 < D := by
+    have h1 : 0 < 5 * K * CE := by positivity
+    linarith
+  have hδpos : 0 < δ := by
+    rw [hδdef]
+    apply lt_min <;> positivity
+  have hDδ : D * δ ≤ 1 / 20 := by
+    have h : D * δ ≤ D * (1 / (20 * D)) :=
+      mul_le_mul_of_nonneg_left (min_le_left _ _) hDpos.le
+    have heq : D * (1 / (20 * D)) = 1 / 20 := by field_simp
+    linarith [h]
+  have hCPδ : 2 * CP ^ 2 * δ ≤ 1 / 2 := by
+    have h : 2 * CP ^ 2 * δ ≤ 2 * CP ^ 2 * (1 / (4 * CP ^ 2 + 4)) :=
+      mul_le_mul_of_nonneg_left (min_le_right _ _)
+        (show (0 : ℝ) ≤ 2 * CP ^ 2 by positivity)
+    have h2 : 2 * CP ^ 2 * (1 / (4 * CP ^ 2 + 4)) ≤ 1 / 2 := by
+      rw [mul_one_div, div_le_iff₀ (by positivity : (0 : ℝ) < 4 * CP ^ 2 + 4)]
+      nlinarith [sq_nonneg CP]
+    linarith [h]
+  have htend : Filter.Tendsto (fun n : ℕ => Real.log n / n)
+      Filter.atTop (nhds 0) := by
+    have h := (Real.isLittleO_log_id_atTop.comp_tendsto
+      tendsto_natCast_atTop_atTop).tendsto_div_nhds_zero
+    simpa using h
+  have hev1 : ∀ᶠ n : ℕ in Filter.atTop, Real.log n / n < δ :=
+    htend.eventually (Iio_mem_nhds hδpos)
+  have hev2 : ∀ᶠ n : ℕ in Filter.atTop, 2 ≤ Real.log n := by
+    have h := (Real.tendsto_log_atTop.comp
+      tendsto_natCast_atTop_atTop).eventually_ge_atTop 2
+    simpa using h
+  have hev3 : ∀ᶠ n : ℕ in Filter.atTop, max N0 10 ≤ n :=
+    Filter.eventually_ge_atTop _
+  obtain ⟨N1, hN1⟩ := Filter.eventually_atTop.mp ((hev1.and hev2).and hev3)
+  refine ⟨N1, fun n hn => ?_⟩
+  obtain ⟨⟨hδn, hlogn⟩, hn10⟩ := hN1 n hn
+  have hn0 : (0 : ℝ) < n := by
+    have : 10 ≤ n := le_trans (le_max_right _ _) hn10
+    exact_mod_cast (by omega : 0 < n)
+  have hlogδ : Real.log n ≤ δ * n :=
+    ((div_lt_iff₀ hn0).mp hδn).le
+  obtain ⟨hT0, hT400⟩ := T_bounds hCP (le_trans (le_max_right _ _) hn10)
+    hlogn hlogδ hCPδ
+  exact ⟨le_trans (le_max_left _ _) hn10, le_trans (le_max_right _ _) hn10,
+    hlogn, hT0, hT400,
+    small_bound hCE hCEK hK1 rfl hDδ (by linarith) hlogδ⟩
+
+lemma exists_stopping {T : ℝ} {a : List ℕ} {n : ℕ} (hT0 : 0 ≤ T)
+    (hn : 1 ≤ n) (hlen : a.length = n) (hsum : T < (a.sum : ℝ)) :
+    ∃ k, k < n ∧ ((a.take k).sum : ℝ) ≤ T ∧ T < ((a.take (k + 1)).sum : ℝ) := by
+  have hex : ∃ k, T < ((a.take (k + 1)).sum : ℝ) := by
+    refine ⟨n - 1, ?_⟩
+    have h1 : n - 1 + 1 = n := by omega
+    rw [h1, List.take_of_length_le (by rw [hlen])]
+    exact hsum
+  set k0 := Nat.find hex with hk0def
+  have hk0 : T < ((a.take (k0 + 1)).sum : ℝ) := Nat.find_spec hex
+  have hk0n : k0 < n := by
+    have h := Nat.find_min' hex (show T < ((a.take (n - 1 + 1)).sum : ℝ) from by
+      have h1 : n - 1 + 1 = n := by omega
+      rw [h1, List.take_of_length_le (by rw [hlen])]
+      exact hsum)
+    omega
+  refine ⟨k0, hk0n, ?_, hk0⟩
+  rcases Nat.eq_zero_or_pos k0 with hk | hk
+  · rw [hk]; simp [hT0]
+  · have hmin := Nat.find_min hex (show k0 - 1 < k0 by omega)
+    push Not at hmin
+    have h1 : k0 - 1 + 1 = k0 := by omega
+    rw [h1] at hmin
+    exact hmin
+
+lemma good_stopping {CE CP T : ℝ} {n : ℕ} {a : List ℕ}
+    (hCE : 0 < CE) (hCECP : CE + 1 ≤ CP) (hCP : 10 ≤ CP) (hn : 10 ≤ n)
+    (hlogn : 2 ≤ Real.log n) (hT0 : 0 ≤ T) (hT400 : T + 400 ≤ 8 / 5 * n)
+    (hsmall : CE * (Real.sqrt (n * Real.log n) + Real.log n) ≤ n / 10)
+    (hlen : a.length = n) (hgood : goodTuple CE n a) :
+    ∃ k, k < n ∧ goodPrefix CP n k a ∧ ((a.take k).sum : ℝ) ≤ T ∧
+      T < ((a.take (k + 1)).sum : ℝ) ∧ (a.take (k + 1)).sum ≤ 3 * n ∧
+      20 * k ≤ 17 * n ∧ ((a.take (k + 1)).sum : ℝ) ≤ T + CP ^ 2 * Real.log n := by
+  have hnR : (10 : ℝ) ≤ n := by exact_mod_cast hn
+  have hlogn0 : 0 ≤ Real.log n := by linarith
+  have hCElog : CE * Real.log n ≤ n / 10 :=
+    le_trans (mul_le_mul_of_nonneg_left
+      (le_add_of_nonneg_left (Real.sqrt_nonneg _)) hCE.le) hsmall
+  have hsum : T < (a.sum : ℝ) := by
+    have h := goodTuple_sum_gt hCE.le a hlen hgood
+    linarith
+  obtain ⟨k, hkn, hsT, hTs⟩ := exists_stopping hT0 (by omega) hlen hsum
+  have hgp : goodPrefix CP n k a :=
+    goodPrefix_mono hCECP hlogn0
+      (goodTuple_imp_goodPrefix hCE.le hlogn a hgood hkn)
+  have hkmain : 20 * k ≤ 17 * n := by
+    by_contra h
+    push Not at h
+    have hkpos : 1 ≤ k := by omega
+    have hI : intervalSum a 1 k = (a.take k).sum := by
+      unfold intervalSum
+      rw [show k - 1 + 1 = k from by omega]
+      simp
+    have hbound := hgood 1 k le_rfl hkpos hkn.le
+    rw [hI] at hbound
+    have hkR : (k : ℝ) ≤ n := by exact_mod_cast hkn.le
+    have hsqrtle : Real.sqrt (((k : ℝ) - 1) * Real.log n)
+        ≤ Real.sqrt (n * Real.log n) :=
+      Real.sqrt_le_sqrt (mul_le_mul_of_nonneg_right (by linarith) hlogn0)
+    have hCEbound : CE * (Real.sqrt (((k : ℝ) - 1) * Real.log n) + Real.log n)
+        ≤ n / 10 :=
+      le_trans (mul_le_mul_of_nonneg_left (add_le_add hsqrtle (le_refl _)) hCE.le)
+        hsmall
+    have habs := (abs_le.mp (le_trans hbound hCEbound)).1
+    have hcast : 17 * (n : ℝ) < 20 * k := by exact_mod_cast h
+    simp only [Nat.cast_one] at habs
+    linarith
+  have hstep := take_succ_sum a (show k < a.length by rw [hlen]; exact hkn)
+  have hx : (intervalSum a (k + 1) (k + 1) : ℝ) ≤ CE * Real.log n := by
+    have h := (abs_le.mp (hgood (k + 1) (k + 1) (by omega) le_rfl hkn)).2
+    simpa using h
+  have hCECP2 : CE ≤ CP ^ 2 := by
+    have h1 : CP * 10 ≤ CP ^ 2 := by
+      nlinarith [mul_nonneg (show (0 : ℝ) ≤ CP by linarith)
+        (show (0 : ℝ) ≤ CP - 10 by linarith)]
+    linarith
+  have hcaststep : ((a.take (k + 1)).sum : ℝ)
+      = ((a.take k).sum : ℝ) + (intervalSum a (k + 1) (k + 1) : ℝ) := by
+    rw [hstep]; push_cast; ring
+  have hs1 : ((a.take (k + 1)).sum : ℝ) ≤ T + CP ^ 2 * Real.log n := by
+    have h := mul_le_mul_of_nonneg_right hCECP2 hlogn0
+    linarith
+  have hs13n : (a.take (k + 1)).sum ≤ 3 * n := by
+    have h : ((a.take (k + 1)).sum : ℝ) ≤ 3 * n := by linarith
+    exact_mod_cast h
+  exact ⟨k, hkn, hgp, hsT, hTs, hs13n, hkmain, hs1⟩
+
+lemma bad_pointwise {CE CP T : ℝ} {n : ℕ} (a : List ℕ)
+    (hstop : goodTuple CE n a → a.length = n → (∀ x ∈ a, 1 ≤ x) →
+      ∃ k, k < n ∧ goodPrefix CP n k a ∧ ((a.take k).sum : ℝ) ≤ T ∧
+        T < ((a.take (k + 1)).sum : ℝ) ∧ (a.take (k + 1)).sum ≤ 3 * n ∧
+        20 * k ≤ 17 * n ∧
+        ((a.take (k + 1)).sum : ℝ) ≤ T + CP ^ 2 * Real.log n) :
+    (if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧
+          ¬ ∃ k, k < n ∧ goodPrefix CP n k a ∧ ((a.take k).sum : ℝ) ≤ T ∧
+            T < ((a.take (k + 1)).sum : ℝ) ∧ (a.take (k + 1)).sum ≤ 3 * n
+        then (1 / 2 : ℝ) ^ a.sum else 0)
+      ≤ if ¬ goodTuple CE n a then tupleProb n a else 0 := by
+  by_cases hgood : goodTuple CE n a
+  · rw [ite_eq_right (not_not_intro hgood)]
+    apply le_of_eq
+    apply ite_eq_right
+    rintro ⟨hlen, hpos, hnex⟩
+    obtain ⟨k, hk, hgp, hsT, hTs, hs3, -, -⟩ := hstop hgood hlen hpos
+    exact hnex ⟨k, hk, hgp, hsT, hTs, hs3⟩
+  · rw [ite_eq_left hgood]
+    by_cases hcond : a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧
+        ¬ ∃ k, k < n ∧ goodPrefix CP n k a ∧ ((a.take k).sum : ℝ) ≤ T ∧
+          T < ((a.take (k + 1)).sum : ℝ) ∧ (a.take (k + 1)).sum ≤ 3 * n
+    · rw [ite_eq_left hcond]
+      unfold tupleProb
+      rw [ite_eq_left ⟨hcond.1, hcond.2.1⟩]
+    · rw [ite_eq_right hcond]
+      exact tupleProb_nonneg n a
+
+lemma outside_pointwise {CE CP T : ℝ} {n : ℕ} (a : List ℕ)
+    (hstop : goodTuple CE n a → a.length = n → (∀ x ∈ a, 1 ≤ x) →
+      ∃ k, k < n ∧ goodPrefix CP n k a ∧ ((a.take k).sum : ℝ) ≤ T ∧
+        T < ((a.take (k + 1)).sum : ℝ) ∧ (a.take (k + 1)).sum ≤ 3 * n ∧
+        20 * k ≤ 17 * n ∧
+        ((a.take (k + 1)).sum : ℝ) ≤ T + CP ^ 2 * Real.log n) :
+    (∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+      if (20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n) then 0
+      else if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ goodPrefix CP n k a ∧
+          ((a.take k).sum : ℝ) ≤ T ∧ (a.take (k + 1)).sum = l ∧ T < (l : ℝ)
+        then (1 / 2 : ℝ) ^ a.sum else 0)
+      ≤ if ¬ goodTuple CE n a then tupleProb n a else 0 := by
+  by_cases hgood : goodTuple CE n a
+  · rw [ite_eq_right (not_not_intro hgood)]
+    apply le_of_eq
+    apply Finset.sum_eq_zero; intro k _
+    apply Finset.sum_eq_zero; intro l _
+    by_cases hmain : 20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n
+    · exact ite_eq_left hmain
+    · rw [ite_eq_right hmain]
+      apply ite_eq_right
+      rintro ⟨hlen, hpos, -, hsT, hsl, hTl⟩
+      obtain ⟨k0, -, -, hsT0, hTs0, -, hk0main, hl0⟩ := hstop hgood hlen hpos
+      have hkk : k = k0 := stop_unique hsT (by rw [hsl]; exact hTl) hsT0 hTs0
+      apply hmain
+      refine ⟨by rw [hkk]; exact hk0main, ?_⟩
+      have hlR : (l : ℝ) = ((a.take (k0 + 1)).sum : ℝ) := by rw [← hsl, hkk]
+      rw [hlR]; exact hl0
+  · rw [ite_eq_left hgood]
+    by_cases hlp : a.length = n ∧ ∀ x ∈ a, 1 ≤ x
+    · have htp : tupleProb n a = (1 / 2 : ℝ) ^ a.sum := by
+        unfold tupleProb; rw [ite_eq_left hlp]
+      rw [htp]
+      by_cases hex : ∃ k ∈ Finset.range n, ∃ l ∈ Finset.range (3 * n + 1),
+          ¬ (20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n) ∧
+          a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ goodPrefix CP n k a ∧
+          ((a.take k).sum : ℝ) ≤ T ∧ (a.take (k + 1)).sum = l ∧ T < (l : ℝ)
+      · obtain ⟨k0, hk0, l0, hl0, -, -, -, -, hsT0, hsl0, hTl0⟩ := hex
+        refine le_trans (Finset.sum_eq_single k0 ?_ ?_).le ?_
+        · intro k _ hkk
+          apply Finset.sum_eq_zero; intro l _
+          by_cases hmain : 20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n
+          · exact ite_eq_left hmain
+          · rw [ite_eq_right hmain]
+            apply ite_eq_right
+            rintro ⟨-, -, -, hsT, hsl, hTl⟩
+            exact hkk (stop_unique hsT (by rw [hsl]; exact hTl) hsT0
+              (by rw [hsl0]; exact hTl0))
+        · intro hmem; exact absurd hk0 hmem
+        · refine le_trans (Finset.sum_eq_single l0 ?_ ?_).le ?_
+          · intro l _ hll
+            by_cases hmain : 20 * k0 ≤ 17 * n ∧
+                (l : ℝ) ≤ T + CP ^ 2 * Real.log n
+            · exact ite_eq_left hmain
+            · rw [ite_eq_right hmain]
+              apply ite_eq_right
+              rintro ⟨-, -, -, -, hsl, -⟩
+              exact hll (by rw [← hsl, hsl0])
+          · intro hmem; exact absurd hl0 hmem
+          · by_cases hmain : 20 * k0 ≤ 17 * n ∧
+                (l0 : ℝ) ≤ T + CP ^ 2 * Real.log n
+            · rw [ite_eq_left hmain]; positivity
+            · rw [ite_eq_right hmain]
+              split_ifs
+              · exact le_refl _
+              · positivity
+      · have hzero : (∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+            if (20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n) then 0
+            else if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ goodPrefix CP n k a ∧
+                ((a.take k).sum : ℝ) ≤ T ∧ (a.take (k + 1)).sum = l ∧
+                T < (l : ℝ)
+              then (1 / 2 : ℝ) ^ a.sum else 0) = 0 := by
+          apply Finset.sum_eq_zero; intro k hk
+          apply Finset.sum_eq_zero; intro l hl
+          by_cases hmain : 20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n
+          · exact ite_eq_left hmain
+          · rw [ite_eq_right hmain]
+            apply ite_eq_right
+            intro hcond
+            exact hex ⟨k, hk, l, hl, hmain, hcond⟩
+        rw [hzero]; positivity
+    · have htp : tupleProb n a = 0 := by
+        unfold tupleProb; rw [ite_eq_right hlp]
+      rw [htp]
+      apply le_of_eq
+      apply Finset.sum_eq_zero; intro k _
+      apply Finset.sum_eq_zero; intro l _
+      by_cases hmain : 20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n
+      · exact ite_eq_left hmain
+      · rw [ite_eq_right hmain]
+        apply ite_eq_right
+        rintro ⟨hlen, hpos, -⟩
+        exact hlp ⟨hlen, hpos⟩
+
+lemma three_half_le {CP T : ℝ} {n l : ℕ} (hn : 0 < n)
+    (hlogn : 0 ≤ Real.log n)
+    (hTdef : T = n * (Real.log 3 / Real.log 2) - 2 * CP ^ 2 * Real.log n)
+    (hlT : T < (l : ℝ)) :
+    (3 : ℝ) ^ n * (1 / 2) ^ l ≤ (n : ℝ) ^ (2 * CP ^ 2) := by
+  have hlog2 : 0 < Real.log 2 := Real.log_pos (by norm_num)
+  have hlog2le1 : Real.log 2 ≤ 1 := by
+    have h := Real.log_le_sub_one_of_pos (show (0 : ℝ) < 2 by norm_num)
+    linarith
+  have hexp3 : (3 : ℝ) ^ n = Real.exp ((n : ℝ) * Real.log 3) := by
+    rw [Real.exp_nat_mul, Real.exp_log (by norm_num)]
+  have hexphalf : (1 / 2 : ℝ) ^ l = Real.exp (-(l : ℝ) * Real.log 2) := by
+    have h12 : (1 / 2 : ℝ) = Real.exp (-Real.log 2) := by
+      rw [Real.exp_neg, Real.exp_log (by norm_num)]; norm_num
+    rw [h12, ← Real.exp_nat_mul]
+    congr 1
+    push_cast; ring
+  rw [hexp3, hexphalf, ← Real.exp_add,
+    Real.rpow_def_of_pos (by exact_mod_cast hn : (0 : ℝ) < n)]
+  apply Real.exp_le_exp.mpr
+  have hl2 : (n : ℝ) * Real.log 3 - 2 * CP ^ 2 * Real.log n * Real.log 2
+      < (l : ℝ) * Real.log 2 := by
+    have h := mul_lt_mul_of_pos_right hlT hlog2
+    rw [hTdef] at h
+    have heq : ((n : ℝ) * (Real.log 3 / Real.log 2)
+        - 2 * CP ^ 2 * Real.log n) * Real.log 2
+        = (n : ℝ) * Real.log 3 - 2 * CP ^ 2 * Real.log n * Real.log 2 := by
+      field_simp
+    rwa [heq] at h
+  have hle : 2 * CP ^ 2 * Real.log n * Real.log 2 ≤ 2 * CP ^ 2 * Real.log n := by
+    have h := mul_le_mul_of_nonneg_left hlog2le1
+      (show (0 : ℝ) ≤ 2 * CP ^ 2 * Real.log n by positivity)
+    linarith [h]
+  have heq2 : Real.log n * (2 * CP ^ 2) = 2 * CP ^ 2 * Real.log n := by ring
+  rw [heq2]
+  linarith
+
+lemma main_piece_osc_le {A CP C' T : ℝ} {n m k l : ℕ}
+    (hA'pos : 0 < A + 4 + CP ^ 2) (hn : 0 < n) (hlogn : 0 ≤ Real.log n)
+    (hTdef : T = n * (Real.log 3 / Real.log 2) - 2 * CP ^ 2 * Real.log n)
+    (hlT : T < (l : ℝ)) (hmk : (n : ℝ) / 20 ≤ ((m - k : ℕ) : ℝ))
+    (hpiece : (osc m n (gPiece CP T n k l)) ^ 2
+      ≤ C' ^ 2 * ((m - k : ℕ) : ℝ) ^ (-2 * (A + 4 + CP ^ 2))
+        * ((3 : ℝ) ^ n * (1 / 2) ^ l)) :
+    osc m n (gPiece CP T n k l)
+      ≤ |C'| * (20 : ℝ) ^ (A + 4 + CP ^ 2) * (n : ℝ) ^ (-A - 4) := by
+  set A' := A + 4 + CP ^ 2 with hA'def
+  have hnR : (0 : ℝ) < n := by exact_mod_cast hn
+  have h1 : ((m - k : ℕ) : ℝ) ^ (-2 * A') ≤ ((n : ℝ) / 20) ^ (-2 * A') :=
+    Real.rpow_le_rpow_of_nonpos (by positivity) hmk (by linarith)
+  have h2 := three_half_le hn hlogn hTdef hlT
+  have hBnn : 0 ≤ |C'| * (20 : ℝ) ^ A' * (n : ℝ) ^ (-A - 4) := by positivity
+  have h20 : ((20 : ℝ) ^ A') ^ 2 = (20 : ℝ) ^ (2 * A') := by
+    rw [← Real.rpow_natCast _ 2, ← Real.rpow_mul (by norm_num)]
+    congr 1; push_cast; ring
+  have hnn : ((n : ℝ) ^ (-A - 4)) ^ 2 = (n : ℝ) ^ (-2 * A - 8) := by
+    rw [← Real.rpow_natCast _ 2, ← Real.rpow_mul hnR.le]
+    congr 1; push_cast; ring
+  have hdiv : ((n : ℝ) / 20) ^ (-2 * A')
+      = (20 : ℝ) ^ (2 * A') / (n : ℝ) ^ (2 * A') := by
+    rw [show (-2 * A') = -(2 * A') from by ring,
+      Real.div_rpow hnR.le (by norm_num), Real.rpow_neg hnR.le,
+      Real.rpow_neg (by norm_num : (0 : ℝ) ≤ 20)]
+    simp only [div_eq_mul_inv, inv_inv]
+    exact mul_comm _ _
+  have hnexp : (n : ℝ) ^ (2 * CP ^ 2) / (n : ℝ) ^ (2 * A')
+      = (n : ℝ) ^ (-2 * A - 8) := by
+    rw [← Real.rpow_sub hnR]
+    congr 1
+    rw [hA'def]; ring
+  have heq : C' ^ 2 * ((n : ℝ) / 20) ^ (-2 * A') * (n : ℝ) ^ (2 * CP ^ 2)
+      = (|C'| * (20 : ℝ) ^ A' * (n : ℝ) ^ (-A - 4)) ^ 2 := by
+    calc C' ^ 2 * ((n : ℝ) / 20) ^ (-2 * A') * (n : ℝ) ^ (2 * CP ^ 2)
+        = C' ^ 2 * (20 : ℝ) ^ (2 * A')
+            * ((n : ℝ) ^ (2 * CP ^ 2) / (n : ℝ) ^ (2 * A')) := by
+          rw [hdiv]; ring
+      _ = C' ^ 2 * (20 : ℝ) ^ (2 * A') * (n : ℝ) ^ (-2 * A - 8) := by
+          rw [hnexp]
+      _ = (|C'| * (20 : ℝ) ^ A' * (n : ℝ) ^ (-A - 4)) ^ 2 := by
+          rw [mul_pow, mul_pow, h20, hnn, sq_abs]
+  have hsq : (osc m n (gPiece CP T n k l)) ^ 2
+      ≤ (|C'| * (20 : ℝ) ^ A' * (n : ℝ) ^ (-A - 4)) ^ 2 := by
+    refine le_trans hpiece ?_
+    rw [← heq]
+    exact mul_le_mul (mul_le_mul_of_nonneg_left h1 (sq_nonneg C')) h2
+      (by positivity)
+      (mul_nonneg (sq_nonneg C')
+        (Real.rpow_nonneg (div_nonneg hnR.le (by norm_num)) _))
+  exact le_trans (le_abs_self _) (abs_le_of_sq_le_sq hsq hBnn)
+
+lemma summable_good_compl {CE : ℝ} {n : ℕ} :
+    Summable (fun a : List ℕ =>
+      if ¬ goodTuple CE n a then tupleProb n a else 0) :=
+  summable_of_le_tupleProb
+    (fun a => by
+      split_ifs
+      · exact le_refl 0
+      · exact tupleProb_nonneg n a)
+    (fun a => by
+      split_ifs
+      · exact tupleProb_nonneg n a
+      · exact le_refl _)
+
+lemma bad_mass_le {CE CP T A : ℝ} {n : ℕ}
+    (hstop : ∀ a : List ℕ, goodTuple CE n a → a.length = n →
+      (∀ x ∈ a, 1 ≤ x) → ∃ k, k < n ∧ goodPrefix CP n k a ∧
+        ((a.take k).sum : ℝ) ≤ T ∧ T < ((a.take (k + 1)).sum : ℝ) ∧
+        (a.take (k + 1)).sum ≤ 3 * n ∧ 20 * k ≤ 17 * n ∧
+        ((a.take (k + 1)).sum : ℝ) ≤ T + CP ^ 2 * Real.log n)
+    (hgoodbound : (∑' a : List ℕ,
+        if ¬ goodTuple CE n a then tupleProb n a else 0)
+      ≤ (n : ℝ) ^ (-A - 5)) :
+    (∑ Y : ZMod (3 ^ n), (syracProb n Y
+      - ∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+          gPiece CP T n k l Y)) ≤ (n : ℝ) ^ (-A - 5) := by
+  rw [sum_bad_eq]
+  refine le_trans (Summable.tsum_le_tsum (fun a => bad_pointwise a (hstop a))
+    (summable_ite_weight (fun a h => ⟨h.1, h.2.1⟩)) summable_good_compl) ?_
+  exact hgoodbound
+
+lemma outside_mass_le {CE CP T A : ℝ} {n : ℕ}
+    (hstop : ∀ a : List ℕ, goodTuple CE n a → a.length = n →
+      (∀ x ∈ a, 1 ≤ x) → ∃ k, k < n ∧ goodPrefix CP n k a ∧
+        ((a.take k).sum : ℝ) ≤ T ∧ T < ((a.take (k + 1)).sum : ℝ) ∧
+        (a.take (k + 1)).sum ≤ 3 * n ∧ 20 * k ≤ 17 * n ∧
+        ((a.take (k + 1)).sum : ℝ) ≤ T + CP ^ 2 * Real.log n)
+    (hgoodbound : (∑' a : List ℕ,
+        if ¬ goodTuple CE n a then tupleProb n a else 0)
+      ≤ (n : ℝ) ^ (-A - 5)) :
+    (∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+      if (20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n) then 0
+      else ∑ Y : ZMod (3 ^ n), gPiece CP T n k l Y)
+      ≤ (n : ℝ) ^ (-A - 5) := by
+  have hsumm : ∀ k l : ℕ, Summable (fun a : List ℕ =>
+      if (20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n) then 0
+      else if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ goodPrefix CP n k a ∧
+          ((a.take k).sum : ℝ) ≤ T ∧ (a.take (k + 1)).sum = l ∧ T < (l : ℝ)
+        then (1 / 2 : ℝ) ^ a.sum else 0) := by
+    intro k l
+    by_cases hmain : 20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n
+    · simpa [hmain] using summable_zero
+    · simpa [hmain] using summable_ite_weight (n := n)
+        (fun a h => ⟨h.1, h.2.1⟩)
+  calc (∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+        if (20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n) then 0
+        else ∑ Y : ZMod (3 ^ n), gPiece CP T n k l Y)
+      = ∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+          ∑' a : List ℕ,
+            if (20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n) then 0
+            else if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ goodPrefix CP n k a ∧
+                ((a.take k).sum : ℝ) ≤ T ∧ (a.take (k + 1)).sum = l ∧
+                T < (l : ℝ)
+              then (1 / 2 : ℝ) ^ a.sum else 0 := by
+        apply Finset.sum_congr rfl; intro k _
+        apply Finset.sum_congr rfl; intro l _
+        by_cases hmain : 20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n
+        · simp [hmain]
+        · rw [ite_eq_right hmain, sum_gPiece_mass]
+          apply tsum_congr; intro a
+          rw [ite_eq_right hmain]
+    _ = ∑ k ∈ Finset.range n, ∑' a : List ℕ,
+          ∑ l ∈ Finset.range (3 * n + 1),
+            if (20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n) then 0
+            else if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ goodPrefix CP n k a ∧
+                ((a.take k).sum : ℝ) ≤ T ∧ (a.take (k + 1)).sum = l ∧
+                T < (l : ℝ)
+              then (1 / 2 : ℝ) ^ a.sum else 0 :=
+        Finset.sum_congr rfl (fun k _ =>
+          (Summable.tsum_finsetSum (fun l _ => hsumm k l)).symm)
+    _ = ∑' a : List ℕ, ∑ k ∈ Finset.range n,
+          ∑ l ∈ Finset.range (3 * n + 1),
+            if (20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n) then 0
+            else if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ goodPrefix CP n k a ∧
+                ((a.take k).sum : ℝ) ≤ T ∧ (a.take (k + 1)).sum = l ∧
+                T < (l : ℝ)
+              then (1 / 2 : ℝ) ^ a.sum else 0 :=
+        (Summable.tsum_finsetSum (fun k _ =>
+          summable_finset_sum_apply _ (fun l _ => hsumm k l))).symm
+    _ ≤ ∑' a : List ℕ, if ¬ goodTuple CE n a then tupleProb n a else 0 :=
+        Summable.tsum_le_tsum (fun a => outside_pointwise a (hstop a))
+          (summable_finset_sum_apply _ (fun k _ =>
+            summable_finset_sum_apply _ (fun l _ => hsumm k l)))
+          summable_good_compl
+    _ ≤ (n : ℝ) ^ (-A - 5) := hgoodbound
+
+lemma pieces_osc_le {A CP C' T : ℝ} {N0 n m : ℕ}
+    (hA : 0 < A) (hn : 10 ≤ n) (hlogn : 2 ≤ Real.log n)
+    (hTdef : T = n * (Real.log 3 / Real.log 2) - 2 * CP ^ 2 * Real.log n)
+    (hN0n : N0 ≤ n) (hmn : m ≤ n) (h9 : 9 * n ≤ 10 * m)
+    (hpiece : ∀ {T' : ℝ} {n' m' k' l' : ℕ}, N0 ≤ n' → m' ≤ n' →
+      k' + 1 ≤ n' → T' < (l' : ℝ) →
+      (l' : ℝ) ≤ (n' : ℝ) * (Real.log 3 / Real.log 2)
+        - (99 / 100) * CP ^ 2 * Real.log n' → k' < m' →
+      (osc m' n' (gPiece CP T' n' k' l')) ^ 2
+        ≤ C' ^ 2 * ((m' - k' : ℕ) : ℝ) ^ (-2 * (A + 4 + CP ^ 2))
+          * ((3 : ℝ) ^ n' * (1 / 2) ^ l'))
+    (hout : (∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+        if (20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n) then 0
+        else ∑ Y : ZMod (3 ^ n), gPiece CP T n k l Y)
+      ≤ (n : ℝ) ^ (-A - 5)) :
+    (∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+        osc m n (gPiece CP T n k l))
+      ≤ (4 * |C'| * (20 : ℝ) ^ (A + 4 + CP ^ 2)) * (n : ℝ) ^ (-A)
+        + 2 * (n : ℝ) ^ (-A - 5) := by
+  have hnR : (10 : ℝ) ≤ n := by exact_mod_cast hn
+  have hBnn : 0 ≤ |C'| * (20 : ℝ) ^ (A + 4 + CP ^ 2) * (n : ℝ) ^ (-A - 4) := by
+    positivity
+  have hper : ∀ k ∈ Finset.range n, ∀ l ∈ Finset.range (3 * n + 1),
+      osc m n (gPiece CP T n k l)
+        ≤ |C'| * (20 : ℝ) ^ (A + 4 + CP ^ 2) * (n : ℝ) ^ (-A - 4)
+          + 2 * (if (20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n)
+              then 0 else ∑ Y : ZMod (3 ^ n), gPiece CP T n k l Y) := by
+    intro k hk l _
+    have hkn : k < n := Finset.mem_range.mp hk
+    by_cases hmain : 20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n
+    · rw [ite_eq_left hmain, mul_zero, add_zero]
+      by_cases hlT : T < (l : ℝ)
+      · have hkm : k < m := by omega
+        have hmk : (n : ℝ) / 20 ≤ ((m - k : ℕ) : ℝ) := by
+          have hnat : n ≤ 20 * (m - k) := by omega
+          have hcast : (n : ℝ) ≤ 20 * ((m - k : ℕ) : ℝ) := by
+            exact_mod_cast hnat
+          linarith
+        have hl_le : (l : ℝ) ≤ (n : ℝ) * (Real.log 3 / Real.log 2)
+            - (99 / 100) * CP ^ 2 * Real.log n := by
+          have hCP2log : 0 ≤ CP ^ 2 * Real.log n :=
+            mul_nonneg (sq_nonneg CP) (by linarith)
+          linarith [hmain.2]
+        exact main_piece_osc_le (by nlinarith [sq_nonneg CP]) (by omega)
+          (by linarith) hTdef hlT hmk
+          (hpiece hN0n hmn hkn hlT hl_le hkm)
+      · have hzero : gPiece CP T n k l = fun _ => (0 : ℝ) := by
+          funext Y
+          simp [gPiece, hlT]
+        rw [hzero, osc_zero]
+        exact hBnn
+    · rw [ite_eq_right hmain]
+      have h := osc_le_two_mul_sum (m := m) (gPiece CP T n k l)
+        (fun Y => gPiece_nonneg CP T n k l Y)
+      linarith [hBnn]
+  have hsum1 := Finset.sum_le_sum (fun k hk =>
+    Finset.sum_le_sum (fun l hl => hper k hk l hl))
+  have hsum2 : (∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+        (|C'| * (20 : ℝ) ^ (A + 4 + CP ^ 2) * (n : ℝ) ^ (-A - 4)
+          + 2 * (if (20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n)
+              then 0 else ∑ Y : ZMod (3 ^ n), gPiece CP T n k l Y)))
+      = (n : ℝ) * (3 * n + 1)
+          * (|C'| * (20 : ℝ) ^ (A + 4 + CP ^ 2) * (n : ℝ) ^ (-A - 4))
+        + 2 * (∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+            if (20 * k ≤ 17 * n ∧ (l : ℝ) ≤ T + CP ^ 2 * Real.log n) then 0
+            else ∑ Y : ZMod (3 ^ n), gPiece CP T n k l Y) := by
+    rw [Finset.sum_congr rfl (fun k _ => Finset.sum_add_distrib),
+      Finset.sum_add_distrib]
+    congr 1
+    · simp only [Finset.sum_const, Finset.card_range, nsmul_eq_mul]
+      push_cast
+      ring
+    · symm
+      rw [Finset.mul_sum]
+      apply Finset.sum_congr rfl; intro k _
+      rw [Finset.mul_sum]
+  have hcount : (n : ℝ) * (3 * n + 1)
+        * (|C'| * (20 : ℝ) ^ (A + 4 + CP ^ 2) * (n : ℝ) ^ (-A - 4))
+      ≤ (4 * |C'| * (20 : ℝ) ^ (A + 4 + CP ^ 2)) * (n : ℝ) ^ (-A) := by
+    have h1 : (n : ℝ) * (3 * n + 1) ≤ 4 * (n : ℝ) ^ 2 := by
+      nlinarith [mul_nonneg (show (0 : ℝ) ≤ n by linarith)
+        (show (0 : ℝ) ≤ (n : ℝ) - 1 by linarith)]
+    have h2 : (n : ℝ) * (3 * n + 1)
+          * (|C'| * (20 : ℝ) ^ (A + 4 + CP ^ 2) * (n : ℝ) ^ (-A - 4))
+        ≤ 4 * (n : ℝ) ^ 2
+          * (|C'| * (20 : ℝ) ^ (A + 4 + CP ^ 2) * (n : ℝ) ^ (-A - 4)) :=
+      mul_le_mul_of_nonneg_right h1 hBnn
+    refine le_trans h2 ?_
+    have h3 : (n : ℝ) ^ 2 * (n : ℝ) ^ (-A - 4) = (n : ℝ) ^ (-A - 2) := by
+      rw [← Real.rpow_natCast _ 2, ← Real.rpow_add (by linarith : (0:ℝ) < n)]
+      congr 1
+      push_cast; ring
+    have h4 : (n : ℝ) ^ (-A - 2) ≤ (n : ℝ) ^ (-A) :=
+      Real.rpow_le_rpow_of_exponent_le (by linarith) (by linarith)
+    have hKnn : 0 ≤ 4 * |C'| * (20 : ℝ) ^ (A + 4 + CP ^ 2) := by positivity
+    have h5 : 4 * (n : ℝ) ^ 2
+          * (|C'| * (20 : ℝ) ^ (A + 4 + CP ^ 2) * (n : ℝ) ^ (-A - 4))
+        = (4 * |C'| * (20 : ℝ) ^ (A + 4 + CP ^ 2))
+          * ((n : ℝ) ^ 2 * (n : ℝ) ^ (-A - 4)) := by ring
+    rw [h5, h3]
+    exact mul_le_mul_of_nonneg_left h4 hKnn
+  linarith [hsum1, hout]
+
 /-- Proposition 1.14 in the regime `0.9n ≤ m ≤ n` (6.1).
 Statement byte-identical to the one formerly in `Collatz.TaoMixing`. -/
 theorem prop_1_14_narrow :
     ∀ A : ℝ, 0 < A → ∃ C : ℝ, ∀ m n : ℕ, 1 ≤ m → 9 * n ≤ 10 * m → m ≤ n →
       osc m n (syracProb n) ≤ C * (m : ℝ) ^ (-A) := by
-  sorry
+  intro A hA
+  obtain ⟨CE, hCEpos, hCE⟩ := good_event_compl (A + 4) (by linarith)
+  set CP := max 10 (CE + 1) with hCPdef
+  have hCP10 : 10 ≤ CP := le_max_left _ _
+  have hCECP : CE + 1 ≤ CP := le_max_right _ _
+  obtain ⟨C', hC'⟩ := piece_osc_sq_le (A + 4 + CP ^ 2)
+    (by nlinarith [sq_nonneg CP])
+  obtain ⟨N0, hN0⟩ := hC' hCP10
+  obtain ⟨N1, hN1⟩ := exists_large CE CP N0 hCEpos hCP10
+  refine ⟨max (4 * |C'| * (20 : ℝ) ^ (A + 4 + CP ^ 2) + 4)
+    (2 * (max N1 1 : ℝ) ^ A), fun m n hm1 h9 hmn => ?_⟩
+  by_cases hnN1 : N1 ≤ n
+  · obtain ⟨hN0n, hn10, hlogn, hT0, hT400, hsmall⟩ := hN1 n hnN1
+    set T := (n : ℝ) * (Real.log 3 / Real.log 2) - 2 * CP ^ 2 * Real.log n
+      with hTdef
+    have hstop : ∀ a : List ℕ, goodTuple CE n a → a.length = n →
+        (∀ x ∈ a, 1 ≤ x) → ∃ k, k < n ∧ goodPrefix CP n k a ∧
+          ((a.take k).sum : ℝ) ≤ T ∧ T < ((a.take (k + 1)).sum : ℝ) ∧
+          (a.take (k + 1)).sum ≤ 3 * n ∧ 20 * k ≤ 17 * n ∧
+          ((a.take (k + 1)).sum : ℝ) ≤ T + CP ^ 2 * Real.log n :=
+      fun a hg hl _ => good_stopping hCEpos hCECP hCP10 hn10 hlogn hT0 hT400
+        hsmall hl hg
+    have hgoodbound : (∑' a : List ℕ,
+          if ¬ goodTuple CE n a then tupleProb n a else 0)
+        ≤ (n : ℝ) ^ (-A - 5) := by
+      have h := hCE n hn10
+      have hexp : -(A + 4) - 1 = -A - 5 := by ring
+      rwa [hexp] at h
+    have hbad := bad_mass_le hstop hgoodbound
+    have hout := outside_mass_le hstop hgoodbound
+    have hpieces := pieces_osc_le hA hn10 hlogn hTdef hN0n hmn h9 hN0 hout
+    have hdecomp : osc m n (syracProb n)
+        ≤ (∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+            osc m n (gPiece CP T n k l))
+          + 2 * (∑ Y : ZMod (3 ^ n), (syracProb n Y
+              - ∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+                  gPiece CP T n k l Y)) := by
+      have hfun : syracProb n = fun Y =>
+          (∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+            gPiece CP T n k l Y)
+          + (syracProb n Y
+            - ∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+                gPiece CP T n k l Y) :=
+        funext fun Y => (add_sub_cancel _ _).symm
+      have h1 : osc m n (fun Y => ∑ k ∈ Finset.range n,
+            ∑ l ∈ Finset.range (3 * n + 1), gPiece CP T n k l Y)
+          ≤ ∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+              osc m n (gPiece CP T n k l) :=
+        le_trans (osc_sum_le _ _)
+          (Finset.sum_le_sum fun k _ => osc_sum_le _ _)
+      have h2 : osc m n (fun Y => syracProb n Y
+            - ∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+                gPiece CP T n k l Y)
+          ≤ 2 * ∑ Y : ZMod (3 ^ n), (syracProb n Y
+              - ∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+                  gPiece CP T n k l Y) :=
+        osc_le_two_mul_sum _ (fun Y => bad_nonneg hT0 Y)
+      calc osc m n (syracProb n)
+          = osc m n (fun Y =>
+              (∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+                gPiece CP T n k l Y)
+              + (syracProb n Y
+                - ∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+                    gPiece CP T n k l Y)) := congrArg _ hfun
+        _ ≤ osc m n (fun Y => ∑ k ∈ Finset.range n,
+              ∑ l ∈ Finset.range (3 * n + 1), gPiece CP T n k l Y)
+            + osc m n (fun Y => syracProb n Y
+              - ∑ k ∈ Finset.range n, ∑ l ∈ Finset.range (3 * n + 1),
+                  gPiece CP T n k l Y) := osc_add_le _ _
+        _ ≤ _ := add_le_add h1 h2
+    have hmR : (1 : ℝ) ≤ m := by exact_mod_cast hm1
+    have hnR : (10 : ℝ) ≤ n := by exact_mod_cast hn10
+    have hmnR : (m : ℝ) ≤ n := by exact_mod_cast hmn
+    have hnm1 : (n : ℝ) ^ (-A) ≤ (m : ℝ) ^ (-A) :=
+      Real.rpow_le_rpow_of_nonpos (by linarith) hmnR (by linarith)
+    have hnm2 : (n : ℝ) ^ (-A - 5) ≤ (m : ℝ) ^ (-A) :=
+      le_trans (Real.rpow_le_rpow_of_exponent_le (by linarith) (by linarith))
+        hnm1
+    have hKnn : 0 ≤ 4 * |C'| * (20 : ℝ) ^ (A + 4 + CP ^ 2) := by positivity
+    have hfinal : osc m n (syracProb n)
+        ≤ (4 * |C'| * (20 : ℝ) ^ (A + 4 + CP ^ 2) + 4) * (m : ℝ) ^ (-A) := by
+      have e1 : (4 * |C'| * (20 : ℝ) ^ (A + 4 + CP ^ 2)) * (n : ℝ) ^ (-A)
+          ≤ (4 * |C'| * (20 : ℝ) ^ (A + 4 + CP ^ 2)) * (m : ℝ) ^ (-A) :=
+        mul_le_mul_of_nonneg_left hnm1 hKnn
+      have e2 : (4 : ℝ) * (n : ℝ) ^ (-A - 5) ≤ 4 * (m : ℝ) ^ (-A) :=
+        mul_le_mul_of_nonneg_left hnm2 (by norm_num)
+      linarith [hdecomp, hpieces, hbad, e1, e2]
+    exact le_trans hfinal (mul_le_mul_of_nonneg_right (le_max_left _ _)
+      (Real.rpow_nonneg (by linarith) _))
+  · push Not at hnN1
+    have hosc2 : osc m n (syracProb n) ≤ 2 :=
+      osc_le_two _ (fun Y => syracProb_nonneg n Y) (syracProb_sum n)
+    have hmR : (1 : ℝ) ≤ m := by exact_mod_cast hm1
+    have hmle : (m : ℝ) ≤ max (N1 : ℝ) 1 := by
+      have h : m ≤ max N1 1 := by omega
+      exact_mod_cast h
+    have hmA : (m : ℝ) ^ A ≤ (max N1 1 : ℝ) ^ A :=
+      Real.rpow_le_rpow (by linarith) hmle hA.le
+    have h2le : (2 : ℝ) ≤ (2 * (max N1 1 : ℝ) ^ A) * (m : ℝ) ^ (-A) := by
+      rw [Real.rpow_neg (by linarith : (0 : ℝ) ≤ m)]
+      have hmApos : (0 : ℝ) < (m : ℝ) ^ A :=
+        Real.rpow_pos_of_pos (by linarith) _
+      calc (2 : ℝ) = 2 * (m : ℝ) ^ A * ((m : ℝ) ^ A)⁻¹ := by field_simp
+        _ ≤ 2 * (max N1 1 : ℝ) ^ A * ((m : ℝ) ^ A)⁻¹ :=
+            mul_le_mul_of_nonneg_right (by linarith [hmA])
+              (inv_nonneg.mpr hmApos.le)
+        _ = (2 * (max N1 1 : ℝ) ^ A) * ((m : ℝ) ^ A)⁻¹ := by ring
+    refine le_trans hosc2 (le_trans h2le ?_)
+    exact mul_le_mul_of_nonneg_right (le_max_right _ _)
+      (Real.rpow_nonneg (by linarith) _)
+
 
 /-- Proposition 1.14 (fine-scale mixing of `n`-Syracuse offsets).
 Statement byte-identical to the one formerly in `Collatz.TaoMixing`. -/
