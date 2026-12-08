@@ -7,9 +7,7 @@ The principal result is a complete formalization of Tao's theorem [1]: for
 every $f : \mathbb{N} \to \mathbb{R}$ with $f(N) \to \infty$ as $N \to \infty$,
 almost all positive integers $N$ — in the sense of logarithmic density —
 satisfy
-$$
-\mathrm{Col}_{\min}(N) := \min_{n \ge 0} \mathrm{Col}^n(N) \;<\; f(N),
-$$
+$\mathrm{Col}_{\min}(N) := \min_{n \ge 0} \mathrm{Col}^n(N) < f(N)$,
 where $\mathrm{Col}(N) = 3N+1$ for $N$ odd and $\mathrm{Col}(N) = N/2$ for $N$
 even. In particular, for almost all $N$ the orbit attains a value below
 $\log\log\log N$. This is `thm_1_3` in
