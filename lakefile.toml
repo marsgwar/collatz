@@ -1,7 +1,7 @@
 name = "collatz"
 version = "0.1.0"
 keywords = ["math"]
-defaultTargets = ["Collatz", "Collatz.Terras", "Collatz.TerrasDistribution", "Collatz.TwoAdic", "Collatz.TaoSyracuse", "Collatz.TaoMixing", "Collatz.TaoChernoff", "Collatz.TaoFourier"]
+defaultTargets = ["Collatz", "Collatz.Terras", "Collatz.TerrasDistribution", "Collatz.TwoAdic", "Collatz.TaoSyracuse", "Collatz.TaoMixing", "Collatz.TaoChernoff", "Collatz.TaoFourier", "Collatz.TaoFirstPassage"]
 
 [leanOptions]
 pp.unicode.fun = true # pretty-prints `fun a ↦ b`
