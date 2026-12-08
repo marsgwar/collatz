@@ -40394,12 +40394,582 @@ theorem prop_1_14_narrow :
       (Real.rpow_nonneg (by linarith) _)
 
 
+/-! ### Proposition 1.14 (general regime) helpers (proved in scratch_114.lean, transplanted 2026-12-07) -/
+
+/-- Projection `ZMod (3^n) → ZMod (3^n')` via `val % 3^n'`. -/
+def pr {n : ℕ} (n' : ℕ) (Y : ZMod (3 ^ n)) : ZMod (3 ^ n') :=
+  ((Y.val % 3 ^ n' : ℕ) : ZMod (3 ^ n'))
+
+lemma pr_val {n n' : ℕ} (Y : ZMod (3 ^ n)) : (pr n' Y).val = Y.val % 3 ^ n' :=
+  ZMod.val_natCast_of_lt (Nat.mod_lt _ (by positivity))
+
+lemma pr_eq_iff {n n' : ℕ} (Y : ZMod (3 ^ n)) (Y' : ZMod (3 ^ n')) :
+    pr n' Y = Y' ↔ Y.val % 3 ^ n' = Y'.val := by
+  constructor
+  · intro h
+    rw [← pr_val Y, h]
+  · intro h
+    apply (ZMod.val_injective (3 ^ n'))
+    rw [pr_val, h]
+
+lemma card_filter_val_mod {m n : ℕ} (hmn : m ≤ n) {r : ℕ} (hr : r < 3 ^ m) :
+    ((Finset.univ : Finset (ZMod (3 ^ n))).filter
+      (fun Y => Y.val % 3 ^ m = r)).card = 3 ^ (n - m) := by
+  have hsplit : (3 : ℕ) ^ n = 3 ^ m * 3 ^ (n - m) := by
+    rw [← pow_add]; congr 1; omega
+  have hbound : ∀ k : ℕ, k < 3 ^ (n - m) → r + k * 3 ^ m < 3 ^ n := by
+    intro k hk
+    have hB : (0 : ℕ) < 3 ^ (n - m) := by positivity
+    calc r + k * 3 ^ m ≤ (3 ^ m - 1) + (3 ^ (n - m) - 1) * 3 ^ m := by
+          apply Nat.add_le_add (by omega)
+          exact Nat.mul_le_mul_right _ (by omega)
+      _ = 3 ^ m * 3 ^ (n - m) - 1 := by
+          have hX : 3 ^ m ≤ 3 ^ m * 3 ^ (n - m) :=
+            Nat.le_mul_of_pos_right _ hB
+          rw [Nat.sub_mul, one_mul, mul_comm (3 ^ (n - m)) (3 ^ m)]
+          omega
+      _ < 3 ^ m * 3 ^ (n - m) := by
+          have hpos : 0 < 3 ^ m * 3 ^ (n - m) := by positivity
+          omega
+      _ = 3 ^ n := hsplit.symm
+  rw [show (3 : ℕ) ^ (n - m) = (Finset.range (3 ^ (n - m))).card from
+    (Finset.card_range _).symm]
+  apply Finset.card_nbij (fun Y : ZMod (3 ^ n) => Y.val / 3 ^ m)
+  · intro Y hY
+    rw [Finset.mem_coe, Finset.mem_filter] at hY
+    rw [Finset.mem_coe, Finset.mem_range, Nat.div_lt_iff_lt_mul
+      (by positivity : (0 : ℕ) < 3 ^ m), mul_comm, ← hsplit]
+    exact ZMod.val_lt Y
+  · intro Y₁ hY₁ Y₂ hY₂ h
+    rw [Finset.mem_coe, Finset.mem_filter] at hY₁ hY₂
+    simp only at h
+    have hval : Y₁.val = Y₂.val := by
+      have e1 := Nat.div_add_mod Y₁.val (3 ^ m)
+      have e2 := Nat.div_add_mod Y₂.val (3 ^ m)
+      rw [hY₁.2] at e1
+      rw [hY₂.2] at e2
+      rw [h] at e1
+      omega
+    exact (ZMod.val_injective (3 ^ n)) hval
+  · intro k hk
+    rw [Finset.mem_coe, Finset.mem_range] at hk
+    refine ⟨((r + k * 3 ^ m : ℕ) : ZMod (3 ^ n)), ?_, ?_⟩
+    · rw [Finset.mem_coe, Finset.mem_filter]
+      refine ⟨Finset.mem_univ _, ?_⟩
+      rw [ZMod.val_natCast_of_lt (hbound k hk), Nat.add_mul_mod_self_right,
+        Nat.mod_eq_of_lt hr]
+    · simp only
+      rw [ZMod.val_natCast_of_lt (hbound k hk),
+        Nat.add_mul_div_right _ _ (by positivity : (0 : ℕ) < 3 ^ m),
+        Nat.div_eq_of_lt hr, zero_add]
+
+lemma sum_pr {n' n : ℕ} (hn : n' ≤ n) (F : ZMod (3 ^ n') → ℝ) :
+    ∑ Y : ZMod (3 ^ n), F (pr n' Y) = (3 : ℝ) ^ (n - n') * ∑ Z : ZMod (3 ^ n'), F Z := by
+  rw [← Finset.sum_fiberwise_of_maps_to
+    (g := pr n') (s := (Finset.univ : Finset (ZMod (3 ^ n))))
+    (t := (Finset.univ : Finset (ZMod (3 ^ n'))))
+    (fun Y _ => Finset.mem_univ _)]
+  rw [Finset.mul_sum]
+  apply Finset.sum_congr rfl
+  intro Z _
+  have hfilter : (Finset.univ.filter (fun Y : ZMod (3 ^ n) => pr n' Y = Z))
+      = Finset.univ.filter (fun Y : ZMod (3 ^ n) => Y.val % 3 ^ n' = Z.val) := by
+    apply Finset.filter_congr
+    intro Y _
+    exact pr_eq_iff Y Z
+  rw [hfilter]
+  calc ∑ Y ∈ Finset.univ.filter (fun Y : ZMod (3 ^ n) => Y.val % 3 ^ n' = Z.val),
+        F (pr n' Y)
+      = ∑ _Y ∈ Finset.univ.filter (fun Y : ZMod (3 ^ n) => Y.val % 3 ^ n' = Z.val),
+          F Z := by
+        apply Finset.sum_congr rfl
+        intro Y hY
+        rw [Finset.mem_filter] at hY
+        congr 1
+        exact (pr_eq_iff Y Z).mpr hY.2
+    _ = (3 : ℝ) ^ (n - n') * F Z := by
+        rw [Finset.sum_const, card_filter_val_mod hn (ZMod.val_lt Z)]
+        simp [nsmul_eq_mul]
+
+lemma pr_syracVal_append {n' n : ℕ} (hn : n' ≤ n) {p t : List ℕ}
+    (hp : p.length = n') :
+    pr n' (syracVal (p ++ t) n) = syracVal p n' := by
+  have hpr : ∀ z : ZMod (3 ^ n), pr n' z
+      = ZMod.castHom (pow_dvd_pow 3 hn) (ZMod (3 ^ n')) z := by
+    intro z
+    calc pr n' z = ((z.val : ℕ) : ZMod (3 ^ n')) := by
+          unfold pr; rw [ZMod.natCast_mod]
+      _ = ZMod.castHom (pow_dvd_pow 3 hn) (ZMod (3 ^ n')) z := by
+          rw [← map_natCast (ZMod.castHom (pow_dvd_pow 3 hn) (ZMod (3 ^ n'))) z.val,
+            ZMod.natCast_zmod_val]
+  rw [hpr, syracVal_proj _ hn, syracVal_append, hp]
+  have h3 : (3 : ZMod (3 ^ n')) ^ n' = 0 := by
+    rw [show (3 : ZMod (3 ^ n')) ^ n' = ((3 ^ n' : ℕ) : ZMod (3 ^ n')) by
+      push_cast; ring, ZMod.natCast_self]
+  rw [h3, zero_mul, zero_mul, add_zero]
+
+lemma tupleProb_nonneg' (k : ℕ) (a : List ℕ) : 0 ≤ tupleProb k a := by
+  unfold tupleProb
+  split_ifs <;> positivity
+
+lemma tsum_tupleProb (k : ℕ) : (∑' a : List ℕ, tupleProb k a) = 1 := by
+  have h := (geom_mgf 0 (by simp) k).2
+  have heq : tupleProb k = fun a : List ℕ =>
+      if a.length = k ∧ (∀ x ∈ a, 1 ≤ x)
+        then (1 / 2 : ℝ) ^ a.sum * Real.exp (0 * ((a.sum : ℝ) - 2 * (k : ℝ)))
+        else 0 := by
+    funext a
+    unfold tupleProb
+    by_cases hc : a.length = k ∧ (∀ x ∈ a, 1 ≤ x)
+    · rw [ite_eq_left hc, ite_eq_left hc]; simp
+    · rw [ite_eq_right hc, ite_eq_right hc]
+  rw [heq, h]
+  simp only [Real.exp_zero, neg_zero]
+  norm_num
+
+lemma syracProb_marginal {n' n : ℕ} (hn : n' ≤ n) (Y' : ZMod (3 ^ n')) :
+    (∑ Y ∈ Finset.univ.filter (fun Y : ZMod (3 ^ n) => Y.val % 3 ^ n' = Y'.val),
+      syracProb n Y) = syracProb n' Y' := by
+  set A : List ℕ → ℝ := fun p =>
+    if p.length = n' ∧ (∀ x ∈ p, 1 ≤ x) ∧ syracVal p n' = Y'
+      then (1 / 2 : ℝ) ^ p.sum else 0 with hA_def
+  set term : List ℕ → ℝ := fun a =>
+    if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ (syracVal a n).val % 3 ^ n' = Y'.val
+      then (1 / 2 : ℝ) ^ a.sum else 0 with hterm_def
+  have hA_nonneg : ∀ p, 0 ≤ A p := by
+    intro p; rw [hA_def]; dsimp only; split_ifs <;> positivity
+  have hA_le : ∀ p, A p ≤ tupleProb n' p := by
+    intro p
+    rw [hA_def]; dsimp only
+    unfold tupleProb
+    by_cases hc : p.length = n' ∧ (∀ x ∈ p, 1 ≤ x) ∧ syracVal p n' = Y'
+    · rw [ite_eq_left hc, ite_eq_left ⟨hc.1, hc.2.1⟩]
+    · rw [ite_eq_right hc]
+      split_ifs <;> positivity
+  have hA_sum : Summable A := summable_of_le_tupleProb hA_nonneg hA_le
+  have hA_norm : Summable fun p => ‖A p‖ := by
+    have heq : (fun p => ‖A p‖) = A := by
+      funext p
+      rw [Real.norm_eq_abs, abs_of_nonneg (hA_nonneg p)]
+    rw [heq]; exact hA_sum
+  have hB_norm : Summable fun t => ‖tupleProb (n - n') t‖ := by
+    have heq : (fun t => ‖tupleProb (n - n') t‖) = tupleProb (n - n') := by
+      funext t
+      rw [Real.norm_eq_abs, abs_of_nonneg (tupleProb_nonneg' _ _)]
+    rw [heq]; exact summable_tupleProb _
+  have hpoint : ∀ p t : List ℕ, p.length = n' → t.length = n - n' →
+      term (p ++ t) = A p * tupleProb (n - n') t := by
+    intro p t hp ht
+    have hlen : (p ++ t).length = n := by
+      rw [List.length_append, hp, ht]; omega
+    have hpos_iff : (∀ x ∈ p ++ t, 1 ≤ x)
+        ↔ (∀ x ∈ p, 1 ≤ x) ∧ (∀ x ∈ t, 1 ≤ x) := by
+      constructor
+      · intro h
+        exact ⟨fun x hx => h x (List.mem_append_left t hx),
+          fun x hx => h x (List.mem_append_right p hx)⟩
+      · intro h x hx
+        rw [List.mem_append] at hx
+        exact hx.elim (h.1 x) (h.2 x)
+    have hval_iff : (syracVal (p ++ t) n).val % 3 ^ n' = Y'.val
+        ↔ syracVal p n' = Y' := by
+      rw [← pr_eq_iff (syracVal (p ++ t) n) Y', pr_syracVal_append hn hp]
+    rw [hterm_def, hA_def]; dsimp only
+    unfold tupleProb
+    by_cases hc : (∀ x ∈ p, 1 ≤ x) ∧ (∀ x ∈ t, 1 ≤ x) ∧ syracVal p n' = Y'
+    · rw [ite_eq_left ⟨hlen, hpos_iff.mpr ⟨hc.1, hc.2.1⟩, hval_iff.mpr hc.2.2⟩,
+        ite_eq_left ⟨hp, hc.1, hc.2.2⟩, ite_eq_left ⟨ht, hc.2.1⟩,
+        List.sum_append, pow_add]
+    · rw [ite_eq_right]
+      · by_cases hp' : p.length = n' ∧ (∀ x ∈ p, 1 ≤ x) ∧ syracVal p n' = Y'
+        · rw [ite_eq_left hp', ite_eq_right]
+          · ring
+          · rintro ⟨-, htpos⟩
+            exact hc ⟨hp'.2.1, htpos, hp'.2.2⟩
+        · rw [ite_eq_right hp', zero_mul]
+      · rintro ⟨-, hpos, hval⟩
+        exact hc ⟨(hpos_iff.mp hpos).1, (hpos_iff.mp hpos).2, hval_iff.mp hval⟩
+  have hlenA : ∀ p : List ℕ, A p ≠ 0 → p.length = n' := by
+    intro p hp
+    by_contra hlen
+    apply hp
+    rw [hA_def]
+    dsimp only
+    exact ite_eq_right (fun hc => hlen hc.1)
+  have hlenB : ∀ t : List ℕ, tupleProb (n - n') t ≠ 0 → t.length = n - n' := by
+    intro t ht
+    by_contra hlen
+    apply ht
+    unfold tupleProb
+    exact ite_eq_right (fun hc => hlen hc.1)
+  have hlenTerm : ∀ a : List ℕ, term a ≠ 0 → a.length = n' + (n - n') := by
+    intro a ha
+    by_contra hlen
+    apply ha
+    rw [hterm_def]
+    dsimp only
+    refine ite_eq_right (fun hc => hlen ?_)
+    rw [hc.1]
+    omega
+  have htsum : (∑' a : List ℕ, term a) = syracProb n' Y' := by
+    rw [tsum_append_mul (m₁ := n') (m₂ := n - n') hA_sum (summable_tupleProb _)
+      hA_norm hB_norm hlenA hlenB hlenTerm hpoint, tsum_tupleProb, mul_one]
+    rfl
+  have hsumY : ∀ Y ∈ Finset.univ.filter
+        (fun Y : ZMod (3 ^ n) => Y.val % 3 ^ n' = Y'.val),
+      Summable (fun a : List ℕ =>
+        if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ syracVal a n = Y
+          then (1 / 2 : ℝ) ^ a.sum else 0) := by
+    intro Y _
+    apply summable_of_le_tupleProb
+    · intro a; split_ifs <;> positivity
+    · intro a
+      unfold tupleProb
+      by_cases hc : a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ syracVal a n = Y
+      · rw [ite_eq_left hc, ite_eq_left ⟨hc.1, hc.2.1⟩]
+      · rw [ite_eq_right hc]; split_ifs <;> positivity
+  rw [← htsum]
+  unfold syracProb
+  rw [← Summable.tsum_finsetSum hsumY]
+  apply tsum_congr
+  intro a
+  by_cases hc : a.length = n ∧ (∀ x ∈ a, 1 ≤ x)
+  · have hinner : (∑ Y ∈ Finset.univ.filter
+          (fun Y : ZMod (3 ^ n) => Y.val % 3 ^ n' = Y'.val),
+        if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ syracVal a n = Y
+          then (1 / 2 : ℝ) ^ a.sum else 0)
+        = if (syracVal a n).val % 3 ^ n' = Y'.val
+            then (1 / 2 : ℝ) ^ a.sum else 0 := by
+      have heq : ∀ Y : ZMod (3 ^ n),
+          (if a.length = n ∧ (∀ x ∈ a, 1 ≤ x) ∧ syracVal a n = Y
+            then (1 / 2 : ℝ) ^ a.sum else 0)
+          = if syracVal a n = Y then (1 / 2 : ℝ) ^ a.sum else 0 := by
+        intro Y
+        by_cases hY : syracVal a n = Y
+        · rw [ite_eq_left ⟨hc.1, hc.2, hY⟩, ite_eq_left hY]
+        · rw [ite_eq_right (fun h => hY h.2.2), ite_eq_right hY]
+      rw [Finset.sum_congr rfl (fun Y _ => heq Y), Finset.sum_ite_eq]
+      by_cases hmem : syracVal a n ∈ Finset.univ.filter
+          (fun Y : ZMod (3 ^ n) => Y.val % 3 ^ n' = Y'.val)
+      · rw [ite_eq_left hmem]
+        rw [Finset.mem_filter] at hmem
+        exact (ite_eq_left hmem.2).symm
+      · rw [ite_eq_right hmem]
+        exact (ite_eq_right (fun h => hmem
+          (Finset.mem_filter.mpr ⟨Finset.mem_univ _, h⟩))).symm
+    rw [hinner, hterm_def]; dsimp only
+    by_cases hval : (syracVal a n).val % 3 ^ n' = Y'.val
+    · rw [ite_eq_left hval, ite_eq_left ⟨hc.1, hc.2, hval⟩]
+    · rw [ite_eq_right hval, ite_eq_right (fun h => hval h.2.2)]
+  · rw [hterm_def]; dsimp only
+    rw [ite_eq_right (fun h => hc ⟨h.1, h.2.1⟩)]
+    apply Finset.sum_eq_zero
+    intro Y _
+    exact ite_eq_right (fun h => hc ⟨h.1, h.2.1⟩)
+
+lemma three_mul_inv_three_pow (k : ℕ) : (3 : ℝ) ^ k * (1 / 3 : ℝ) ^ k = 1 := by
+  rw [← mul_pow]
+  norm_num
+
+lemma val_mod_mod {m n' : ℕ} (hm : m ≤ n') (x : ℕ) :
+    (x % 3 ^ n') % 3 ^ m = x % 3 ^ m :=
+  Nat.mod_mod_of_dvd x (pow_dvd_pow 3 hm)
+
+lemma osc_lift {m n' n : ℕ} (hm : m ≤ n') (hn : n' ≤ n)
+    (d : ZMod (3 ^ n') → ℝ) :
+    osc m n (fun Y => (1 / 3 : ℝ) ^ (n - n') * d (pr n' Y)) = osc m n' d := by
+  have hclass : ∀ Y : ZMod (3 ^ n),
+      (∑ Y' ∈ Finset.univ.filter (fun Y' : ZMod (3 ^ n) =>
+          Y'.val % 3 ^ m = Y.val % 3 ^ m),
+        (1 / 3 : ℝ) ^ (n - n') * d (pr n' Y'))
+      = ∑ Z ∈ Finset.univ.filter (fun Z : ZMod (3 ^ n') =>
+          Z.val % 3 ^ m = Y.val % 3 ^ m), d Z := by
+    intro Y
+    have hF : (∑ Y' ∈ Finset.univ.filter (fun Y' : ZMod (3 ^ n) =>
+          Y'.val % 3 ^ m = Y.val % 3 ^ m),
+          (1 / 3 : ℝ) ^ (n - n') * d (pr n' Y'))
+        = ∑ Y' : ZMod (3 ^ n), (fun Z : ZMod (3 ^ n') =>
+            if Z.val % 3 ^ m = Y.val % 3 ^ m
+              then (1 / 3 : ℝ) ^ (n - n') * d Z else 0) (pr n' Y') := by
+      rw [Finset.sum_filter]
+      apply Finset.sum_congr rfl
+      intro Y' _
+      dsimp only
+      rw [pr_val, val_mod_mod hm]
+    rw [hF, sum_pr hn (fun Z : ZMod (3 ^ n') =>
+        if Z.val % 3 ^ m = Y.val % 3 ^ m then (1 / 3 : ℝ) ^ (n - n') * d Z
+        else 0), ← Finset.sum_filter, ← Finset.mul_sum]
+    rw [← mul_assoc, three_mul_inv_three_pow, one_mul]
+  unfold osc
+  dsimp only
+  have hterm : ∀ Y : ZMod (3 ^ n),
+      |(1 / 3 : ℝ) ^ (n - n') * d (pr n' Y)
+        - (1 / 3 : ℝ) ^ (n - m) *
+          ∑ Y' ∈ Finset.univ.filter (fun Y' : ZMod (3 ^ n) =>
+              Y'.val % 3 ^ m = Y.val % 3 ^ m),
+            (1 / 3 : ℝ) ^ (n - n') * d (pr n' Y')|
+      = (fun Z : ZMod (3 ^ n') => (1 / 3 : ℝ) ^ (n - n') *
+          |d Z - (1 / 3 : ℝ) ^ (n' - m) *
+            ∑ Z' ∈ Finset.univ.filter (fun Z' : ZMod (3 ^ n') =>
+                Z'.val % 3 ^ m = Z.val % 3 ^ m),
+              d Z'|) (pr n' Y) := by
+    intro Y
+    rw [hclass Y]
+    dsimp only
+    have hpow : (1 / 3 : ℝ) ^ (n - m)
+        = (1 / 3 : ℝ) ^ (n - n') * (1 / 3 : ℝ) ^ (n' - m) := by
+      rw [← pow_add]
+      congr 1
+      omega
+    have hYmod : Y.val % 3 ^ m = (pr n' Y).val % 3 ^ m := by
+      rw [pr_val, val_mod_mod hm]
+    rw [hpow, hYmod, mul_assoc, ← mul_sub, abs_mul,
+      abs_of_nonneg (by positivity : (0 : ℝ) ≤ (1 / 3 : ℝ) ^ (n - n'))]
+  rw [Finset.sum_congr rfl (fun Y _ => hterm Y),
+    sum_pr hn (fun Z : ZMod (3 ^ n') => (1 / 3 : ℝ) ^ (n - n') *
+      |d Z - (1 / 3 : ℝ) ^ (n' - m) *
+        ∑ Z' ∈ Finset.univ.filter (fun Z' => Z'.val % 3 ^ m = Z.val % 3 ^ m),
+          d Z'|), ← Finset.mul_sum]
+  rw [← mul_assoc, three_mul_inv_three_pow, one_mul]
+
+lemma osc_le_two_mul_sum_abs {m n : ℕ} (hmn : m ≤ n) (e : ZMod (3 ^ n) → ℝ) :
+    osc m n e ≤ 2 * ∑ Y, |e Y| := by
+  have hswap : (∑ Y : ZMod (3 ^ n), (1 / 3 : ℝ) ^ (n - m) *
+        ∑ Y' ∈ Finset.univ.filter (fun Y' => Y'.val % 3 ^ m = Y.val % 3 ^ m),
+          |e Y'|)
+      = ∑ Y' : ZMod (3 ^ n), |e Y'| := by
+    have step : ∀ Y' : ZMod (3 ^ n),
+        (∑ Y : ZMod (3 ^ n), if Y'.val % 3 ^ m = Y.val % 3 ^ m
+            then (1 / 3 : ℝ) ^ (n - m) * |e Y'| else 0)
+        = |e Y'| := by
+      intro Y'
+      rw [← Finset.sum_filter]
+      have hfilter : (Finset.univ.filter
+            (fun Y : ZMod (3 ^ n) => Y'.val % 3 ^ m = Y.val % 3 ^ m))
+          = Finset.univ.filter (fun Y : ZMod (3 ^ n) => Y.val % 3 ^ m
+              = Y'.val % 3 ^ m) := by
+        apply Finset.filter_congr
+        intro Y _
+        exact eq_comm
+      rw [hfilter, Finset.sum_const,
+        card_filter_val_mod hmn (Nat.mod_lt _ (by positivity))]
+      simp only [nsmul_eq_mul]
+      push_cast
+      rw [← mul_assoc, three_mul_inv_three_pow, one_mul]
+    calc (∑ Y : ZMod (3 ^ n), (1 / 3 : ℝ) ^ (n - m) *
+          ∑ Y' ∈ Finset.univ.filter (fun Y' => Y'.val % 3 ^ m = Y.val % 3 ^ m),
+            |e Y'|)
+        = ∑ Y : ZMod (3 ^ n), ∑ Y' : ZMod (3 ^ n),
+            if Y'.val % 3 ^ m = Y.val % 3 ^ m
+              then (1 / 3 : ℝ) ^ (n - m) * |e Y'| else 0 := by
+          apply Finset.sum_congr rfl
+          intro Y _
+          rw [Finset.mul_sum, Finset.sum_filter]
+      _ = ∑ Y' : ZMod (3 ^ n), ∑ Y : ZMod (3 ^ n),
+            if Y'.val % 3 ^ m = Y.val % 3 ^ m
+              then (1 / 3 : ℝ) ^ (n - m) * |e Y'| else 0 := Finset.sum_comm
+      _ = ∑ Y' : ZMod (3 ^ n), |e Y'| :=
+          Finset.sum_congr rfl (fun Y' _ => step Y')
+  unfold osc
+  calc (∑ Y : ZMod (3 ^ n), |e Y - (1 / 3 : ℝ) ^ (n - m) *
+        ∑ Y' ∈ Finset.univ.filter (fun Y' => Y'.val % 3 ^ m = Y.val % 3 ^ m),
+          e Y'|)
+      ≤ ∑ Y : ZMod (3 ^ n), (|e Y| + (1 / 3 : ℝ) ^ (n - m) *
+          ∑ Y' ∈ Finset.univ.filter (fun Y' => Y'.val % 3 ^ m = Y.val % 3 ^ m),
+            |e Y'|) := by
+        apply Finset.sum_le_sum
+        intro Y _
+        refine le_trans (abs_sub _ _) (add_le_add le_rfl ?_)
+        rw [abs_mul, abs_of_nonneg (by positivity : (0 : ℝ) ≤ (1 / 3 : ℝ) ^ (n - m))]
+        exact mul_le_mul_of_nonneg_left
+          (Finset.abs_sum_le_sum_abs _ _) (by positivity)
+    _ = 2 * ∑ Y, |e Y| := by
+        rw [Finset.sum_add_distrib, hswap]
+        ring
+
+lemma osc_step {m n' n : ℕ} (hm : m ≤ n') (hn : n' ≤ n) :
+    osc m n (syracProb n)
+      ≤ osc m n' (syracProb n') + 2 * osc n' n (syracProb n) := by
+  set ℓ : ZMod (3 ^ n) → ℝ := fun Y =>
+    (1 / 3 : ℝ) ^ (n - n') * syracProb n' (pr n' Y) with hℓ_def
+  have hℓ : ∀ Y : ZMod (3 ^ n), ℓ Y = (1 / 3 : ℝ) ^ (n - n') *
+      ∑ Y' ∈ Finset.univ.filter (fun Y' => Y'.val % 3 ^ n' = Y.val % 3 ^ n'),
+        syracProb n Y' := by
+    intro Y
+    rw [hℓ_def]
+    dsimp only
+    congr 1
+    rw [← syracProb_marginal hn (pr n' Y), pr_val]
+  have hsum_abs : (∑ Y : ZMod (3 ^ n), |syracProb n Y - ℓ Y|)
+      = osc n' n (syracProb n) := by
+    unfold osc
+    apply Finset.sum_congr rfl
+    intro Y _
+    rw [hℓ Y]
+  calc osc m n (syracProb n)
+      = osc m n (fun Y => ℓ Y + (syracProb n Y - ℓ Y)) := by
+        congr 1
+        funext Y
+        ring
+    _ ≤ osc m n ℓ + osc m n (fun Y => syracProb n Y - ℓ Y) := osc_add_le _ _
+    _ ≤ osc m n' (syracProb n') + 2 * osc n' n (syracProb n) := by
+        apply add_le_add
+        · exact le_of_eq (osc_lift hm hn (syracProb n'))
+        · rw [← hsum_abs]
+          exact osc_le_two_mul_sum_abs (le_trans hm hn) _
+
+lemma rpow_neg_le_of_le {A x y : ℝ} (hA : 0 ≤ A) (hx : 0 < x) (hxy : x ≤ y) :
+    y ^ (-A) ≤ x ^ (-A) := by
+  rw [Real.rpow_neg hx.le, Real.rpow_neg (le_trans hx.le hxy)]
+  exact (inv_le_inv₀ (Real.rpow_pos_of_pos (lt_of_lt_of_le hx hxy) A)
+    (Real.rpow_pos_of_pos hx A)).mpr
+    (Real.rpow_le_rpow hx.le hxy hA)
+
 /-- Proposition 1.14 (fine-scale mixing of `n`-Syracuse offsets).
 Statement byte-identical to the one formerly in `Collatz.TaoMixing`. -/
 theorem prop_1_14 :
     ∀ A : ℝ, 0 < A → ∃ C : ℝ, ∀ m n : ℕ, 1 ≤ m → m ≤ n →
       osc m n (syracProb n) ≤ C * (m : ℝ) ^ (-A) := by
-  sorry
+  intro A hA
+  obtain ⟨C0, hC0⟩ := prop_1_14_narrow A hA
+  set C1 : ℝ := max C0 0 with hC1_def
+  have hC1nn : 0 ≤ C1 := le_max_right _ _
+  have hC1 : ∀ m n : ℕ, 1 ≤ m → 9 * n ≤ 10 * m → m ≤ n →
+      osc m n (syracProb n) ≤ C1 * (m : ℝ) ^ (-A) := by
+    intro m n hm h9 hmn
+    refine le_trans (hC0 m n hm h9 hmn) ?_
+    exact mul_le_mul_of_nonneg_right (le_max_left _ _)
+      (Real.rpow_nonneg (by positivity) _)
+  set δ : ℝ := 1 - (19 / 20 : ℝ) ^ A with hδ_def
+  have hδ : 0 < δ := by
+    rw [hδ_def]
+    have h := Real.rpow_lt_one (by norm_num : (0 : ℝ) ≤ 19 / 20)
+      (by norm_num : (19 / 20 : ℝ) < 1) hA
+    linarith
+  set K : ℝ := max (4 * C1 / δ) (max (2 * C1) (4 * (19 : ℝ) ^ A)) + 1 with hK_def
+  have hKpos : 0 < K := by
+    rw [hK_def]
+    have h1 : (0 : ℝ) ≤ max (4 * C1 / δ) (max (2 * C1) (4 * (19 : ℝ) ^ A)) :=
+      le_trans (by positivity : (0 : ℝ) ≤ 4 * (19 : ℝ) ^ A)
+        (le_trans (le_max_right _ _) (le_max_right _ _))
+    linarith
+  have hK1 : 4 * C1 / δ ≤ K :=
+    le_trans (le_max_left _ _) (by rw [hK_def]; linarith)
+  have hK2 : 2 * C1 ≤ K :=
+    le_trans (le_trans (le_max_left _ _) (le_max_right _ _))
+      (by rw [hK_def]; linarith)
+  have hK3 : 4 * (19 : ℝ) ^ A ≤ K :=
+    le_trans (le_trans (le_max_right _ _) (le_max_right _ _))
+      (by rw [hK_def]; linarith)
+  set c : ℝ := 2 * C1 / (K * δ) with hc_def
+  have hcnn : 0 ≤ c := by
+    rw [hc_def]
+    positivity
+  have h4C1 : 4 * C1 ≤ K * δ := by
+    rw [div_le_iff₀ hδ] at hK1
+    linarith [hK1]
+  have hc_le : c ≤ 1 / 2 := by
+    rw [hc_def, div_le_iff₀ (mul_pos hKpos hδ)]
+    linarith [h4C1]
+  have hKcδ : K * c * δ = 2 * C1 := by
+    rw [hc_def]
+    field_simp
+  have hKhalf : C1 ≤ K * (1 - c) := by
+    have hKc : K * c ≤ K / 2 := by
+      nlinarith [mul_nonneg hKpos.le (sub_nonneg.mpr hc_le)]
+    nlinarith [hK2, hKc]
+  have claim : ∀ n m : ℕ, 1 ≤ m → m ≤ n →
+      osc m n (syracProb n) ≤ K * ((m : ℝ) ^ (-A) - c * (n : ℝ) ^ (-A)) := by
+    intro n
+    induction n using Nat.strong_induction_on with
+    | _ n ih =>
+      intro m hm hmn
+      have hmpos : (0 : ℝ) < m := by exact_mod_cast hm
+      have hmnA : (n : ℝ) ^ (-A) ≤ (m : ℝ) ^ (-A) :=
+        rpow_neg_le_of_le hA.le hmpos (by exact_mod_cast hmn)
+      have hRHS : K * (1 - c) * (m : ℝ) ^ (-A)
+          ≤ K * ((m : ℝ) ^ (-A) - c * (n : ℝ) ^ (-A)) := by
+        have h1 : c * (n : ℝ) ^ (-A) ≤ c * (m : ℝ) ^ (-A) :=
+          mul_le_mul_of_nonneg_left hmnA hcnn
+        nlinarith [h1, hKpos.le]
+      by_cases hn20 : n < 20
+      · refine le_trans (osc_le_two _ (fun Y => syracProb_nonneg n Y)
+          (syracProb_sum n)) ?_
+        refine le_trans ?_ hRHS
+        have hm19 : (19 : ℝ) ^ (-A) ≤ (m : ℝ) ^ (-A) :=
+          rpow_neg_le_of_le hA.le hmpos (by exact_mod_cast (by omega : m ≤ 19))
+        have hKc2 : K / 2 ≤ K * (1 - c) := by
+          have hKc : K * c ≤ K / 2 := by
+            nlinarith [mul_nonneg hKpos.le (sub_nonneg.mpr hc_le)]
+          nlinarith [hKc]
+        have h19pos : (0 : ℝ) < (19 : ℝ) ^ A :=
+          Real.rpow_pos_of_pos (by norm_num) A
+        have h2le : (2 : ℝ) ≤ (K / 2) * (19 : ℝ) ^ (-A) := by
+          rw [Real.rpow_neg (by norm_num : (0 : ℝ) ≤ 19),
+            le_mul_inv_iff₀ h19pos]
+          nlinarith [hK3]
+        refine le_trans h2le ?_
+        exact mul_le_mul hKc2 hm19 (Real.rpow_nonneg (by norm_num) _)
+          (by linarith [hKpos.le])
+      · by_cases h9 : 9 * n ≤ 10 * m
+        · refine le_trans (hC1 m n hm h9 hmn) (le_trans ?_ hRHS)
+          exact mul_le_mul_of_nonneg_right hKhalf
+            (Real.rpow_nonneg hmpos.le _)
+        · set n' : ℕ := (9 * n + 9) / 10 with hn'_def
+          have hn'9 : 9 * n ≤ 10 * n' := by omega
+          have hm_n' : m ≤ n' := by omega
+          have hn'_lt : n' < n := by omega
+          have hn'_le : n' ≤ n := by omega
+          have hn'1 : 1 ≤ n' := by omega
+          have hn'pos : (0 : ℝ) < n' := by exact_mod_cast hn'1
+          have hnpos : (0 : ℝ) < n := by exact_mod_cast (by omega : 1 ≤ n)
+          have hratio : (n' : ℝ) ≤ 19 / 20 * n := by
+            have h10 : (10 : ℝ) * n' ≤ 9 * n + 9 := by
+              have h : 10 * n' ≤ 9 * n + 9 := by omega
+              exact_mod_cast h
+            have hn20r : (20 : ℝ) ≤ n := by exact_mod_cast (by omega : 20 ≤ n)
+            linarith
+          have hratioA : ((n' : ℝ) / n) ^ A ≤ (19 / 20 : ℝ) ^ A := by
+            apply Real.rpow_le_rpow (by positivity) _ hA.le
+            rw [div_le_iff₀ hnpos]
+            linarith [hratio]
+          have hnnA : (n : ℝ) ^ (-A) = (n' : ℝ) ^ (-A) * ((n' : ℝ) / n) ^ A := by
+            rw [Real.div_rpow hn'pos.le hnpos.le,
+              Real.rpow_neg hn'pos.le, Real.rpow_neg hnpos.le]
+            field_simp [Real.rpow_pos_of_pos hn'pos A |>.ne',
+              Real.rpow_pos_of_pos hnpos A |>.ne']
+          have hkey : 2 * C1 * (n' : ℝ) ^ (-A)
+              ≤ K * c * ((n' : ℝ) ^ (-A) - (n : ℝ) ^ (-A)) := by
+            have hnonneg : 0 ≤ K * c * (n' : ℝ) ^ (-A)
+                * ((19 / 20 : ℝ) ^ A - ((n' : ℝ) / n) ^ A) := by
+              apply mul_nonneg _ (by linarith [hratioA])
+              exact mul_nonneg (mul_nonneg hKpos.le hcnn)
+                (Real.rpow_nonneg hn'pos.le _)
+            have heq : K * c * ((n' : ℝ) ^ (-A) - (n : ℝ) ^ (-A))
+                = 2 * C1 * (n' : ℝ) ^ (-A)
+                  + K * c * (n' : ℝ) ^ (-A)
+                    * ((19 / 20 : ℝ) ^ A - ((n' : ℝ) / n) ^ A) := by
+              have h2 : K * c * (1 - (19 / 20 : ℝ) ^ A) = 2 * C1 := by
+                rw [← hδ_def]
+                exact hKcδ
+              rw [hnnA]
+              linear_combination ((n' : ℝ) ^ (-A)) * h2
+            rw [heq]
+            linarith [hnonneg]
+          calc osc m n (syracProb n)
+              ≤ osc m n' (syracProb n') + 2 * osc n' n (syracProb n) :=
+                osc_step hm_n' hn'_le
+            _ ≤ K * ((m : ℝ) ^ (-A) - c * (n' : ℝ) ^ (-A))
+                  + 2 * (C1 * (n' : ℝ) ^ (-A)) := by
+                apply add_le_add (ih n' hn'_lt m hm hm_n')
+                exact mul_le_mul_of_nonneg_left
+                  (hC1 n' n hn'1 hn'9 hn'_le) (by norm_num)
+            _ ≤ K * ((m : ℝ) ^ (-A) - c * (n : ℝ) ^ (-A)) := by
+                nlinarith [hkey]
+  refine ⟨K, fun m n hm hmn => le_trans (claim n m hm hmn) ?_⟩
+  apply mul_le_mul_of_nonneg_left _ hKpos.le
+  exact sub_le_self _ (mul_nonneg hcnn (Real.rpow_nonneg (by positivity) _))
+
 
 #print axioms prop_1_14
 
