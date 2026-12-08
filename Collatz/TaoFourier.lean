@@ -37842,7 +37842,11 @@ Statement byte-identical to the one formerly in `Collatz.TaoMixing`. -/
 theorem prop_1_17 :
     ∀ A : ℝ, 0 < A → ∃ C : ℝ, ∀ n : ℕ, 1 ≤ n → ∀ ξ : ZMod (3 ^ n),
       ξ.val % 3 ≠ 0 → ‖fourierCoeff n ξ‖ ≤ C * (n : ℝ) ^ (-A) := by
-  sorry
+  intro A hA
+  obtain ⟨C, hC⟩ := prop_7_1 A hA
+  refine ⟨C, fun n hn ξ hξ => ?_⟩
+  rw [fourierCoeff_eq_syracChar]
+  exact hC n hn ξ hξ
 
 /-- Proposition 1.14 in the regime `0.9n ≤ m ≤ n` (6.1).
 Statement byte-identical to the one formerly in `Collatz.TaoMixing`. -/
