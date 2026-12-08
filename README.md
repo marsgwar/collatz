@@ -6,9 +6,9 @@ Lean 4 with Mathlib.
 The principal result is a complete formalization of Tao's theorem [1]: for
 every $f : \mathbb{N} \to \mathbb{R}$ with $f(N) \to \infty$ as $N \to \infty$,
 almost all positive integers $N$ — in the sense of logarithmic density —
-satisfy
-$\mathrm{Col}_{\min}(N) := \min_{n \ge 0} \mathrm{Col}^n(N) < f(N)$,
-where $\mathrm{Col}(N) = 3N+1$ for $N$ odd and $\mathrm{Col}(N) = N/2$ for $N$
+satisfy $\mathrm{Col}_{\min}(N) < f(N)$, where
+$\mathrm{Col}_{\min}(N)$ is the minimum of the orbit
+$N, \mathrm{Col}(N), \mathrm{Col}^2(N), \ldots$ and $\mathrm{Col}(N) = 3N+1$ for $N$ odd and $\mathrm{Col}(N) = N/2$ for $N$
 even. In particular, for almost all $N$ the orbit attains a value below
 $\log\log\log N$. This is `thm_1_3` in
 [`Collatz/TaoMain.lean`](Collatz/TaoMain.lean); the quantitative form,
@@ -121,7 +121,7 @@ component (40,976 lines).
 - `lemma_7_9` - many triangles imply many white points.
 - `lemma_7_10` - large triangles are rarely encountered.
 - `prop_7_1` - $S_\chi(n) \ll n^{-A}$ (Proposition 7.1).
-- `prop_1_17` - Fourier decay $|\mathbb{E}\, e^{-2\pi i \xi \cdot \mathrm{Syrac}/3^n}| \ll n^{-A}$ (Proposition 1.17); six lines given `prop_7_1`.
+- `prop_1_17` - Fourier decay $|\mathbb{E} e^{-2\pi i \xi \cdot \mathrm{Syrac}/3^n}| \ll n^{-A}$ (Proposition 1.17); six lines given `prop_7_1`.
 - `prop_1_14` - fine-scale mixing $\mathrm{Osc}_{m,n} \ll m^{-A}$ (Proposition 1.14), by a telescoping potential-function argument over scales.
 
 **Part 9 - Tao [1], §5: first-passage stabilization** ([`Collatz/TaoFirstPassage.lean`](Collatz/TaoFirstPassage.lean)).
@@ -146,7 +146,7 @@ $x^{\alpha^{-j}}$ and covering $[1,x]$ by intervals $[y, y^\alpha]$; since
 each integer lies in at most two covering intervals, the harmonic-mass
 summation in [1] is unnecessary. The passage from Syracuse to Collatz uses
 $\mathrm{Col}_{\min}(N) \le \mathrm{Syr}_{\min}(\mathrm{oddPart}\ N)$ and the
-fiber estimate $\sum_{\mathrm{oddPart}\, N = M} 1/N \le 2/M$. "Almost all" is
+fiber estimate $\sum 1/N \le 2/M$, the sum over $N$ with $\mathrm{oddPart}(N) = M$. "Almost all" is
 formalized in the equivalent form of Definition 1.2 of [1]: the log-uniform
 probability over $[1,x]$ tends to $1$ as $x \to \infty$.
 
