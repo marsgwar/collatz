@@ -18,14 +18,17 @@ uniformly in $`N_0 \ge 2`$ and $`x \ge 2`$, is `thm_3_1_col`.
 The repository — 60,022 lines in 10 files — compiles with no `sorry`, and
 every headline theorem depends only on the standard axioms
 `[propext, Classical.choice, Quot.sound]`. The formalization of [1] was
-carried out independently, from the paper and Mathlib alone, with all
+carried out independently, from the paper and Mathlib alone. It is not the
+first: an earlier formalization of Theorems 1.3 and 3.1 is
+[gotrevor/tao-collatz](https://github.com/gotrevor/tao-collatz) (2026),
+which this project did not consult. with all
 implied constants made explicit: the paper's $`\varepsilon`$ is fixed at
 $`1/100`$, $`\alpha = 1001/1000`$, and the early decay estimates carry concrete
 constants (e.g. Proposition 1.9 with $`C = 5`$, $`c = 1/5`$).
 
 [1] T. Tao, *Almost all orbits of the Collatz map attain almost bounded
 values*, Forum of Mathematics, Pi **10** (2022), e12;
-[arXiv:1909.03562](https://arxiv.org/abs/1909.03562).
+[arXiv:1909.03562](https://arxiv.org/abs/1909.03562) (numbering follows arXiv v7).
 
 ## Contents
 

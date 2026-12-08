@@ -3,11 +3,9 @@ import Collatz.TaoFirstPassage
 /-!
 # Tao 2019, slice 5: Theorem 3.1 and the headline assembly (§3, §1)
 
-Skeleton: definitions and the statements of Theorem 3.1 (Syracuse and
-Collatz forms), Theorem 1.6 and Theorem 1.3, proofs pending (`sorry`).
-Design approved 2026-12-08 (`~/workspace/thm31-design.md`).
-Check with `lake build Collatz.TaoMain` — 0 errors, only the skeleton
-`sorry` warning(s).
+Complete: Theorem 3.1 (Syracuse and Collatz forms), Theorem 1.6 and
+Theorem 1.3, all proved. Check with `lake build Collatz.TaoMain` —
+0 errors, 0 `sorry` warnings.
 
 ## What this is
 
@@ -228,11 +226,11 @@ lemma almostAllPos_true : AlmostAllPos (fun _ => True) := by
   have hsum := logProb_sum_eq_one (R := posUpTo x) ⟨1, h1⟩ (by simp [posUpTo])
   simp [logProbPosUpTo, hsum]
 
-/-! ## Theorem statements (design §2.3, proofs pending) -/
+/-! ## Theorem statements -/
 
 /-! ### Theorem 3.1, Chunk 2: step lemma (scratch_31a.lean, transplanted 2026-12-08) -/
 
-/-! Chunk 2 of §3 (design ~/workspace/thm31-design.md): deterministic
+/-! Chunk 2 of §3: deterministic
 step + probabilistic step `P(B_{x^alpha}) ≥ P(B_x) − C₁(log x)^{−c}`,
 where `B_t` is the event that the orbit of `N_{t^alpha}` first passes
 below `t` at a location with `syrMin ≤ N₀`. -/

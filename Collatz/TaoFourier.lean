@@ -12,8 +12,9 @@ open scoped BigOperators
 /-!
 # Tao 2019, slice 3: Fourier decay via the two-dimensional renewal process (§7)
 
-All theorems stated, proofs pending (`sorry`). Check with
-`lake env lean Collatz/TaoFourier.lean` — 0 errors, only `sorry` warnings.
+Complete: all of §7 proved (Proposition 7.1, hence Propositions 1.17
+and 1.14). Check with `lake env lean Collatz/TaoFourier.lean` —
+0 errors, 0 `sorry` warnings.
 
 ## What this is
 
@@ -4044,7 +4045,7 @@ noncomputable def firstPassProb (s : ℕ) (j l : ℕ) : ℝ :=
 /-! ### Helpers for `holdChernoff` (transplanted 2026-11-29)
 
 The transitive dependency closure of the `holdChernoff` proof from
-`~/workspace/scratch_holdchernoff.lean` (258 declarations, proved on the
+the working scratch file (258 declarations, proved on the
 standard axioms with `C = 10^11`, `c = 1/10^7`). `holdChernoff` itself was
 moved here from its sketched position above: its proof needs the `g76` /
 `holdProb` helpers defined in the `lemma_7_6` section above, so the closure
@@ -12242,7 +12243,7 @@ theorem holdChernoff :
 /-! ### Helpers for `lemma_7_7` (transplanted 2026-12-06)
 
 The transitive dependency closure of the `lemma_7_7` proof from
-`~/workspace/scratch_holdchernoff.lean` (60 declarations), proved on the
+the working scratch file (60 declarations), proved on the
 standard axioms. `firstPassProb` above was redefined to the
 paths-ending-at-first-passage form (the scratch `firstPassProbFixed`);
 references renamed accordingly. -/
@@ -16054,7 +16055,7 @@ theorem lemma_7_7 :
 
 /-! ### Helpers for `Q_recursion` (path algebra, tsum-over-lists
 summability, first-step decomposition; proved 2026-12-06 under approved
-Option A — see `whiteGain`/`Q` and ~/workspace/q-recursion-audit.md) -/
+Option A — see `whiteGain`/`Q` and the design notes) -/
 
 /-- `scanl` with a general accumulator is the zero-accumulator `scanl`
 shifted by the accumulator. -/
@@ -16678,7 +16679,7 @@ noncomputable def whiteCountUpTo (n : ℕ) (ξ : ZMod (3 ^ n)) (j : ℕ) (l : �
   ((pathPoints j l vs).take K).countP (fun p => isWhite n ξ p.1 p.2)
 
 /-! ### Lemma 7.9/7.10 restatements (approved 2026-12-06; audit
-~/workspace/lemma79-710-audit.md). The original sketches were false
+the design notes). The original sketches were false
 (7.9: no hypotheses on `T`, proxy counts) resp. vacuous (7.10:
 free-tail tsum, non-uniform constants). Both are now stated for
 `cornerSet n ξ` directly, as in the paper. -/

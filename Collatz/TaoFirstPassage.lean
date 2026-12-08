@@ -5,10 +5,9 @@ import Mathlib.Algebra.Order.Floor.Semifield
 /-!
 # Tao 2019, slice 4: stabilisation of first passage (§5, Proposition 1.11)
 
-Skeleton: definitions and the statement of Proposition 1.11, proof pending
-(`sorry`). Design approved 2026-12-07 (`~/workspace/prop111-design.md`).
-Check with `lake build Collatz.TaoFirstPassage` — 0 errors, only the
-skeleton `sorry` warning(s).
+Complete: Proposition 1.11 proved, both (1.19) and (1.20).
+Check with `lake build Collatz.TaoFirstPassage` — 0 errors,
+0 `sorry` warnings.
 
 ## What this is
 
@@ -17,7 +16,7 @@ bounded values" (arXiv:1909.03562): Proposition 1.11, the stabilisation of
 the first-passage distribution `Pass_x(N_y)` as the log-uniform sampling
 scale `y` moves from `x^α` to `x^{α²}` (`α = 1.001`). It consumes
 Proposition 1.9 (§4, `Collatz.TaoSyracuse`) and Proposition 1.14 (§6/§7,
-`Collatz.TaoFourier`), and is consumed by Theorem 3.1 (§3, later slice).
+`Collatz.TaoFourier`), and is consumed by Theorem 3.1 (§3, `Collatz.TaoMain`).
 
 ## Paper references (arXiv v7)
 
@@ -1046,7 +1045,7 @@ theorem prop_1_19 : ∃ C c X₀ : ℝ, 0 < c ∧ 2 ≤ X₀ ∧ ∀ x : ℝ, X�
 
 /-! Chunk 1 of (1.20): parameters, good tuple event (5.11), and the
 good-event probability bound (5.12), both Geom and log-uniform forms.
-Plan: `~/workspace/prop120-plan.md` Step 1, route (b). -/
+Step 1, route (b). -/
 
 /-- `n₀ = ⌊log x / (10 log 2)⌋` (5.1). -/
 noncomputable def n₀ (x : ℝ) : ℕ := ⌊Real.log x / (10 * Real.log 2)⌋₊
@@ -4707,7 +4706,7 @@ theorem prop_5_2 :
 /-! ### Proposition 1.11 (1.20), Chunk 4: Aff evaluation and reversal (scratch_120e.lean, transplanted 2026-12-07) -/
 
 /-! Chunk 4 of (1.20): Aff evaluation (5.18)-(5.19) + reversal lemma.
-Plan: ~/workspace/prop120-plan.md Step 5. Numeric orientation test
+Step 5. Numeric orientation test
 (python, k=1,2,3): reversal identity exact; congruence iff
 3^k ∣ 2^a.sum*M - offsetNum a; N* odd automatic. -/
 
